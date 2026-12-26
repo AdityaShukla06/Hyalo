@@ -638,3 +638,4 @@ Sender and message = Nadawca i treść
 Sender only = Tylko nadawca
 Just "New message" = Tylko „Nowa wiadomość”
 What each app shows = Co pokazuje każda aplikacja
+Downloaded = Pobrano

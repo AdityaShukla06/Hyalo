@@ -145,6 +145,8 @@ pub struct Services {
     pub light: Sender<power::Cmd>,
     /// Hears of brightness changes while the island tells of them.
     pub light_events: Option<Sender<()>>,
+    /// The Downloads folder, watched while the island tells of downloads.
+    pub downloads: Option<os::downloads::Watch>,
     pub stats: Option<Sender<Option<bool>>>,
     pub clips: Option<Sender<()>>,
     pub loader: Loader,
@@ -353,6 +355,7 @@ impl App {
             notes: None,
             light: power::brightness(link.post(Msg::Screens)),
             light_events: None,
+            downloads: None,
             stats: None,
             clips: None,
             loader: Loader::new(&link),
@@ -1066,6 +1069,7 @@ impl App {
                     self.dirty |= topic::SOUND;
                 }
             }
+            Msg::Downloads(v) => self.downloads(v),
             Msg::Light(v) => {
                 // The slider of the island knows already; anything else is news (I11).
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
@@ -1794,6 +1798,40 @@ impl App {
         }
         self.live_update();
         self.restyle_if_needed();
+    }
+    /// Files coming into the Downloads folder: their name and size as they grow, then "finished" (I15).
+    fn downloads(&mut self, v: Vec<smooth_core::notices::Change>) {
+        use smooth_core::notices::{downloads_line, Downloaded, Kind, Notice};
+        for c in v {
+            match self.st.downloads.change(c) {
+                Some(Downloaded::Finished(name)) => {
+                    // "Coming in" makes way for "finished"; it comes back if others still come in.
+                    let r = self.st.rules();
+                    self.st.notices.remove(|n| n.kind == Kind::Download && n.key == "live", clock(), &r);
+                    let path = os::downloads::folder().map(|d| d.join(&name).to_string_lossy().into_owned()).unwrap_or_default();
+                    let text = format!("{} {name}", tr("Downloaded"));
+                    self.remember_notice(tr("Downloaded"), &name);
+                    crate::uia::announce(self, &text);
+                    self.st.tell(Notice::with(Kind::Download, &format!("done/{name}"), &name, None, Said::File(path)));
+                }
+                Some(Downloaded::Gone) if self.st.downloads.live.is_empty() => {
+                    let r = self.st.rules();
+                    self.st.notices.remove(|n| n.kind == Kind::Download && n.key == "live", clock(), &r);
+                }
+                Some(_) | None => {}
+            }
+        }
+        // While some are coming in: one notice for all of them, with the size so far.
+        let finishing = self.st.notices.showing.as_ref().is_some_and(|n| n.kind == Kind::Download && n.key != "live");
+        if !self.st.downloads.live.is_empty() && !finishing {
+            let sizes = self.st.downloads.sizes();
+            let got: u64 = sizes.iter().map(|s| s.0).sum();
+            let (line, share) = downloads_line(&sizes);
+            let what = if sizes.len() == 1 { self.st.downloads.name().unwrap_or_default().to_string() } else { line };
+            let text = if got > 0 { format!("{what} · {}", smooth_core::notices::size(got)) } else { what };
+            self.st.tell(Notice::with(Kind::Download, "live", &text, share, Said::Plain));
+        }
+        self.dirty |= topic::PILL;
     }
     /// Say what happened to the battery (I12), with the time left when Windows knows it (I22).
     fn power_notice(&mut self, news: smooth_core::notices::Power, b: power::Battery) {
@@ -2563,6 +2601,11 @@ impl App {
         let music = effective(c, "home.media");
         let clips = effective(c, "feeds.clipboard");
         let copied = c.notices.copied;
+        let downloads = c.notices.downloads;
+        if downloads != self.to.downloads.is_some() {
+            self.to.downloads = if downloads { os::downloads::watch(self.link.post(Msg::Downloads)) } else { None };
+            self.st.downloads = Default::default();
+        }
         let light = c.notices.brightness;
         if light != self.to.light_events.is_some() {
             self.to.light_events = light.then(|| power::watch_brightness(self.link.post(Msg::Light)));

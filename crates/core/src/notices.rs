@@ -415,6 +415,86 @@ pub fn finished_name(name: &str) -> Option<String> {
     (!base.is_empty()).then(|| base.to_string())
 }
 
+/// What the downloads folder said: a name was added, changed size, was renamed or went away.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Change {
+    Added(String),
+    Grew(String, u64),
+    Renamed(String, String),
+    Removed(String),
+}
+
+/// What became of a download.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Downloaded {
+    /// Still coming in.
+    Growing,
+    /// Done, under its final name.
+    Finished(String),
+    /// Cancelled, or gone otherwise.
+    Gone,
+}
+
+/// The downloads that are coming in, known by the unfinished names browsers give them. A file that simply appears
+/// is not one of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Downloads {
+    /// Unfinished name, the name it will have when known, size so far.
+    pub live: Vec<(String, Option<String>, u64)>,
+}
+
+impl Downloads {
+    pub fn change(&mut self, c: Change) -> Option<Downloaded> {
+        match c {
+            Change::Added(n) if unfinished(&n) => {
+                if !self.live.iter().any(|l| l.0 == n) {
+                    let fin = finished_name(&n);
+                    self.live.push((n, fin, 0));
+                }
+                Some(Downloaded::Growing)
+            }
+            Change::Added(_) => None,
+            Change::Grew(n, size) => {
+                let l = self.live.iter_mut().find(|l| l.0 == n)?;
+                l.2 = size;
+                Some(Downloaded::Growing)
+            }
+            Change::Renamed(old, new) => {
+                let i = self.live.iter().position(|l| l.0 == old);
+                match i {
+                    // From one unfinished name to another, as Chrome does once it knows the name.
+                    Some(i) if unfinished(&new) => {
+                        self.live[i].0 = new.clone();
+                        self.live[i].1 = finished_name(&new).or(self.live[i].1.take());
+                        Some(Downloaded::Growing)
+                    }
+                    Some(i) => {
+                        self.live.remove(i);
+                        Some(Downloaded::Finished(new))
+                    }
+                    // Renamed into an unfinished name: it starts being one.
+                    None if unfinished(&new) => self.change(Change::Added(new)),
+                    None => None,
+                }
+            }
+            Change::Removed(n) => {
+                let i = self.live.iter().position(|l| l.0 == n)?;
+                self.live.remove(i);
+                Some(Downloaded::Gone)
+            }
+        }
+    }
+    /// Their sizes, for `downloads_line`. A total is never known from the folder alone.
+    pub fn sizes(&self) -> Vec<(u64, Option<u64>)> {
+        self.live.iter().map(|l| (l.2, None)).collect()
+    }
+    /// The name to show for one download: the final one when known.
+    pub fn name(&self) -> Option<&str> {
+        let l = self.live.first()?;
+        Some(l.1.as_deref().unwrap_or(&l.0))
+    }
+}
+
 /// Several downloads at once: "3 downloads", and how far they are together when all their totals are known.
 pub fn downloads_line(sizes: &[(u64, Option<u64>)]) -> (String, Option<f32>) {
     let got: u64 = sizes.iter().map(|s| s.0).sum();
@@ -459,6 +539,18 @@ pub fn time_left(minutes: Option<u32>) -> Option<String> {
         (h, 0) => format!("{h} h"),
         (h, m) => format!("{h} h {m} min"),
     })
+}
+
+/// A size as people say it: "820 KB", "45 MB", "1.2 GB".
+pub fn size(bytes: u64) -> String {
+    const K: f64 = 1024.0;
+    let b = bytes as f64;
+    match bytes {
+        0..1024 => format!("{bytes} B"),
+        1024..1_048_576 => format!("{:.0} KB", b / K),
+        1_048_576..1_073_741_824 => format!("{:.0} MB", b / K / K),
+        _ => format!("{:.1} GB", b / K / K / K),
+    }
 }
 
 // Lock keys (I14).
@@ -865,6 +957,43 @@ mod tests {
         assert_eq!(finished_name(".part"), None);
     }
     #[test]
+    fn a_chrome_download_from_start_to_end() {
+        let mut d = Downloads::default();
+        assert_eq!(d.change(Change::Added("Unconfirmed 1234.crdownload".into())), Some(Downloaded::Growing));
+        assert_eq!(d.name(), Some("Unconfirmed 1234.crdownload"));
+        d.change(Change::Renamed("Unconfirmed 1234.crdownload".into(), "setup.exe.crdownload".into()));
+        assert_eq!(d.name(), Some("setup.exe"));
+        assert_eq!(d.change(Change::Grew("setup.exe.crdownload".into(), 5_000)), Some(Downloaded::Growing));
+        assert_eq!(d.sizes(), [(5_000, None)]);
+        assert_eq!(d.change(Change::Renamed("setup.exe.crdownload".into(), "setup.exe".into())), Some(Downloaded::Finished("setup.exe".into())));
+        assert!(d.live.is_empty());
+    }
+    #[test]
+    fn a_cancelled_download_is_gone() {
+        let mut d = Downloads::default();
+        d.change(Change::Added("movie.mkv.part".into()));
+        assert_eq!(d.change(Change::Removed("movie.mkv.part".into())), Some(Downloaded::Gone));
+        assert!(d.live.is_empty());
+    }
+    #[test]
+    fn files_that_just_appear_are_not_downloads() {
+        let mut d = Downloads::default();
+        assert_eq!(d.change(Change::Added("photo.jpg".into())), None);
+        assert_eq!(d.change(Change::Grew("photo.jpg".into(), 10)), None);
+        assert_eq!(d.change(Change::Renamed("photo.jpg".into(), "photo2.jpg".into())), None);
+        assert_eq!(d.change(Change::Removed("photo2.jpg".into())), None);
+        assert!(d.live.is_empty());
+    }
+    #[test]
+    fn several_downloads_are_counted_together() {
+        let mut d = Downloads::default();
+        d.change(Change::Added("a.zip.crdownload".into()));
+        d.change(Change::Added("b.zip.part".into()));
+        d.change(Change::Added("a.zip.crdownload".into()));
+        assert_eq!(d.live.len(), 2, "the same name twice is one download");
+        assert_eq!(downloads_line(&d.sizes()).0, "2 downloads");
+    }
+    #[test]
     fn several_downloads_in_one_line() {
         let (line, share) = downloads_line(&[(50, Some(100))]);
         assert_eq!((line.as_str(), share), ("1 download", Some(0.5)));
@@ -893,6 +1022,13 @@ mod tests {
         assert_eq!(time_left(Some(120)).as_deref(), Some("2 h"));
         assert_eq!(time_left(Some(200)).as_deref(), Some("3 h 20 min"));
         assert_eq!(time_left(Some(5000)), None, "a guess of days is not an estimate");
+    }
+    #[test]
+    fn sizes_as_people_say_them() {
+        assert_eq!(size(500), "500 B");
+        assert_eq!(size(820 * 1024), "820 KB");
+        assert_eq!(size(45 * 1024 * 1024), "45 MB");
+        assert_eq!(size(1288 * 1024 * 1024), "1.3 GB");
     }
     #[test]
     fn lock_key_states() {

@@ -338,6 +338,8 @@ pub struct Toast {
 pub enum Said {
     Plain,
     Toast(Toast),
+    /// A download that is done: its full path.
+    File(String),
 }
 
 /// Milliseconds on the clock the notices go by, which only goes forward.
@@ -476,6 +478,8 @@ pub struct State {
     pub notices: notices::Queue<Said>,
     /// What the island said lately, also what came in quietly (P4).
     pub history: notices::History,
+    /// Downloads coming in (I15).
+    pub downloads: notices::Downloads,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
@@ -622,6 +626,7 @@ impl State {
             notes_denied: false,
             notices: Default::default(),
             history: Default::default(),
+            downloads: Default::default(),
             code: None,
             shot: None,
             tray: vec![],
@@ -705,7 +710,7 @@ impl State {
     pub fn toast(&self) -> Option<&Toast> {
         match &self.notices.showing.as_ref()?.data {
             Said::Toast(t) => Some(t),
-            Said::Plain => None,
+            Said::Plain | Said::File(_) => None,
         }
     }
     pub fn note_time(&self) -> Duration {

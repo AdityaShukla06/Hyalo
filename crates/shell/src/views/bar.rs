@@ -172,7 +172,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Notice => {
                 let n = st.notices.showing.as_ref()?;
                 let v = n.value.map(|v| format!(" {}", percent(v))).unwrap_or_default();
-                (format!("{}{v}", n.text), Act::Toggle(What::Home))
+                match &n.data {
+                    Said::File(p) => (format!("{} {}", tr("Open"), n.text), Act::Url(p.clone())),
+                    _ => (format!("{}{v}", n.text), Act::Toggle(What::Home)),
+                }
             }
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
@@ -849,6 +852,14 @@ fn notice(f: &mut Flow, st: &State) {
     if n.count > 1 && n.kind != K::Download {
         f.gap(6.0);
         f.text(&format!("×{}", n.count), 12.5, 400, c.dim);
+    }
+    // A finished download: the whole notice opens it; this shows it in its folder.
+    if let Said::File(path) = &n.data {
+        let p = path.clone();
+        f.add(30.0, move |ui, r| {
+            ui.icon_button(r.center(28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
+        });
+        f.gap(8.0);
     }
     f.gap(16.0);
 }

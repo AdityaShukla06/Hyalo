@@ -29,6 +29,8 @@ pub enum Msg {
     Sound(os::audio::Sound),
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
+    /// Names in the Downloads folder came, grew, were renamed or went.
+    Downloads(Vec<smooth_core::notices::Change>),
     /// Windows changed the brightness of the laptop panel, 0–1.
     Light(f32),
     InUse(os::privacy::InUse),
