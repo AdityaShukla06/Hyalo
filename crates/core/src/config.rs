@@ -17,6 +17,22 @@ macro_rules! choice {
 
 choice!(Edge { Bottom, Top });
 choice!(
+    /// The bars beside the cover (A8).
+    Visualizer { Bars, Pixels, Off }
+);
+choice!(
+    /// How the place in the song is drawn (A14).
+    Progress { Wave, Pixels, Comet, Shape, Simple, Hearts }
+);
+choice!(
+    /// Behind the music card (A13): the cover's colours, softly blurred, or the plain surface.
+    MusicBack { Cover, Plain }
+);
+choice!(
+    /// Which apps the music card follows (I21).
+    MusicFrom { All, Only, Except }
+);
+choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
     AppsOn { Everywhere, MainAndOwn, Own }
@@ -193,6 +209,8 @@ pub struct Config {
     pub live: Live,
     pub island: IslandCfg,
     pub notices: Notices,
+    pub music: Music,
+    pub mic: Mic,
     /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
     pub keys: BTreeMap<String, String>,
     /// Settings of the registry that have no field of their own yet, by id.
@@ -265,6 +283,70 @@ impl Notices {
             let i = i.to_lowercase();
             i == p || i == file
         })
+    }
+}
+
+/// The music card, its lyrics and which apps it follows (prompt 07).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Music {
+    pub visualizer: Visualizer,
+    pub progress: Progress,
+    pub back: MusicBack,
+    /// Title, and artist if there is room, in the resting island (I19).
+    pub song_title: bool,
+    pub from: MusicFrom,
+    /// Player ids meant by `from`.
+    pub apps: Vec<String>,
+    /// Synced lyrics from LRCLIB (I18). Off until switched on, and asked about once.
+    pub lyrics: bool,
+    /// The user read what is sent and said yes.
+    pub lyrics_agreed: bool,
+    /// The line being sung also on the resting island.
+    pub lyrics_resting: bool,
+    /// Behind the lyrics window (I20): the blurred cover, or the island's surface.
+    pub lyrics_back: MusicBack,
+    /// The lyrics window stays above other windows.
+    pub lyrics_pinned: bool,
+    /// Seconds; positive shows lines sooner. In steps of 0.1.
+    pub lyrics_offset: f32,
+    /// Per player id, added to `lyrics_offset`.
+    pub lyrics_offsets: BTreeMap<String, f32>,
+}
+impl Default for Music {
+    fn default() -> Self {
+        Self {
+            visualizer: Visualizer::Bars,
+            progress: Progress::Wave,
+            back: MusicBack::Cover,
+            song_title: false,
+            from: MusicFrom::All,
+            apps: vec![],
+            lyrics: false,
+            lyrics_agreed: false,
+            lyrics_resting: false,
+            lyrics_back: MusicBack::Cover,
+            lyrics_pinned: false,
+            lyrics_offset: 0.0,
+            lyrics_offsets: BTreeMap::new(),
+        }
+    }
+}
+
+/// The microphone key and what the island says about it (I25).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mic {
+    /// The key mutes the default microphone for every app, and the island shows it.
+    pub key: bool,
+    /// The key mutes every microphone, not only the default one.
+    pub all: bool,
+    /// While an app uses the microphone, the island shows for how long, with a mute button.
+    pub call_timer: bool,
+}
+impl Default for Mic {
+    fn default() -> Self {
+        Self { key: true, all: false, call_timer: false }
     }
 }
 
@@ -785,6 +867,8 @@ impl Config {
             live: section(&t, "live"),
             island: section(&t, "island"),
             notices: section(&t, "notices"),
+            music: section(&t, "music"),
+            mic: section(&t, "mic"),
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };
@@ -824,6 +908,13 @@ impl Config {
         self.look.rim = fit(self.look.rim, 0.0, 2.0, 1.0);
         self.look.corners = fit(self.look.corners, 0.0, 1.0, 1.0);
         self.general.scale = fit(self.general.scale, 0.7, 1.6, 1.0);
+        // Lyrics move in tenths of a second, at most ten seconds either way.
+        let tenth = |v: f32| (fit(v, -10.0, 10.0, 0.0) * 10.0).round() / 10.0;
+        self.music.lyrics_offset = tenth(self.music.lyrics_offset);
+        for v in self.music.lyrics_offsets.values_mut() {
+            *v = tenth(*v);
+        }
+        self.music.lyrics_offsets.retain(|k, v| !k.trim().is_empty() && *v != 0.0);
         if crate::surface::find(&self.look.surface).is_none() {
             self.look.surface = "frosted".into();
         }

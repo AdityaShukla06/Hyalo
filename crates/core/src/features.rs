@@ -651,10 +651,14 @@ pub static ALL: &[Feature] = &[
         .io(e!(look.speed))
         .parity(&["I8"]),
     f("look.marquee", Look, "Motion", "Scroll long titles", "Titles that do not fit move slowly sideways so they can be read.").switch(true).io(b!(look.marquee)).feature(),
-    f("look.album_colour", Look, "Music", "Colour from the album cover", "The music card takes its colours from the cover. Off keeps it plain.")
+    f("look.album_colour", Look, "Music", "Colour from the album cover", "Bars, buttons and the progress line take the cover's colour, made light or dark enough to read. Off uses the accent.")
         .switch(true)
-        .io(b!(look.album_colour))
-        .parity(&["A13"]),
+        .io(b!(look.album_colour)),
+    f("look.music_back", Look, "Music", "Behind the music card", "The cover's colours as a soft blurred picture, made once per song, or the plain surface. The button in the card's corner switches it too.")
+        .choice(&[("cover", "Cover colours"), ("plain", "Plain")], "cover")
+        .io(e!(music.back))
+        .parity(&["A13"])
+        .words("background album art blur"),
     f("look.shape", Look, "Island", "Shape", "A floating island, or a notch attached to the edge of the screen. Only for the island on its own.")
         .choice(&[("island", "Island"), ("notch", "Notch")], "island")
         .io(e!(island.shape))
@@ -714,15 +718,24 @@ pub static ALL: &[Feature] = &[
     .lite(Def::P("saver"))
     .full(Def::P("full"))
     .parity(&["A7"]),
-    f("look.visualizer", Look, "Music", "Visualizer", "The moving bars beside the cover: square pixels or round bars.")
+    f("look.visualizer", Look, "Music", "Visualizer", "The bars beside the cover that move with what you hear: round bars or square pixels. They listen to the sound only while they are on screen.")
         .choice(&[("bars", "Round bars"), ("pixels", "Square pixels"), ("off", "Off")], "bars")
+        .io(e!(music.visualizer))
         .off(Def::P("off"))
+        .cost(Cost::Low, "Listens to the sound while something plays and the bars are seen")
         .parity(&["A8"])
-        .planned(),
-    f("look.progress", Look, "Music", "Progress bar", "How the position in the song is drawn.")
-        .choice(&[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")], "wave")
-        .parity(&["A14"])
-        .planned(),
+        .words("equalizer bars spectrum"),
+    f(
+        "look.progress",
+        Look,
+        "Music",
+        "Progress bar",
+        "How the place in the song is drawn. Each style lies flat and quiet while paused. Song shape is decorative: Windows does not give the real waveform, so it is made from the song's name.",
+    )
+    .choice(&[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")], "wave")
+    .io(e!(music.progress))
+    .parity(&["A14"])
+    .words("seek bar slider"),
     // Island.
     f("home.media", Island, "Open island", "Music", "Shows what is playing, with its cover and controls, and lets you switch between players.")
         .switch(true)
@@ -861,30 +874,61 @@ pub static ALL: &[Feature] = &[
         .io(b!(notices.downloads))
         .feature()
         .parity(&["I15"]),
-    f("island.lyrics", Island, "Music", "Lyrics", "Shows the line being sung. The song's title and artist are sent to a lyrics service.")
+    f(
+        "island.lyrics",
+        Island,
+        "Music",
+        "Lyrics",
+        "Shows the line being sung under the progress bar. Lyrics come from LRCLIB, a free community service. For each song it is sent the title, artist, album and length, nothing else. While this is off nothing is sent.",
+    )
+    .switch(false)
+    .io(b!(music.lyrics))
+    .feature()
+    .online()
+    .cost(Cost::Low, "One request per song, two seconds after it starts; kept on disk, at most 20 MB")
+    .needs(&["home.media"])
+    .parity(&["I18"])
+    .words("lyrics karaoke words lrclib"),
+    f("island.lyrics_resting", Island, "Music", "Lyrics in the closed island", "The line being sung also shows in the closed island, in place of the artist.")
         .switch(false)
-        .feature()
-        .online()
-        .needs(&["home.media"])
-        .parity(&["I18"])
-        .planned(),
-    f("island.song_title", Island, "Music", "Song title in the closed island", "The closed island shows the title of what is playing.")
-        .switch(false)
-        .feature()
-        .needs(&["home.media"])
-        .parity(&["I19"])
-        .planned(),
-    f("island.lyrics_window", Island, "Music", "Lyrics window", "A window of its own for lyrics, with the cover or the island's surface behind them.")
-        .choice(&[("cover", "Cover"), ("surface", "Surface")], "cover")
+        .io(b!(music.lyrics_resting))
         .needs(&["island.lyrics"])
-        .parity(&["I20"])
-        .planned(),
-    f("island.music_from", Island, "Music", "Music from", "Which apps the music card listens to: every app, only the ones you list, or all but those.")
+        .parity(&["I18"]),
+    f("island.song_title", Island, "Music", "Song title in the closed island", "The closed island grows a little to show the title of what is playing, and the artist if there is room.")
+        .switch(false)
+        .io(b!(music.song_title))
+        .feature()
+        .needs(&["home.media"])
+        .parity(&["I19"]),
+    f("island.lyrics_window", Island, "Music", "Lyrics window", "A window of its own with all lines, the one being sung in front. It can stay open, be resized and kept on top. A click on a line jumps there if the player allows it.")
+        .needs(&["island.lyrics"])
+        .parity(&["I20"]),
+    f("island.lyrics_back", Island, "Music", "Behind the lyrics", "The blurred cover, or the island's surface.")
+        .choice(&[("cover", "Cover"), ("plain", "Surface")], "cover")
+        .io(e!(music.lyrics_back))
+        .needs(&["island.lyrics"])
+        .parity(&["I20"]),
+    f("island.lyrics_pinned", Island, "Music", "Keep the lyrics window on top", "The lyrics window stays above other windows. The pin in the window switches it too.")
+        .switch(false)
+        .io(b!(music.lyrics_pinned))
+        .needs(&["island.lyrics"])
+        .parity(&["I20"]),
+    f("island.lyrics_offset", Island, "Music", "Lyrics timing", "Moves all lines sooner (more) or later (less), in tenths of a second. Each player can have its own in the lyrics window.")
+        .slider(-5.0, 5.0, 0.1, "s", 0.0)
+        .io(num!(music.lyrics_offset))
+        .needs(&["island.lyrics"])
+        .parity(&["I18"])
+        .words("offset delay sync"),
+    f("island.lyrics_clear", Island, "Music", "Saved lyrics", "Lyrics found before are kept on this PC, at most 20 MB, oldest out first. Clear them here.")
+        .needs(&["island.lyrics"])
+        .parity(&["I18"]),
+    f("island.music_from", Island, "Music", "Music from", "Which apps the music card follows: every app, only the ones you pick, or all but those. If the one playing is not allowed, the next allowed one shows, or nothing.")
         .choice(&[("all", "Every app"), ("only", "Only these"), ("except", "All but these")], "all")
+        .io(e!(music.from))
         .needs(&["home.media"])
         .parity(&["I21"])
-        .planned(),
-    f("island.music_apps", Island, "Music", "Those apps", "The apps meant by Music from.").list().needs(&["home.media"]).parity(&["I21"]).planned(),
+        .words("spotify browser filter player"),
+    f("island.music_apps", Island, "Music", "Those apps", "Pick from the apps that have played something since Hyalo started.").list().io(l!(music.apps)).needs(&["home.media"]).parity(&["I21"]),
     f("island.battery_time", Island, "Notices", "Battery time left", "Shows how long Windows expects the battery to last, when it knows.")
         .switch(true)
         .io(b!(notices.battery_time))
@@ -1230,7 +1274,29 @@ pub static ALL: &[Feature] = &[
     .io(l!(notices.dot_ignore))
     .needs(&["mic.dot"])
     .parity(&["I17"]),
-    f("mic.mute", Microphone, "Mute", "Microphone mute", "A key to mute the microphone, and its state in the island.").switch(true).feature().parity(&["I25"]).planned(),
+    f(
+        "mic.mute",
+        Microphone,
+        "Mute",
+        "Microphone key",
+        "A shortcut mutes the default microphone for every app, the same switch as in Windows. The island shows it, and a small mark stays while muted and an app wants the microphone. The keys are on the Keys page.",
+    )
+    .switch(true)
+    .io(b!(mic.key))
+    .feature()
+    .parity(&["I25"])
+    .words("mute microphone hotkey ctrl alt m"),
+    f("mic.all", Microphone, "Mute", "Mute every microphone", "The key mutes all microphones, not only the default one, and unmutes them together.")
+        .switch(false)
+        .io(b!(mic.all))
+        .needs(&["mic.mute"])
+        .parity(&["I25"]),
+    f("mic.call_timer", Microphone, "Mute", "Call timer", "While an app uses the microphone, the island shows for how long, with a mute button.")
+        .switch(false)
+        .io(b!(mic.call_timer))
+        .feature()
+        .parity(&["I25"])
+        .words("meeting zoom teams"),
     // Agents.
     f("alerts.agents", Agents, "Agents", "Agents in the island", "Says what your AI agents are doing: only when one needs you, or also when one is done.")
         .choice(&[("off", "Off"), ("needed", "When needed"), ("all", "Also when done")], "off")
@@ -1582,15 +1648,31 @@ mod tests {
     #[test]
     fn planned_values_keep_their_place() {
         let mut c = Config::default();
-        let f = find("look.progress").unwrap();
-        assert!(set(&mut c, "look.progress", &Value::Pick("comet".into())));
-        assert_eq!(f.get(&c), Value::Pick("comet".into()));
-        assert!(!set(&mut c, "look.progress", &Value::Pick("zigzag".into())), "not a choice");
-        assert!(set(&mut c, "look.progress", &Value::Pick("wave".into())));
+        let f = find("keys.alt_tab_style").unwrap();
+        assert!(f.planned);
+        assert!(set(&mut c, "keys.alt_tab_style", &Value::Pick("fan".into())));
+        assert_eq!(f.get(&c), Value::Pick("fan".into()));
+        assert!(!set(&mut c, "keys.alt_tab_style", &Value::Pick("zigzag".into())), "not a choice");
+        assert!(set(&mut c, "keys.alt_tab_style", &Value::Pick("grid".into())));
         assert!(c.more.is_empty(), "a default is not written down");
         // A wrong value in the file falls back alone.
-        let c = Config::parse("[more]\n\"look.progress\" = 3\n\"look.visualizer\" = \"pixels\"\n");
-        assert_eq!((f.get(&c), find("look.visualizer").unwrap().get(&c)), (Value::Pick("wave".into()), Value::Pick("pixels".into())));
+        let c = Config::parse("[more]\n\"keys.alt_tab_style\" = 3\n\"island.no_capture\" = true\n");
+        assert_eq!((f.get(&c), find("island.no_capture").unwrap().get(&c)), (Value::Pick("grid".into()), Value::Bool(true)));
+    }
+
+    #[test]
+    fn music_settings_have_fields() {
+        let mut c = Config::default();
+        assert!(set(&mut c, "look.progress", &Value::Pick("comet".into())));
+        assert_eq!(c.music.progress, Progress::Comet);
+        assert!(set(&mut c, "island.music_from", &Value::Pick("only".into())));
+        assert_eq!(c.music.from, MusicFrom::Only);
+        assert!(set(&mut c, "island.lyrics_offset", &Value::Num(-0.3)));
+        assert!((c.music.lyrics_offset + 0.3).abs() < 1e-6);
+        assert!(c.more.is_empty());
+        assert!(!effective(&c, "island.lyrics"), "lyrics are off by default");
+        assert!(effective(&c, "mic.mute"));
+        assert!(!effective(&c, "mic.call_timer"));
     }
 
     #[test]

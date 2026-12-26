@@ -12,6 +12,8 @@ pub mod ics;
 pub mod island;
 pub mod layout;
 pub mod live;
+pub mod lyrics;
+pub mod music;
 pub mod notices;
 pub mod pet;
 pub mod playback;

@@ -57,6 +57,8 @@ pub static ALL: &[Shortcut] = &[
     k("island.notifications", "Notifications", "Opens the island on the notifications.", ""),
     k("island.dnd", "Do not disturb", "Switches do not disturb on or off.", ""),
     k("settings.open", "Settings", "Opens the settings window.", ""),
+    k("mic.mute", "Mute the microphone", "Mutes or unmutes the default microphone for every app.", "Ctrl+Alt+M").needs("mic.mute"),
+    k("lyrics.open", "Lyrics window", "Opens or closes the lyrics window.", "").needs("island.lyrics"),
 ];
 
 pub fn find(id: &str) -> Option<&'static Shortcut> {
@@ -266,7 +268,10 @@ mod tests {
     fn the_hook_lets_go_of_what_was_moved_or_cleared() {
         let mut c = Config::default();
         assert_eq!(hook_off(&c), 0);
-        assert!(hotkeys(&c).is_empty(), "nothing is registered by default");
+        let only_mic: Vec<_> = hotkeys(&c).iter().map(|(i, _)| ALL[*i].id).collect();
+        assert_eq!(only_mic, ["mic.mute"], "by default only the microphone key is registered");
+        c.mic.key = false;
+        assert!(hotkeys(&c).is_empty(), "with the microphone key off nothing is registered");
         clear(&mut c, "start");
         assert!(record(&mut c, "quick", "Ctrl+Alt+Q"));
         assert_eq!(hook_off(&c), 1 | 1 << 3);
@@ -280,6 +285,20 @@ mod tests {
         // With the Windows key switched off, what depends on it is not registered either.
         c.general.win_key = false;
         assert!(!hotkeys(&c).iter().any(|(i, _)| ALL[*i].id == "quick"));
+    }
+    #[test]
+    fn the_microphone_key_to_keys_and_back() {
+        let c = Config::default();
+        let k = current(&c, "mic.mute").unwrap();
+        assert_eq!(k, "Ctrl+Alt+M");
+        let combo = Combo::parse(&k).unwrap();
+        assert_eq!(hotkey(&combo), Some((0x4000 | 1 | 2, 0x4D)));
+        assert_eq!(combo.to_string(), k, "and back to the same text");
+        for text in ["Ctrl+Shift+F12", "Win+Alt+Space", "Alt+Insert", "Ctrl+Alt+0"] {
+            let c = Combo::parse(text).unwrap();
+            assert!(hotkey(&c).is_some(), "{text}");
+            assert_eq!(Combo::parse(&c.to_string()), Some(c));
+        }
     }
     #[test]
     fn recorded_names_become_keys() {

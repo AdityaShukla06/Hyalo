@@ -153,3 +153,37 @@ fn text_fields() {
         let _ = (t.selected(), t.before(b));
     }
 }
+
+#[test]
+fn lyrics() {
+    // Made-up lines only.
+    feed(
+        &[
+            "[ti:Made Up]\n[ar:Nobody]\n[offset:+250]\n[00:01.00][00:31.50]Paper boats on a quiet lake\n[00:12.345]\n[01:02:03]Counting the slow trains",
+            "[00:00.00]\n[00:05.5]Lanterns\n[offset:-1200]\n[99:59.99]End",
+        ],
+        |t| {
+            let l = lyrics::parse_lrc(t);
+            assert!(l.windows(2).all(|w| w[0].at <= w[1].at));
+            for at in [-1.0, 0.0, 3.3, 1e9, f64::NAN] {
+                let _ = lyrics::current(&l, at);
+                let _ = lyrics::wait(&l, at, 1.0);
+            }
+        },
+    );
+    feed(
+        &[
+            r#"[{"trackName":"Paper Moon","artistName":"Glass Owls","albumName":"Night Ferry","duration":200.5,"instrumental":false,"plainLyrics":"A made-up line","syncedLyrics":"[00:01.00]A made-up line"}]"#,
+        ],
+        |t| {
+            for f in lyrics::read_json(t) {
+                let _ = lyrics::shown(&f, 200.0);
+            }
+        },
+    );
+    feed(&["Glass Owls - Paper Moon (Official Video) [HD] feat. Moth", "Ünïcode【MV】 - Remastered"], |t| {
+        let _ = lyrics::clean_title(t, t);
+        let _ = lyrics::clean_artist(t);
+        let _ = lyrics::norm(t);
+    });
+}
