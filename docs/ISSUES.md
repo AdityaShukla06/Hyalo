@@ -42,3 +42,21 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - The open size (A6) gives the card more room; text stays the same size, it is not a zoom.
 - Idle CPU read 1.5 % of one core in every layout while VS Code was busy next to it; one quiet stretch read 0 %. Measure again on a quiet desktop.
 
+
+## Prompt 06 (notices, live activities, notifications)
+- I10 is not possible on Windows 11 build 26300. After a volume key, no new window appears that could be hidden: the shell draws the pop-up itself. The setting is greyed out and says so. Windows' pop-ups are never touched, so nothing has to be brought back on exit.
+- Windows keeps only about 20 notifications per app in its own list. Of 100 sent within a second, most never reached Hyalo; every one that did arrive was counted.
+- WhatsApp (5319275A.WhatsAppDesktop 2.2649) gives:
+  - two lines: the chat or sender, then the message;
+  - a profile picture as an https address on whatsapp.net, which is not fetched;
+  - a click target meant only for WhatsApp itself: the toast has no protocol link, and its key is WhatsApp's private "lid" id, not a phone number.
+  A click opens WhatsApp, not the exact chat.
+- Downloads: drag out of the finished notice is not built (open and show in folder work). Browsers never tell the folder the total size, so there is no progress bar for them.
+- All notices share one movement (the island's page change). Kinds do not have movements of their own yet.
+- Brightness of screens on a cable: there is no Windows event, so no notice.
+- **Check by hand:**
+  - the charger in and out, and low battery;
+  - a Bluetooth device connecting, with its battery;
+  - the camera dot, and resting on it;
+  - the media keys (in a trial the hook does not take them);
+  - clicking a real message notice.

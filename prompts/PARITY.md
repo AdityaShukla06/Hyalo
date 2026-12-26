@@ -61,20 +61,20 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | I6 | Open delay | new | 150 ms | done (island.open_delay) |
 | I7 | Reverse the wheel on the island | new | off | done (island.reverse_wheel) |
 | I8 | Animation speed: relaxed, normal, quick | has | normal | todo |
-| I9 | Notice: volume | has | on | todo |
-| I10 | Hide the Windows volume and brightness pop-ups | partly | on | todo |
-| I11 | Notice: brightness | partly | on | todo |
-| I12 | Notice: battery charging, unplugged, low | partly | on | todo |
-| I13 | Notice: Bluetooth devices with battery level | partly | on | todo |
-| I14 | Notice: Caps Lock, Num Lock, Scroll Lock | new | on | todo |
-| I15 | Live: downloads arriving in the Downloads folder | new | on | todo |
-| I16 | Live: dot for microphone, camera and screen capture | partly | on | todo |
-| I17 | Apps that never light the dot | new | none | todo |
+| I9 | Notice: volume | has | on | done (general.media_keys; also when another program changes it) |
+| I10 | Hide the Windows volume and brightness pop-ups | partly | on | not possible on Windows 11 build 26300: the pop-up has no window of its own; the setting says so |
+| I11 | Notice: brightness | partly | on | done (island.brightness; laptop panel by WMI event; screens on a cable have no event) |
+| I12 | Notice: battery charging, unplugged, low | partly | on | done (island.battery, island.battery_low, island.battery_very_low) |
+| I13 | Notice: Bluetooth devices with battery level | partly | on | done (island.bluetooth; device watcher) - untested without a device |
+| I14 | Notice: Caps Lock, Num Lock, Scroll Lock | new | on | done (island.locks) |
+| I15 | Live: downloads arriving in the Downloads folder | new | on | done (island.downloads) |
+| I16 | Live: dot for microphone, camera and screen capture | partly | on | done (mic.dot; screen capture from the same Windows record) |
+| I17 | Apps that never light the dot | new | none | done (mic.ignore) |
 | I18 | Lyrics: the line being sung | new | off, goes online | todo |
 | I19 | Song title in the closed island | partly | off | todo |
 | I20 | Lyrics window, with the cover or the island's surface behind it | new | cover | todo |
 | I21 | Music from: every app, only these, or all but these | new | every app | todo |
-| I22 | Battery time left | partly | on | todo |
+| I22 | Battery time left | partly | on | done (island.battery_time) |
 | I23 | Hide the island from screenshots and recordings | new | off | todo |
 | I24 | Show liquid glass in recordings | new | off | todo |
 | I25 | Microphone mute key and state | new | on | todo |
@@ -115,17 +115,17 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| P1 | Notifications appear in the island, click opens the app | has | on | todo |
-| P2 | How long they stay | has | 5 s | todo |
-| P3 | Help to switch off the Windows banners | has | | todo |
-| P4 | Notifications tab with the last 24 things | partly | on | todo |
-| P5 | Show the time instead of "22 min ago" | new | off | todo |
+| P1 | Notifications appear in the island, click opens the app | has | on | done (alerts.in_pill; a click opens the link when the program gives one) |
+| P2 | How long they stay | has | 5 s | done (alerts.seconds) |
+| P3 | Help to switch off the Windows banners | has | | done (alerts.banners) |
+| P4 | Notifications tab with the last 24 things | partly | on | done (home.notifications, alerts.keep_history) |
+| P5 | Show the time instead of "22 min ago" | new | off | done (panels.clock_times) |
 | P6 | Files tab: drop files, drag them out | partly | on | todo |
 | P7 | Screenshots and recordings go onto the shelf | partly | on | todo |
 | P8 | Send files to the phone and back with a QR code | new | off | todo |
 | P9 | Last copied texts on the phone page | new | off | todo |
 | P10 | Clipboard history, encrypted, with pins | partly, not encrypted yet | on | todo |
-| P11 | Say "Copied" for a moment | new | off | todo |
+| P11 | Say "Copied" for a moment | new | off | done (panels.copied) |
 
 ## Widgets (prompt 08), each for the open island (up to four) and the desktop
 
