@@ -74,7 +74,7 @@ fn network_answers() {
 fn releases() {
     feed(
         &[
-            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/fursonek/smooth/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"smooth.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/fursonek/smooth/releases/assets/1","browser_download_url":"https://github.com/fursonek/smooth/releases/download/v0.3.0/smooth.exe"}]}"##,
+            r##"{"tag_name":"v0.3.0","html_url":"https://github.com/AdityaShukla06/Hyalo/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"hyalo.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/AdityaShukla06/Hyalo/releases/assets/1","browser_download_url":"https://github.com/AdityaShukla06/Hyalo/releases/download/v0.3.0/hyalo.exe"}]}"##,
         ],
         |t| drop(release::read(t)),
     );
@@ -127,7 +127,7 @@ fn typed_text() {
 }
 
 fn toml_of(c: &config::Config) -> String {
-    let p = std::env::temp_dir().join(format!("smooth-garbage-{}.toml", std::process::id()));
+    let p = std::env::temp_dir().join(format!("hyalo-garbage-{}.toml", std::process::id()));
     c.save(&p).unwrap();
     let t = std::fs::read_to_string(&p).unwrap();
     let _ = std::fs::remove_file(p);
