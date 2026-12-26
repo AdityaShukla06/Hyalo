@@ -146,6 +146,18 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// Higher contrast: secondary text close to the main text, clear borders, glass with more body.
+    pub fn contrast(mut self) -> Self {
+        let (ink, a) = if self.dark { (Color::WHITE, 1.0) } else { (Color::BLACK, 1.0) };
+        self.dim = ink.alpha(0.86 * a);
+        self.faint = ink.alpha(0.72 * a);
+        self.line = ink.alpha(0.32);
+        self.rim = ink.alpha(0.45);
+        self.track = ink.alpha(if self.dark { 0.24 } else { 0.18 });
+        self.card = if self.dark { Color::WHITE.alpha(0.1) } else { Color::WHITE.alpha(0.7) };
+        self.tint = (self.tint.0.alpha(0.94), self.tint.1.alpha(0.97));
+        self
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);
@@ -208,6 +220,15 @@ impl Palette {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn contrast_makes_secondary_text_stronger() {
+        for dark in [true, false] {
+            let p = Palette::new(dark, rgb(0x7aa2f7), 0.62);
+            let c = p.contrast();
+            assert!(c.dim.a > p.dim.a && c.faint.a > p.faint.a && c.line.a > p.line.a, "dark {dark}");
+            assert_eq!((c.text, c.accent), (p.text, p.accent));
+        }
+    }
     #[test]
     fn hsl_round_trip() {
         for c in [0x336699, 0xffcc00, 0x10ff80, 0x7f7f7f, 0xd76689] {

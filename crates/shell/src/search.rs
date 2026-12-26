@@ -122,7 +122,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         }
     }
     let commands: [(&'static str, char, Act); 13] = [
-        ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
+        ("Settings", g::SETTINGS, Act::Open(What::Settings(st.last_page()))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
         ("Restart", g::RESTART, Act::Session(Session::Restart)),
@@ -182,7 +182,7 @@ pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
 mod tests {
     use super::*;
     fn state() -> State {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false };
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st

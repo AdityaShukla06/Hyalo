@@ -71,22 +71,18 @@ pub enum Menu {
     Tray(Option<u32>, String),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page {
-    General,
-    Look,
-    Bar,
-    Home,
-    Search,
-    Alerts,
-    Keys,
-    Ai,
-    Feeds,
-    Privacy,
-    About,
-}
-impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+pub use smooth_core::features::{Page, Value};
+
+/// What to do with a saved profile.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Prof {
+    Use(String),
+    Copy(String),
+    Delete(String),
+    /// To the name in the profile field.
+    Rename(String),
+    /// Keep the current settings under the name in the field.
+    Save,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -114,6 +110,10 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// The search in the settings.
+    Settings,
+    /// The name of a profile.
+    Profile,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -122,8 +122,8 @@ pub enum Slide {
     Brightness(isize),
     App(String),
     Seek,
-    Tint,
-    IconSize,
+    /// A slider of the registry.
+    Feature(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +212,25 @@ pub enum Act {
     Copy(String),
     Town(Town),
     Set(Change),
+    /// Set a setting of the registry.
+    Feature(&'static str, Value),
+    /// Go to a setting and light it up.
+    Mark(Page, &'static str),
+    /// Every feature off.
+    AllOff,
+    /// Every setting as Balanced has it.
+    Defaults,
+    Profile(Prof),
+    /// Take back the last profile, restore or reset.
+    Undo,
+    Backup,
+    Restore,
+    /// Yes or no to the restore that was read.
+    Restoring(bool),
+    /// Wait for keys for a shortcut; `None` stops waiting.
+    Record(Option<&'static str>),
+    ClearKey(&'static str),
+    ResetKey(&'static str),
     Autostart(bool),
     ClaudeSetup,
     /// Ask for a new version now.
@@ -421,6 +440,18 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    // The settings window.
+    /// The setting a search led to, lit up.
+    pub mark: Option<&'static str>,
+    /// The settings before the last profile, restore or reset, and how many changed.
+    pub undo: Option<(Config, usize)>,
+    pub profiles: smooth_core::profiles::Profiles,
+    /// The shortcut waiting for its keys.
+    pub recording: Option<&'static str>,
+    /// A copy that was read, waiting for a yes, and how many settings it changes.
+    pub restoring: Option<(Config, usize)>,
+    /// What the last action in the settings came to.
+    pub said: Option<String>,
 }
 
 impl State {
@@ -501,7 +532,17 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            mark: None,
+            undo: None,
+            profiles: Default::default(),
+            recording: None,
+            restoring: None,
+            said: None,
         }
+    }
+    /// The settings page used last.
+    pub fn last_page(&self) -> Page {
+        Page::from_key(&self.cfg.general.last_page).unwrap_or(Page::General)
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)
@@ -650,7 +691,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false });
         st.main = 1;
         for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
             st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
@@ -673,7 +714,7 @@ mod tests {
     }
     #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false });
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {

@@ -32,6 +32,18 @@ impl App {
         }
         match a {
             Act::None | Act::Slide(_) => {}
+            a @ (Act::Feature(..)
+            | Act::Mark(..)
+            | Act::AllOff
+            | Act::Defaults
+            | Act::Profile(_)
+            | Act::Undo
+            | Act::Backup
+            | Act::Restore
+            | Act::Restoring(_)
+            | Act::Record(_)
+            | Act::ClearKey(_)
+            | Act::ResetKey(_)) => self.prefs(a),
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
@@ -361,13 +373,7 @@ impl App {
                 self.set(|c| c.weather.town = Some(t));
             }
             Act::Set(f) => self.set(|c| f(c)),
-            Act::Autostart(on) => {
-                if let Err(e) = crate::install::set_autostart(on) {
-                    self.say(tr("That did not work"), &e.message());
-                }
-                self.st.autostart = crate::install::autostart();
-                self.dirty |= topic::VIEW;
-            }
+            Act::Autostart(on) => self.act_autostart(on),
             Act::ClaudeSetup => {
                 match crate::install::claude_setup() {
                     Ok(()) => self.say("Claude Code", tr("Connected. The limits appear after its next answer.")),
@@ -510,6 +516,12 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter | Field::Clips => {}
+            Field::Settings => {
+                if let Some(f) = smooth_core::features::search(&text, tr).first() {
+                    self.act(Act::Mark(f.page, f.id), self.keyboard());
+                }
+            }
+            Field::Profile => self.prefs(Act::Profile(Prof::Save)),
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };

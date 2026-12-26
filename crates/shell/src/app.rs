@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Follow, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version, UPDATES};
@@ -222,6 +222,21 @@ pub struct App {
     quit: bool,
 }
 
+/// The colours, with higher contrast when the settings or Windows ask for it.
+pub fn palette(st: &State, dark: bool, accent: Color) -> Palette {
+    let p = Palette::new(dark, accent, st.cfg.look.tint);
+    let more = match st.cfg.access.contrast {
+        Follow::Windows => st.look.contrast,
+        Follow::On => true,
+        Follow::Off => false,
+    };
+    if more {
+        p.contrast()
+    } else {
+        p
+    }
+}
+
 pub fn file(name: &str) -> PathBuf {
     util::data_dir().join(name)
 }
@@ -245,6 +260,8 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        // Windows keeps the truth about starting with it; the file follows.
+        st.cfg.general.autostart = st.autostart;
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
@@ -312,6 +329,7 @@ impl App {
             quit: false,
         };
         a.tidy();
+        a.load_profiles();
         a.look();
         a.windows();
         a.build()?;
@@ -735,7 +753,7 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
-            Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
+            Ev::Call(Call::Show) => self.open(What::Settings(self.st.last_page()), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
@@ -1063,6 +1081,7 @@ impl App {
                 c.bar.icons.insert(id.clone(), path.clone());
             }),
             Msg::Picked(p) => self.picked(p),
+            Msg::RestoreFrom(p) => self.restore_from(p),
         }
     }
 
@@ -1093,9 +1112,13 @@ impl App {
                 MotionSpeed::Normal => Speed::Normal,
                 MotionSpeed::Snappy => Speed::Snappy,
             },
-            reduced: !sys.animations,
+            reduced: match cfg.access.motion {
+                Follow::Windows => !sys.animations,
+                Follow::On => true,
+                Follow::Off => false,
+            },
         };
-        self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        self.st.pal = palette(&self.st, dark, accent);
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1570,7 +1593,14 @@ impl App {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
-            What::Settings(_) => {
+            What::Settings(p) => {
+                let key = p.key().to_string();
+                if self.st.cfg.general.last_page != key {
+                    self.st.cfg.general.last_page = key;
+                    self.unsaved.config = true;
+                    self.after(Tick::Save, 2000);
+                }
+                (self.st.recording, self.st.restoring) = (None, None);
                 let c = &self.st.cfg;
                 for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
                     self.st.drafts.insert(f, TextBox::new(t));
@@ -1931,7 +1961,7 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
-        if was.look != now.look || was.general.language != now.general.language {
+        if was.look != now.look || was.general.language != now.general.language || was.access != now.access {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }

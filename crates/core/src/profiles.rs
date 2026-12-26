@@ -49,6 +49,13 @@ fn keep_data(from: &Config, into: &mut Config) {
 }
 
 impl Profiles {
+    pub fn to_text(&self) -> String {
+        toml::to_string_pretty(self).unwrap_or_default()
+    }
+    /// Profiles that cannot be read are none.
+    pub fn from_text(t: &str) -> Profiles {
+        toml::from_str(t).unwrap_or_default()
+    }
     pub fn find(&self, name: &str) -> Option<&Profile> {
         self.list.iter().find(|p| p.name == name)
     }

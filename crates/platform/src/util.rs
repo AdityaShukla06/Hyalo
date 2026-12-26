@@ -145,6 +145,10 @@ pub struct SystemLook {
     pub polish: bool,
     /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
     pub accent: Option<u32>,
+    /// The text size of the accessibility settings, 1.0 to 2.25.
+    pub text_scale: f32,
+    /// A contrast theme is on.
+    pub contrast: bool,
 }
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -154,6 +158,9 @@ pub fn system_look() -> SystemLook {
         let mut lang = [0u16; 85];
         windows::Win32::Globalization::GetUserDefaultLocaleName(&mut lang);
         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
+        let mut hc = windows::Win32::UI::Accessibility::HIGHCONTRASTW { cbSize: size_of::<windows::Win32::UI::Accessibility::HIGHCONTRASTW>() as u32, ..Default::default() };
+        // SAFETY: the structure is ours, its size is set, and Windows writes only within it.
+        let _ = SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, Some(&mut hc as *mut _ as _), Default::default());
         SystemLook {
             dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
             transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
@@ -162,6 +169,8 @@ pub fn system_look() -> SystemLook {
             polish: windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff == 0x15 || text(&lang).starts_with("pl"),
             // Kept as 0xaabbggrr.
             accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
+            text_scale: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Accessibility", "TextScaleFactor").map_or(1.0, |n| n.clamp(100, 225) as f32 / 100.0),
+            contrast: hc.dwFlags.contains(windows::Win32::UI::Accessibility::HCF_HIGHCONTRASTON),
         }
     }
 }

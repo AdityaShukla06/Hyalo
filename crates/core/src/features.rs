@@ -473,7 +473,8 @@ pub static ALL: &[Feature] = &[
         .switch(true)
         .io(b!(general.preview))
         .feature()
-        .parity(&["G10"]),
+        .parity(&["G10"])
+        .planned(),
     f("general.profiles", General, "Settings", "Profiles", "Keep all settings under a name and switch between them. Your to-dos, notes, pins, clipboard and accounts stay as they are.")
         .parity(&["G7"])
         .words("preset save switch"),
