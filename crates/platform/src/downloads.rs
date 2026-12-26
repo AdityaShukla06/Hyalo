@@ -115,7 +115,7 @@ fn read(bytes: &[u8], out: &mut Vec<Change>, grew: &mut HashSet<String>) {
         let word = |i: usize| u32::from_le_bytes([bytes[at + i], bytes[at + i + 1], bytes[at + i + 2], bytes[at + i + 3]]);
         let (next, action, len) = (word(0) as usize, word(4), word(8) as usize);
         let Some(name) = bytes.get(at + 12..at + 12 + len) else { break };
-        let name = String::from_utf16_lossy(&name.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>());
+        let name = String::from_utf16_lossy(&name.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect::<Vec<_>>());
         match FILE_ACTION(action) {
             FILE_ACTION_ADDED => out.push(Change::Added(name)),
             FILE_ACTION_REMOVED => {
