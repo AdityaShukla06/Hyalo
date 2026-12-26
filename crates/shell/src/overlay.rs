@@ -665,7 +665,7 @@ impl Overlay {
                 v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
             }
         }
-        let resting: Vec<(Island, Rect)> = self.bar.iter().filter(|b| self.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| (b.0, b.1.rect)).collect();
+        let resting: Vec<(Island, Rect)> = self.bar.iter().filter(|b| self.shows(b.0) && self.edge_band(b.0, &b.1.what)).map(|b| (b.0, b.1.rect)).collect();
         for (i, r) in resting {
             let r = px(self.to_the_edge(st, i, r), k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
@@ -682,6 +682,11 @@ impl Overlay {
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar.
+    /// Whether the way from a part to the edge of the screen belongs to it: for a resting island, and for the
+    /// island on its own when it has grown, so that the gap above it does not close what it opened.
+    fn edge_band(&self, i: Island, what: &What) -> bool {
+        matches!(what, What::Island(_)) || (i == Island::Pill && self.own)
+    }
     fn to_the_edge(&self, st: &State, i: Island, r: Rect) -> Rect {
         let edge = if i == Island::Pill && self.own { self.isle_edge } else { st.cfg.bar.edge.into() };
         // The thin line is easy to hit: a band along the edge.
@@ -746,8 +751,10 @@ impl Overlay {
                 _ => Island::Apps,
             };
             let below = || {
-                matches!(f.what, What::Island(_))
-                    .then(|| self.to_the_edge(st, i, f.rect))
+                matches!(s, Slot::Bar(_))
+                    .then_some(())
+                    .filter(|_| self.edge_band(i, &f.what))
+                    .map(|_| self.to_the_edge(st, i, f.rect))
                     .filter(|e| e.contains(x, y))
                     .map(|_| ((x - f.rect.x).clamp(0.0, f.rect.w - 0.5), (y - f.rect.y).clamp(0.0, f.rect.h - 0.5)))
             };

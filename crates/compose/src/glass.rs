@@ -277,7 +277,10 @@ impl Glass {
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
-        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
+        // A shape a few pixels thin, such as the island's thin line, casts no shadow: one made for a pill would be a
+        // dark cloud under it.
+        self.shadow.StartAnimation(h!("Opacity"), &expr(h!("Clamp((Min(g.w, g.h) - 12) / 20, 0, 1)"))?)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
