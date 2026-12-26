@@ -604,3 +604,14 @@ This video is AV1. Windows plays it with the AV1 Video Extension from the Micros
 The file is not there any more. = Tego pliku już nie ma.
 Windows took too long to open this video. = Windows zbyt długo otwierał ten film.
 When needed = Gdy potrzeba
+Island = Wyspa
+Alerts = Alerty
+Controls = Sterowanie
+While this app is in front = Gdy ta aplikacja jest na wierzchu
+Running now = Działa teraz
+Hide over it = Ukryj nad nią
+As usual = Jak zwykle
+Thin line = Cienka linia
+Another screen touches that side, so the island is at the top. = Z tej strony styka się inny ekran, więc wyspa jest u góry.
+The taskbar is on that side, so the island is at the top. = Pasek zadań jest po tej stronie, więc wyspa jest u góry.
+Battery = Bateria

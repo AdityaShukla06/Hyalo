@@ -441,7 +441,12 @@ fn row(l: &mut List, f: &'static Feature) {
         return;
     }
     let x = extra(st, f);
-    let (title, desc) = (tr(f.title), tr(f.desc));
+    let (title, mut desc) = (tr(f.title), tr(f.desc).to_string());
+    // The island is not where the setting says: say why.
+    if let Some(m) = st.island_moved.filter(|_| f.id == "island.position") {
+        desc = format!("{desc} {}", tr(m.why()));
+    }
+    let desc = desc.as_str();
     match f.kind {
         K::Switch => {
             let on = f.get(&st.cfg) == Value::Bool(true);
@@ -460,7 +465,68 @@ fn row(l: &mut List, f: &'static Feature) {
             "feeds.github" => l.field(title, desc, Field::Github, tr("User name"), &x),
             _ => drop(l.card(title, desc, 0.0, 0.0, &x)),
         },
+        K::Many(opts, max) => many(l, f, opts, max, &x),
         K::Place | K::List | K::Action => drop(l.card(title, desc, 0.0, 0.0, &x)),
+    }
+}
+
+/// Several choices at once: each one is switched on or off; past the most allowed, the oldest gives way.
+fn many(l: &mut List, f: &'static Feature, opts: &'static [(&'static str, &'static str)], max: usize, x: &Extra) {
+    let cur = match f.get(&l.ui.st.cfg) {
+        Value::List(v) => v,
+        _ => vec![],
+    };
+    let items: Vec<Pick> = opts
+        .iter()
+        .map(|(k, label)| {
+            let on = cur.iter().any(|c| c == k);
+            let mut next = cur.clone();
+            if on {
+                next.retain(|c| c != k);
+            } else {
+                if next.len() >= max {
+                    next.remove(0);
+                }
+                next.push((*k).to_string());
+            }
+            (tr(label), on, Act::Feature(f.id, Value::List(next)))
+        })
+        .collect();
+    l.pick(tr(f.title), tr(f.desc), &items, x);
+}
+
+/// Rules for one app: each with its choice and a way to remove it, then the programs running now to add.
+fn rules(l: &mut List, f: &'static Feature, x: &Extra) {
+    use smooth_core::config::Rule;
+    use smooth_core::island::{rule_for, set_rule};
+    let st = l.ui.st;
+    l.card(tr(f.title), tr(f.desc), 0.0, 0.0, x);
+    if x.why_not.is_some() {
+        return;
+    }
+    let rules = st.cfg.island.rules.clone();
+    for line in &rules {
+        let Some((exe, _)) = line.rsplit_once('=') else { continue };
+        let now = rule_for(&rules, exe);
+        let choice = |r: Option<Rule>, label: &'static str| {
+            let e = exe.to_string();
+            (tr(label), now == r, Act::Set(Rc::new(move |c: &mut Config| set_rule(&mut c.island.rules, &e, r))))
+        };
+        let items = [choice(Some(Rule::Usual), "As usual"), choice(Some(Rule::Line), "Thin line"), choice(Some(Rule::Hide), "Hide"), choice(None, "Remove")];
+        l.pick(exe, tr("While this app is in front"), &items, &Extra::default());
+    }
+    // Programs with a window now, not yet in the list.
+    let mut seen: Vec<String> = vec![];
+    for w in &st.wins {
+        let name = w.exe.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+        if name.is_empty() || seen.contains(&name) || rule_for(&rules, &name).is_some() || name == "explorer.exe" {
+            continue;
+        }
+        seen.push(name);
+    }
+    for name in seen.into_iter().take(8) {
+        let e = name.clone();
+        l.button(&name, tr("Running now"), tr("Hide over it"), Act::Set(Rc::new(move |c: &mut Config| set_rule(&mut c.island.rules, &e, Some(Rule::Hide)))), &Extra::default());
     }
 }
 
@@ -486,6 +552,7 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             None => l.button(title, desc, tr("Choose a file"), Act::Restore, &x),
         },
         "general.search" => return true,
+        "island.rules" => rules(l, f, &x),
         "general.first_start" => l.button(title, desc, tr("Show"), Act::Open(What::Welcome(0)), &x),
         "games.exes" if cfg.games.exes.is_empty() => return true,
         "bar.hidden_apps" => {

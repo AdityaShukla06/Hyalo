@@ -96,6 +96,8 @@ pub enum Tick {
     LiveStill,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// The pointer has rested on the island on its own long enough: it opens.
+    IsleOpen,
 }
 
 struct TrayMenu {
@@ -212,6 +214,12 @@ pub struct App {
     touched: std::collections::HashMap<isize, (bool, Instant)>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// Per screen: a window fills it, and the program in front there. For the island on its own.
+    fronts: std::collections::HashMap<isize, (bool, String)>,
+    /// The screen where the pointer called the hidden island, or rests on its thin line.
+    pub isle_pointed: Option<isize>,
+    /// Where the pointer came to rest on the island, while waiting to open it.
+    pub isle_rest: Option<(f32, f32)>,
     pub game: bool,
     pub visible: bool,
     pub live: crate::live::Live,
@@ -373,6 +381,9 @@ impl App {
             reached: vec![],
             touched: Default::default(),
             revealed: None,
+            fronts: Default::default(),
+            isle_pointed: None,
+            isle_rest: None,
             game: false,
             visible: true,
             live: Default::default(),
@@ -559,7 +570,13 @@ impl App {
             _ => None,
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        // The island on its own shows stats at rest, and rings when it is open.
+        let isle = self.visible && !self.game && self.st.alone() && {
+            let open = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home && crate::views::home::rings_shown(&self.st));
+            let resting = self.screens.iter().any(|s| s.own_isle().is_some() && s.isle == smooth_core::island::Show::Full) && !crate::views::bar::resting_shown(&self.st, &self.gfx.shared).is_empty();
+            open || resting
+        };
+        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured) || isle;
         if stats && self.to.stats.is_none() {
             self.to.stats = Some(jobs::stats(&self.link));
         } else if !stats {
@@ -677,6 +694,7 @@ impl App {
             }
             Tick::Cover => taskbar::cover(),
             Tick::Tip => self.show_tip(),
+            Tick::IsleOpen => self.isle_open(),
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -1307,7 +1325,8 @@ impl App {
             crate::drop::accept(s.input);
         }
         self.st.monitor = self.screens.first().map_or(0, |s| s.m.id);
-        self.st.main = self.st.monitor;
+        self.st.main = self.screens.iter().find(|s| s.m.primary).map_or(self.st.monitor, |s| s.m.id);
+        self.place_isles();
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
@@ -1315,6 +1334,23 @@ impl App {
         self.restyle();
         self.reserve();
         Ok(())
+    }
+    /// Which screens have the island on its own, which sides of them touch another screen, and whether the island is
+    /// where its setting says.
+    fn place_isles(&mut self) {
+        let all: Vec<_> = self.screens.iter().map(|s| (s.m.id, s.m.name.as_str(), s.m.primary)).collect();
+        let c = &self.st.cfg.island;
+        self.st.isle_screens = smooth_core::island::screens(c.screen, &c.chosen, &all);
+        let every = util::monitors();
+        self.st.neighbours.clear();
+        for s in &self.screens {
+            let m = &s.m;
+            let left = every.iter().any(|o| o.id != m.id && o.x + o.w == m.x && o.y < m.y + m.h && m.y < o.y + o.h);
+            let right = every.iter().any(|o| o.id != m.id && o.x == m.x + m.w && o.y < m.y + m.h && m.y < o.y + o.h);
+            self.st.neighbours.insert(m.id, (left, right));
+        }
+        let sh = self.gfx.shared.clone();
+        self.st.island_moved = self.screens.iter().find(|s| s.m.id == self.st.main).and_then(|s| crate::layout::isle(&self.st, &sh, s.ctx)).and_then(|p| p.moved);
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
@@ -1482,6 +1518,7 @@ impl App {
     pub fn look_around(&mut self) {
         let front = wins::foreground();
         let mut covered: Vec<isize> = vec![];
+        let mut fronts = std::collections::HashMap::new();
         self.reached.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
@@ -1495,6 +1532,10 @@ impl App {
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
+            if self.st.alone() {
+                let w = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized);
+                fronts.insert(s.m.id, (w.is_some_and(|w| wins::covers(w.hwnd, s.m.id)), w.map(|w| w.exe.clone()).unwrap_or_default()));
+            }
             if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
                 covered.push(s.m.id);
             }
@@ -1529,6 +1570,17 @@ impl App {
             }
         }
         self.covered = covered;
+        self.fronts = fronts;
+        if let Some(m) = self.isle_pointed {
+            // Called by the pointer; it goes back once the pointer has left it and nothing of it is open.
+            let near = self.screens.iter().any(|s| s.m.id == m && self.near_isle(s));
+            let busy = self.shown.panel.as_ref().is_some_and(|p| p.monitor == m) || self.shown.menu.is_some();
+            if !near && !busy {
+                self.isle_pointed = None;
+            } else {
+                self.after(Tick::Look, 400);
+            }
+        }
         self.aside();
         self.live_update();
         self.solid_bar();
@@ -1577,17 +1629,40 @@ impl App {
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let alone = self.st.alone();
+            // With the island on its own, what grows out of it does not bring the bar.
+            let isle_open = alone && self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && crate::overlay::grows_from(&self.st, &p.what) == Some(Island::Pill));
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                used: panel == Some(false) && !shot && !isle_open || panel.is_none() && menu,
+                middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id) || isle_open,
+                news: !alone && (pointed || shot || self.news(full)),
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
                 self.dirty |= topic::CLOCK;
+            }
+            let input = self.screens[n].input;
+            if alone {
+                let (maximised, exe) = self.fronts.get(&id).cloned().unwrap_or_default();
+                let c = &self.st.cfg.island;
+                let scene = smooth_core::island::Scene {
+                    open: isle_open || shot,
+                    pointed: self.isle_pointed == Some(id) || matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == input),
+                    news: self.news(full),
+                    full_screen: full,
+                    maximised,
+                    rule: smooth_core::island::rule_for(&c.rules, &exe),
+                    autohide: c.autohide,
+                };
+                let show = smooth_core::island::show(scene, c.over_max);
+                if self.st.isle(id) != show {
+                    self.st.isles.insert(id, show);
+                    self.screens[n].isle_to(&self.st, self.motion, show);
+                    self.dirty |= topic::CLOCK | topic::PILL;
+                }
             }
             if pointed {
                 self.after(Tick::Look, 400);
@@ -1626,6 +1701,13 @@ impl App {
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+    }
+    /// The pointer is within reach of the island on its own on this screen.
+    pub fn near_isle(&self, s: &Overlay) -> bool {
+        let (x, y) = self.pointer();
+        let Some((r, _)) = s.own_isle() else { return false };
+        let (px, py) = s.point(x - s.m.x, y - s.m.y);
+        util::monitor_at(x, y) == s.m.id && r.inset(-60.0, -60.0).contains(px, py.max(r.y))
     }
 
     fn power(&mut self) {
@@ -1699,7 +1781,7 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
+            if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&self.st, &what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
@@ -1735,16 +1817,54 @@ impl App {
             }
         }
     }
+    /// The pointer rested on the island on its own: open it, as if by pointing, so it leaves with the pointer.
+    fn isle_open(&mut self) {
+        if !self.st.alone() || self.shown.panel.is_some() || !matches!(self.grab, crate::input::Grab::None) {
+            return;
+        }
+        let Some((w, Slot::Bar(Island::Pill), _)) = self.hover else { return };
+        let Some(s) = self.screens.iter().find(|s| s.input == w) else { return };
+        let (id, from) = (s.m.id, s.island(Island::Pill).unwrap_or_default());
+        self.open_soft(What::Home, id, from);
+    }
+    /// How long the pointer must rest on the island before it opens. Over a maximised window the title bar and the
+    /// tabs are right there, so it waits longer and never opens on the way past.
+    pub fn isle_delay(&self, monitor: isize) -> u64 {
+        let base = self.st.cfg.island.open_delay;
+        let busy = self.fronts.get(&monitor).is_some_and(|f| f.0);
+        (if busy { (base * 2.5).max(450.0) } else { base }) as u64
+    }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
+        if what == What::Home {
+            self.first_tab();
+        }
         self.shown.panel = Some(Panel { what, monitor, from });
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
+    /// The open island starts on the tab used last, or on music (G5).
+    fn first_tab(&mut self) {
+        if !self.st.alone() {
+            return;
+        }
+        let c = &self.st.cfg.island;
+        let on = crate::views::home::card_tabs(&self.st);
+        let t = smooth_core::island::first_tab(c.first_tab, c.last_tab, &on, self.st.track.is_some());
+        if let Some(t) = t.filter(|t| *t != c.last_tab) {
+            self.set(|c| c.island.last_tab = t);
+        }
+        if let Some(l) = t.and_then(crate::views::home::list_of) {
+            self.st.tab = l;
+        }
+    }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
+        if *w == What::Home {
+            self.first_tab();
+        }
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
@@ -2184,6 +2304,19 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
         };
+        let placing = |c: &Config| {
+            let i = &c.island;
+            (i.alone, i.position, i.shape, i.gap.to_bits(), i.corner_gap.to_bits(), i.side_height.to_bits(), i.screen, i.chosen.clone(), i.autohide, i.over_max, i.rules.clone())
+        };
+        if placing(&was) != placing(&now) {
+            self.st.isles.clear();
+            for s in &mut self.screens {
+                s.isle_to(&self.st, self.motion, smooth_core::island::Show::Full);
+            }
+            self.place_isles();
+            self.dirty = topic::ALL;
+            self.after(Tick::Look, 0);
+        }
         if was.bar.hide != now.bar.hide || was.games.step_aside != now.games.step_aside {
             self.after(Tick::Look, 0);
         }

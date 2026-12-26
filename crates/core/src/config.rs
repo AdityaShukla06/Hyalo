@@ -8,7 +8,7 @@ use std::path::Path;
 macro_rules! choice {
     ($(#[$m:meta])* $n:ident { $($v:ident),+ }) => {
         $(#[$m])*
-        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
         #[serde(rename_all = "kebab-case")]
         pub enum $n { #[default] $($v),+ }
         impl $n { pub const ALL: &'static [$n] = &[$($n::$v),+]; }
@@ -69,6 +69,42 @@ choice!(
 choice!(
     /// Follow a setting of Windows, or decide here.
     Follow { Windows, On, Off }
+);
+choice!(
+    /// Where the island sits when it is on its own: along the top, or upright on a side.
+    Spot { Centre, Left, Right, SideLeft, SideRight }
+);
+choice!(
+    /// A floating island, or a notch attached to the edge.
+    Shape { Island, Notch }
+);
+choice!(
+    /// What the resting island shows when nothing else is going on.
+    Resting { Clock, Nothing, Date, Weather, Battery, Pet }
+);
+choice!(
+    /// A number the island can show at rest, and as a ring when open.
+    Stat { Cpu, Memory, Disk, Network }
+);
+choice!(
+    /// What the island does over a maximised window: shrink to a thin line, hide until something happens, or stay.
+    OverMax { Line, Hide, Stay }
+);
+choice!(
+    /// What the island does while a window of one app is in front.
+    Rule { Usual, Hide, Line }
+);
+choice!(
+    /// Which screens have an island.
+    Screens { Main, All, Chosen }
+);
+choice!(
+    /// Which tab the open island starts on.
+    FirstTab { Last, Music }
+);
+choice!(
+    /// The tabs of the open island.
+    CardTab { Music, Widgets, Notes, Files, Clips, Todo, Controls, Agents }
 );
 
 impl Size {
@@ -143,10 +179,80 @@ pub struct Config {
     pub ai: Ai,
     pub access: Access,
     pub live: Live,
+    pub island: IslandCfg,
     /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
     pub keys: BTreeMap<String, String>,
     /// Settings of the registry that have no field of their own yet, by id.
     pub more: BTreeMap<String, toml::Value>,
+}
+
+/// The island on its own (prompt 05). With `alone` off it is the pill in the middle of the bar, as before.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IslandCfg {
+    /// On its own, away from the bar. Lite keeps it in the bar.
+    pub alone: bool,
+    pub position: Spot,
+    pub shape: Shape,
+    /// Distance from the edge, in units of the interface (A2).
+    pub gap: f32,
+    /// Distance from the corner for left and right (I2).
+    pub corner_gap: f32,
+    /// Height on a side, 0 – 100 % (I3).
+    pub side_height: f32,
+    pub screen: Screens,
+    /// The device name of the chosen screen.
+    pub chosen: String,
+    /// Nothing on the screen until the pointer rests on the edge (I5).
+    pub autohide: bool,
+    /// Milliseconds the pointer rests on the island before it opens (I6).
+    pub open_delay: f32,
+    pub reverse_wheel: bool,
+    /// Size of the open island, 80 – 140 % (A6).
+    pub open_size: f32,
+    pub resting: Resting,
+    /// Up to three numbers beside what the resting island shows.
+    pub stats: Vec<Stat>,
+    pub over_max: OverMax,
+    /// `program.exe=hide`, `program.exe=line` or `program.exe=usual`.
+    pub rules: Vec<String>,
+    pub first_tab: FirstTab,
+    pub last_tab: CardTab,
+    /// The tabs that are on, in their order.
+    pub tabs: Vec<CardTab>,
+    /// Which layout decision the file has seen; older files are moved to the current one once.
+    pub layout: u32,
+}
+impl Default for IslandCfg {
+    fn default() -> Self {
+        Self {
+            alone: true,
+            position: Spot::Centre,
+            shape: Shape::Island,
+            gap: 6.0,
+            corner_gap: 24.0,
+            side_height: 50.0,
+            screen: Screens::Main,
+            chosen: String::new(),
+            autohide: false,
+            open_delay: 150.0,
+            reverse_wheel: false,
+            open_size: 100.0,
+            resting: Resting::Clock,
+            stats: vec![Stat::Cpu, Stat::Memory, Stat::Disk],
+            over_max: OverMax::Line,
+            rules: vec![],
+            first_tab: FirstTab::Last,
+            last_tab: CardTab::Music,
+            tabs: CardTab::ALL.to_vec(),
+            layout: IslandCfg::LAYOUT,
+        }
+    }
+}
+impl IslandCfg {
+    /// The current layout decision: the island on its own at the top centre, stats in the island, the stat
+    /// pills and the bar's song and timer off.
+    pub const LAYOUT: u32 = 1;
 }
 
 /// The live wallpaper.
@@ -325,6 +431,9 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// The song and the timer as parts of the bar (T13). Off while the island is on its own; the island shows them.
+    pub song: bool,
+    pub timer: bool,
 }
 
 impl Bar {
@@ -490,7 +599,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -506,6 +615,8 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            song: false,
+            timer: false,
         }
     }
 }
@@ -587,6 +698,7 @@ impl Config {
             ai: section(&t, "ai"),
             access: section(&t, "access"),
             live: section(&t, "live"),
+            island: section(&t, "island"),
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };
@@ -604,6 +716,10 @@ impl Config {
         if !has("general", "scale") {
             c.general.scale = c.general.size.factor();
         }
+        if !t.is_empty() && !has("island", "layout") {
+            c.island.layout = 0;
+        }
+        crate::island::migrate(&mut c);
         c.repair();
         c
     }
@@ -640,6 +756,17 @@ impl Config {
             self.access.text = self.access.text.clamp(90, 200);
         }
         self.live.fps = if self.live.fps > 30 { 60 } else { 30 };
+        let i = &mut self.island;
+        i.gap = fit(i.gap, 0.0, 24.0, 6.0);
+        i.corner_gap = fit(i.corner_gap, 0.0, 200.0, 24.0);
+        i.side_height = fit(i.side_height, 0.0, 100.0, 50.0);
+        i.open_delay = fit(i.open_delay, 0.0, 800.0, 150.0);
+        i.open_size = fit(i.open_size, 80.0, 140.0, 100.0);
+        let mut seen = std::collections::HashSet::new();
+        i.stats.retain(|s| seen.insert(*s));
+        i.stats.truncate(3);
+        let mut seen = std::collections::HashSet::new();
+        i.tabs.retain(|s| seen.insert(*s));
         self.live.colours = self.live.colours.clamped();
         let mut seen = std::collections::HashSet::new();
         self.live.videos.retain(|v| !v.is_empty() && seen.insert(v.to_lowercase()));

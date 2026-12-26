@@ -63,7 +63,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&self.st, &w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -170,6 +170,15 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::Card(t) => {
+                self.set_field(None);
+                if let Some(l) = crate::views::home::list_of(t) {
+                    self.st.tab = l;
+                }
+                // Remembered, also after a restart (G5).
+                self.set(|c| c.island.last_tab = t);
+                self.dirty |= topic::VIEW;
+            }
             Act::Tab(t) => {
                 self.set_field(None);
                 self.st.tab = t;

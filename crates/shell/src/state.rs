@@ -205,6 +205,8 @@ pub enum Act {
     TimerPause,
     TimerStop,
     Tab(Tab),
+    /// A tab of the open island on its own.
+    Card(smooth_core::config::CardTab),
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
@@ -503,6 +505,15 @@ pub struct State {
     pub restoring: Option<(Config, usize)>,
     /// What the last action in the settings came to.
     pub said: Option<String>,
+    // The island on its own.
+    /// How it shows on each screen; a screen that is not listed shows it fully.
+    pub isles: HashMap<isize, smooth_core::island::Show>,
+    /// The screens with an island; empty means the main one.
+    pub isle_screens: Vec<isize>,
+    /// Another screen touches the left, the right side of a screen.
+    pub neighbours: HashMap<isize, (bool, bool)>,
+    /// Why the island is not where its setting says, on the main screen.
+    pub island_moved: Option<smooth_core::island::Moved>,
 }
 
 /// Which part of the interface a view belongs to, for its surface.
@@ -516,6 +527,18 @@ pub fn part(w: &What) -> smooth_core::surface::Part {
 }
 
 impl State {
+    /// The island is on its own, away from the bar.
+    pub fn alone(&self) -> bool {
+        self.cfg.island.alone
+    }
+    /// How the island shows on a screen.
+    pub fn isle(&self, monitor: isize) -> smooth_core::island::Show {
+        self.isles.get(&monitor).copied().unwrap_or(smooth_core::island::Show::Full)
+    }
+    /// Does this screen have an island of its own? With the island in the bar, every bar has its pill.
+    pub fn has_isle(&self, monitor: isize) -> bool {
+        !self.alone() || if self.isle_screens.is_empty() { monitor == self.main || self.main == 0 } else { self.isle_screens.contains(&monitor) }
+    }
     /// The colours a view is drawn in.
     pub fn pal_for(&self, w: &What) -> Palette {
         self.pals[part(w) as usize]
@@ -609,6 +632,10 @@ impl State {
             recording: None,
             restoring: None,
             said: None,
+            isles: Default::default(),
+            isle_screens: vec![],
+            neighbours: Default::default(),
+            island_moved: None,
         }
     }
     /// How long a notice stays: twice as long when the settings ask for it.

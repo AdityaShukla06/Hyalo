@@ -143,6 +143,13 @@ pub fn mode_name(m: Mode) -> &'static str {
     }
 }
 
+/// The controls of quick settings, as the open island on its own shows them on a tab.
+pub fn controls(ui: &mut Ui, a: Rect) {
+    main(ui, a)
+}
+pub fn controls_height(st: &State, ctx: Ctx) -> f32 {
+    size(st, Ctx { h: f32::MAX, ..ctx }, Quick::Main).1 - 2.0 * PAD
+}
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let n = &st.net;

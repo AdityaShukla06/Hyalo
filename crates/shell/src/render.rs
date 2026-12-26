@@ -99,13 +99,67 @@ pub fn run(args: &[String]) -> Result<()> {
 
 /// How far a long page is scrolled down, in pixels.
 static DOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// How the island on its own is pictured: 0 as one view, 1 the whole screen, 2 the whole screen with it open,
+/// 3 upright on a side.
+static SCENE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The layout decision, as a fresh install has it: the island on its own, no stat pills on the bar.
+fn on_its_own(st: &mut State) {
+    st.cfg.island.alone = true;
+    st.cfg.bar.order.retain(|i| !smooth_core::island::pill_stat(*i) && *i != Island::Wallpaper && *i != Island::Github);
+    (st.code, st.shot, st.toast) = (None, None, None);
+}
 
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
-        "bar" => return Some(vec![]),
-        "home" => What::Home,
+        "bar" => {
+            st.cfg.island.alone = false;
+            return Some(vec![]);
+        }
+        "home" => {
+            st.cfg.island.alone = false;
+            What::Home
+        }
+        "taskbar" => {
+            on_its_own(st);
+            return Some(vec![]);
+        }
+        "screen" | "screen-open" | "screen-idle" => {
+            on_its_own(st);
+            if name == "screen-idle" {
+                (st.track, st.agents) = (None, None);
+                st.events.clear();
+            }
+            SCENE.store(if name == "screen-open" { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+            return Some(vec![]);
+        }
+        "island" | "island-idle" | "island-side" | "island-side-idle" => {
+            on_its_own(st);
+            if name.ends_with("idle") {
+                (st.track, st.agents) = (None, None);
+                st.events.clear();
+            }
+            if name.starts_with("island-side") {
+                st.cfg.island.position = smooth_core::config::Spot::SideLeft;
+                SCENE.store(3, std::sync::atomic::Ordering::Relaxed);
+            }
+            What::Island(Island::Pill)
+        }
+        "island-open" | "island-open-idle" | "island-controls" | "island-today" => {
+            on_its_own(st);
+            if name.ends_with("idle") {
+                (st.track, st.agents) = (None, None);
+                st.events.clear();
+            }
+            st.cfg.island.last_tab = match name {
+                "island-controls" => smooth_core::config::CardTab::Controls,
+                "island-today" => smooth_core::config::CardTab::Widgets,
+                _ => smooth_core::config::CardTab::Music,
+            };
+            What::Home
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -486,8 +540,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let scene = SCENE.load(std::sync::atomic::Ordering::Relaxed);
     let (w, h) = match list.first() {
+        None if scene == 1 || scene == 2 => (1920.0, 1080.0),
         None => (1920.0, 130.0),
+        Some(What::Island(Island::Pill)) if scene == 3 => {
+            let s = views::bar::upright_size(st);
+            (s.1 + 80.0, s.0 + 80.0)
+        }
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)
@@ -501,10 +561,15 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
-                let all = layout::islands(st, sh, &mut ctx, None);
+                let grown = (scene == 2).then(|| (Island::Pill, views::size(st, sh, ctx, &What::Home)));
+                let all = layout::islands(st, sh, &mut ctx, grown);
                 for (i, r) in all {
+                    // On the bar alone, the island on its own is up at the top, out of the picture.
+                    if scene == 0 && i == Island::Pill && st.alone() {
+                        continue;
+                    }
                     let r = r.offset(0.0, h - ctx.h);
-                    let what = What::Island(i);
+                    let what = if grown.is_some() && i == Island::Pill { What::Home } else { What::Island(i) };
                     glass(p, st, &what, r, views::radius(st, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }

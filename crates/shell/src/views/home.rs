@@ -3,6 +3,7 @@ use super::bar::{greeting, music_color};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::config::{CardTab, Stat};
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::stash::StashKind;
@@ -38,7 +39,63 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
+/// The tabs of the open island on its own that are on and built. Files and agents come in later prompts.
+pub fn card_tabs(st: &State) -> Vec<CardTab> {
+    let h = &st.cfg.home;
+    st.cfg
+        .island
+        .tabs
+        .iter()
+        .copied()
+        .filter(|t| match t {
+            CardTab::Music | CardTab::Controls => true,
+            CardTab::Widgets => h.calendar,
+            CardTab::Notes => h.notifications,
+            CardTab::Clips => smooth_core::features::effective(&st.cfg, "home.stash"),
+            CardTab::Todo => h.todo,
+            CardTab::Files | CardTab::Agents => false,
+        })
+        .collect()
+}
+/// The tab on show.
+pub fn card_tab(st: &State) -> Option<CardTab> {
+    let t = card_tabs(st);
+    t.iter().copied().find(|x| *x == st.cfg.island.last_tab).or(t.first().copied())
+}
+/// The list a tab shows, for those that are lists.
+pub fn list_of(t: CardTab) -> Option<Tab> {
+    match t {
+        CardTab::Notes => Some(Tab::Notes),
+        CardTab::Clips => Some(Tab::Stash),
+        CardTab::Todo => Some(Tab::Todo),
+        _ => None,
+    }
+}
+/// The open island shows the rings of the stats: they are measured while it does.
+pub fn rings_shown(st: &State) -> bool {
+    st.alone() && card_tab(st) == Some(CardTab::Music)
+}
+const RINGS: f32 = 76.0;
+fn calendar_height(st: &State) -> f32 {
+    34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0
+}
+fn card_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let h = &st.cfg.home;
+    let mut y = PAD + 50.0 + 12.0 + 36.0 + 12.0;
+    y += match card_tab(st) {
+        Some(CardTab::Music) => (if h.media && st.track.is_some() { 126.0 } else { 0.0 }) + if h.timer { 62.0 } else { 0.0 } + RINGS,
+        Some(CardTab::Widgets) => calendar_height(st),
+        Some(CardTab::Controls) => super::quick::controls_height(st, ctx),
+        Some(t) if list_of(t).is_some() => LIST,
+        _ => 0.0,
+    };
+    (W, (y + PAD).min(ctx.h - 24.0))
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    if st.alone() {
+        return card_size(st, ctx);
+    }
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
@@ -60,6 +117,11 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
+    if st.alone() {
+        head(ui, a.cut_top(50.0));
+        a.cut_top(12.0);
+        return card(ui, a);
+    }
     let mut head = a.cut_top(50.0);
     a.cut_top(12.0);
     let set = head.cut_right(36.0);
@@ -100,31 +162,135 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
+        lists(ui, on, a.cut_top(LIST));
         a.cut_top(10.0);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
-        }
-        let rows = rows(st, on);
-        if rows == 0 {
-            match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-            }
-        } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
-        }
     }
     if h.calendar {
         calendar(ui, a);
+    }
+}
+
+/// Greeting, date, clock, and the way to the settings.
+fn head(ui: &mut Ui, mut head: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let set = head.cut_right(36.0);
+    ui.icon_button(set.center(34.0, 34.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(ui.st.last_page())));
+    if let Some(r) = st.update.newer() {
+        let b = head.cut_right(36.0).center(30.0, 30.0);
+        ui.p.fill(b, 15.0, c.accent.alpha(0.18));
+        ui.p.icon(g::DOWNLOAD, b, 14.0, c.accent);
+        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 15.0, Act::Open(What::Update));
+        head.cut_right(8.0);
+    }
+    let time = st.clock(minutes(st.now));
+    let w = ui.p.measure(&time, 30.0, 600) + 6.0;
+    ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
+    head.cut_right(10.0);
+    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
+    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+}
+
+/// The open island on its own: one card with tabs.
+fn card(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    let h = &st.cfg.home;
+    let Some(on) = card_tab(st) else { return };
+    let items: Vec<_> = card_tabs(st)
+        .into_iter()
+        .map(|t| {
+            let (name, n) = match t {
+                CardTab::Music => (tr("Music"), 0),
+                CardTab::Widgets => (tr("Today"), 0),
+                CardTab::Notes => (tr("Alerts"), st.unread()),
+                CardTab::Clips => (tr("Copied"), 0),
+                CardTab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
+                CardTab::Controls => (tr("Controls"), 0),
+                CardTab::Files => (tr("Files"), 0),
+                CardTab::Agents => (tr("Agents"), 0),
+            };
+            (if n > 0 { format!("{name} {n}") } else { name.to_string() }, t == on, Act::Card(t))
+        })
+        .collect();
+    ui.segments_sized(a.cut_top(36.0), &items, 12.0);
+    a.cut_top(12.0);
+    match on {
+        CardTab::Music => {
+            if h.media && st.track.is_some() {
+                media(ui, a.cut_top(116.0));
+                a.cut_top(10.0);
+            }
+            if h.timer {
+                timer(ui, a.cut_top(52.0));
+                a.cut_top(10.0);
+            }
+            rings(ui, a.cut_top(RINGS));
+        }
+        CardTab::Widgets => calendar(ui, a),
+        CardTab::Controls => super::quick::controls(ui, a),
+        t => {
+            let Some(list) = list_of(t) else { return };
+            lists(ui, list, a.cut_top(LIST));
+        }
+    }
+}
+
+/// Small rings for processor, memory, storage, network and battery. A click opens the details, out of the island.
+fn rings(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    ui.card(r);
+    let stats = [Stat::Cpu, Stat::Memory, Stat::Disk, Stat::Network];
+    let n = stats.len() + st.battery.is_some() as usize;
+    let cols = r.inset(6.0, 8.0).columns(n, 4.0);
+    for (i, col) in cols.into_iter().enumerate() {
+        let (v, number, glyph, name, act) = match stats.get(i) {
+            Some(s) => {
+                let (v, number, glyph, name) = super::bar::stat(st, *s);
+                (v, number, glyph, name, Act::Open(What::Widget(smooth_core::island::stat_island(*s))))
+            }
+            None => {
+                let b = st.battery.as_ref().unwrap();
+                let v = b.percent as f32 / 100.0;
+                (v, format!("{}%", b.percent), super::bar::battery_glyph(b), "Battery", Act::Open(What::Quick(Quick::Power)))
+            }
+        };
+        let (cx, cy) = (col.cx(), col.y + 22.0);
+        // Load turns warm as it fills; the network ring only says how busy it is, and the battery how full.
+        let colour = match i {
+            3 => c.accent,
+            4 if v <= 0.1 => c.bad,
+            4 => c.good,
+            _ => super::bar::load_color(&c, v),
+        };
+        ui.p.ring(cx, cy, 17.0, 3.0, v, colour, c.track);
+        ui.p.icon(glyph, rect(cx - 10.0, cy - 10.0, 20.0, 20.0), 12.0, c.dim);
+        ui.center(&number, rect(col.x, col.y + 42.0, col.w, 16.0), 12.0, 600, c.text);
+        let s = ui.spot(col, &format!("{}: {number}", tr(name)), 12.0, act);
+        s.detail = tr(name).into();
+    }
+}
+
+/// A list tab: the field for a new to-do, the rows, or what to say when there are none.
+fn lists(ui: &mut Ui, on: Tab, mut list: Rect) {
+    let st = ui.st;
+    if on == Tab::Todo {
+        ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+        list.cut_bottom(6.0);
+    }
+    let n = rows(st, on);
+    if n == 0 {
+        match on {
+            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+            Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+            Tab::Notes if st.notes_denied => {
+                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+                ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+            }
+            Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+        }
+    } else {
+        let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+        ui.out.body = Some((list, n as f32 * row_height(on) + extra));
     }
 }
 
@@ -255,7 +421,8 @@ pub fn ago(st: &State, utc: i64) -> String {
 
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let Some(t) = tab(st) else { return };
+    let t = if st.alone() { card_tab(st).and_then(list_of) } else { tab(st) };
+    let Some(t) = t else { return };
     let mut a = ui.p.area();
     let h = row_height(t);
     match t {

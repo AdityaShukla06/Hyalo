@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, Resting, Stat};
 use smooth_core::date::{countdown, minutes, span, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
@@ -21,6 +21,10 @@ const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
+/// The most the resting island on its own takes along the top. Stats beside the music fit into what is left.
+pub const REST_MAX: f32 = 470.0;
+/// One item of the upright island on a side.
+const UPRIGHT_ITEM: f32 = 40.0;
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -69,6 +73,16 @@ pub fn pill_height(st: &State) -> f32 {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
+    let alone = i == Island::Pill && st.alone();
+    if alone && st.isle(ctx.monitor) == smooth_core::island::Show::Line {
+        // Only the thin line: resting the pointer on it opens the island.
+        let a = ui.p.area();
+        ui.spot(a, tr("Island"), a.h / 2.0, Act::Toggle(What::Home));
+        return;
+    }
+    if alone && ui.p.area().h > ui.p.area().w * 1.5 {
+        return upright(ui);
+    }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
@@ -549,6 +563,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
+        Pill::Idle if st.alone() => resting(f, st),
         Pill::Idle => {
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
@@ -611,6 +626,14 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(14.0);
             f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
             f.gap(16.0);
+            // On its own the island has room for stats beside the music, if they fit.
+            if st.alone() {
+                for s in resting_shown(st, f.sh) {
+                    chip(f, st, s);
+                    f.gap(12.0);
+                }
+                f.gap(2.0);
+            }
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
@@ -724,6 +747,183 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&if min > 0 { format!("{} {min} min", tr("in")) } else { tr("now").to_string() }, 12.5, 400, c.dim);
             f.gap(18.0);
         }
+    }
+}
+
+/// A stat as its ring (0 – 1), its short number, its glyph and its name.
+pub fn stat(st: &State, s: Stat) -> (f32, String, char, &'static str) {
+    let v = &st.stats;
+    match s {
+        Stat::Cpu => (v.cpu, percent(v.cpu), g::CPU, "Processor"),
+        Stat::Memory => {
+            let f = if v.mem_total > 0 { v.mem_used as f32 / v.mem_total as f32 } else { 0.0 };
+            (f, percent(f), g::MEMORY, "Memory")
+        }
+        Stat::Disk => {
+            let d = v.disks.first().cloned().unwrap_or_default();
+            let f = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
+            (f, bytes(d.free), g::DISK, "Storage")
+        }
+        Stat::Network => {
+            // Against the fastest of the last minute, so the ring says how busy it is now.
+            let peak = st.traffic.iter().map(|t| t.0).fold(1024.0 * 1024.0, f32::max);
+            ((v.down as f32 / peak).clamp(0.0, 1.0), speed(v.down), g::NETWORK, "Network")
+        }
+    }
+}
+/// The stats the resting island on its own shows now: all that were chosen when nothing else goes on, beside the
+/// music only what fits, and none while it says something else.
+pub fn resting_shown(st: &State, sh: &Shared) -> Vec<Stat> {
+    use smooth_core::island::resting_stats;
+    match st.pill() {
+        Pill::Idle => resting_stats(&st.cfg.island.stats, false, 0.0, |_| 0.0),
+        Pill::Media => {
+            let Some(t) = &st.track else { return vec![] };
+            let words = sh.measure(&t.title, 13.0, 600, None).0.max(sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+            let music = 8.0 + 30.0 + 10.0 + words.clamp(60.0, 210.0) + 14.0 + 26.0 + 16.0;
+            resting_stats(&st.cfg.island.stats, true, REST_MAX - music, |s| chip_width(sh, st, s) + 12.0)
+        }
+        _ => vec![],
+    }
+}
+fn chip_width(sh: &Shared, st: &State, s: Stat) -> f32 {
+    let (_, text, ..) = stat(st, s);
+    let like = if s == Stat::Cpu || s == Stat::Memory { "88%" } else { &text };
+    24.0 + 6.0 + sh.measure(&text, 12.5, 600, None).0.max(sh.measure(like, 12.5, 600, None).0).ceil() + 1.0
+}
+/// A stat in the resting island: a small ring and its number.
+fn chip(f: &mut Flow, st: &State, s: Stat) {
+    let c = f.c;
+    let (v, text, glyph, _) = stat(st, s);
+    if s == Stat::Network {
+        f.add(24.0, |ui, r| {
+            ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, c.accent, c.track);
+            ui.p.icon(glyph, r, 10.0, c.dim);
+        });
+    } else {
+        gauge(f, v, glyph);
+    }
+    f.gap(6.0);
+    let like = if s == Stat::Cpu || s == Stat::Memory { "88%" } else { text.as_str() };
+    f.sized(&text, like, 12.5, 600, c.text);
+}
+/// The resting island on its own: what the setting asks for, then the stats.
+fn resting(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let day = Date::of(st.now);
+    let from = f.x;
+    f.gap(16.0);
+    let mut any = true;
+    match st.cfg.island.resting {
+        Resting::Clock => f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text),
+        Resting::Date => f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.5, 600, c.text),
+        Resting::Weather if st.weather.is_some() => {
+            let w = st.weather.as_ref().unwrap();
+            f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+            f.gap(5.0);
+            f.text(&degrees(st, w.temp), 13.5, 600, c.text);
+        }
+        Resting::Battery if st.battery.is_some() => {
+            let b = st.battery.as_ref().unwrap();
+            f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+            f.gap(4.0);
+            f.sized(&format!("{}%", b.percent), "88%", 13.0, 600, c.text);
+        }
+        _ => any = false,
+    }
+    let stats = resting_shown(st, f.sh);
+    for s in &stats {
+        if any {
+            f.gap(12.0);
+        }
+        chip(f, st, *s);
+        any = true;
+    }
+    if !any {
+        // Never an empty shape: a small light where it is.
+        f.gap(6.0);
+        f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
+        f.gap(6.0);
+    }
+    f.gap(16.0);
+    let _ = from;
+}
+
+/// What the upright island on a side shows, top to bottom. Text is never turned: icons, cover, bars and short numbers.
+#[derive(Clone, Copy, PartialEq)]
+enum Up {
+    Cover,
+    Bars,
+    Timer,
+    Clock,
+    Bell,
+    Stat(Stat),
+    Dot,
+}
+fn upright_items(st: &State) -> Vec<Up> {
+    let mut v = match st.pill() {
+        Pill::Media => vec![Up::Cover, Up::Bars],
+        Pill::Timer => vec![Up::Timer],
+        Pill::Toast => vec![Up::Bell],
+        Pill::Idle if st.cfg.island.resting == Resting::Clock => vec![Up::Clock],
+        Pill::Idle => vec![],
+        _ => vec![Up::Dot],
+    };
+    if matches!(st.pill(), Pill::Idle | Pill::Media) {
+        let room = if v.is_empty() { 3 } else { 1 };
+        v.extend(st.cfg.island.stats.iter().take(room).map(|s| Up::Stat(*s)));
+    }
+    if v.is_empty() {
+        v.push(Up::Dot);
+    }
+    v
+}
+/// The upright island: as long as its items, as wide as the pill is high.
+pub fn upright_size(st: &State) -> (f32, f32) {
+    (upright_items(st).len() as f32 * UPRIGHT_ITEM + 12.0, PILL_H)
+}
+fn upright(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let a = ui.p.area();
+    let whole = whole(st, Island::Pill);
+    if let Some((label, act)) = whole {
+        ui.spot(a, &label, a.w / 2.0, act).alt = Act::Open(What::Menu(Menu::Bar));
+    }
+    let mut y = 6.0;
+    for it in upright_items(st) {
+        let r = rect(0.0, y, a.w, UPRIGHT_ITEM);
+        match it {
+            Up::Cover => match (&st.cover, &st.track) {
+                (Some(k), _) => ui.p.image(&k.1, r.center(28.0, 28.0), 8.0, 1.0),
+                (None, Some(t)) => ui.picture(&IconRef::App(t.app.clone()), r.center(26.0, 26.0)),
+                _ => {}
+            },
+            Up::Bars => ui.out.wave = Some((r.center(24.0, 18.0), music_color(st))),
+            Up::Timer => {
+                if let Some(t) = &st.timer {
+                    let left = t.left().as_secs_f32();
+                    ui.p.ring(r.cx(), r.cy(), 13.0, 3.0, left / t.total.max(1) as f32, c.accent, c.track);
+                    ui.p.text(&format!("{}", (left / 60.0).ceil() as i64), r.center(26.0, 14.0), Ui::style(10.5, 600, c.text, Align::Center));
+                }
+            }
+            Up::Clock => {
+                let t = st.clock(minutes(st.now));
+                ui.p.text(&t, r.center(a.w - 4.0, 16.0), Ui::style(11.0, 600, c.text, Align::Center));
+            }
+            Up::Bell => ui.p.icon(g::BELL, r, 16.0, c.text),
+            Up::Stat(s) => {
+                let (v, ..) = stat(st, s);
+                ui.p.ring(r.cx(), r.cy(), 13.0, 2.6, v, load_color(&c, v), c.track);
+                let n = if matches!(s, Stat::Cpu | Stat::Memory) { format!("{}", (v * 100.0).round() as i64) } else { String::new() };
+                if n.is_empty() {
+                    ui.p.icon(stat(st, s).2, r, 11.0, c.dim);
+                } else {
+                    ui.p.text(&n, r.center(26.0, 14.0), Ui::style(10.0, 600, c.text, Align::Center));
+                }
+            }
+            Up::Dot => ui.p.circle(r.cx(), r.cy(), 3.5, c.accent),
+        }
+        y += UPRIGHT_ITEM;
     }
 }
 

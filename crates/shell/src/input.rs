@@ -83,6 +83,25 @@ impl App {
 
     /// The pointer moved on screen `n`; if the bar is away, see whether it is being called.
     fn at_the_edge(&mut self, n: usize) {
+        let s = &self.screens[n];
+        if s.isle == smooth_core::island::Show::Edge && self.isle_pointed.is_none() && !self.covered.contains(&s.m.id) {
+            if let Some((r, edge)) = s.own_isle() {
+                let (x, y) = s.point(self.last.0 - s.m.x, self.last.1 - s.m.y);
+                let t = 6.0;
+                use smooth_core::island::Side4;
+                let touching = match edge {
+                    Side4::Top => y <= t && x >= r.x && x <= r.right(),
+                    Side4::Bottom => y >= s.ctx.h - t && x >= r.x && x <= r.right(),
+                    Side4::Left => x <= t && y >= r.y && y <= r.bottom(),
+                    Side4::Right => x >= s.ctx.w - t && y >= r.y && y <= r.bottom(),
+                };
+                if touching {
+                    self.isle_pointed = Some(s.m.id);
+                    self.after(Tick::Look, 400);
+                    self.aside();
+                }
+            }
+        }
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
@@ -222,6 +241,18 @@ impl App {
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
+        let on_isle = |h: &Option<(isize, Slot, Option<Place>)>| matches!(h, Some((_, Slot::Bar(Island::Pill), _)));
+        if self.st.alone() && on_isle(&hit) {
+            // Resting, not passing: a pointer that keeps moving starts the wait again.
+            let still = matches!((self.isle_rest, at), (Some(a), Some(b)) if (a.0 - b.0).hypot(a.1 - b.1) < 6.0);
+            if !still && self.shown.panel.is_none() {
+                self.isle_rest = at;
+                let ms = self.isle_delay(self.screens[n].m.id);
+                self.after(Tick::IsleOpen, ms);
+            }
+        } else if self.isle_rest.take().is_some() {
+            self.cancel(Tick::IsleOpen);
+        }
         if hit == self.hover {
             if let (true, Some((x, _))) = (over_apps, at) {
                 self.screens[n].lens_to(x);
@@ -229,6 +260,14 @@ impl App {
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
+        if self.st.alone() && on_isle(&hit) != on_isle(&was) {
+            // Resting on the thin line, or leaving the island, changes how it shows.
+            if on_isle(&hit) {
+                self.isle_pointed = Some(self.screens[n].m.id);
+                self.after(Tick::Look, 400);
+            }
+            self.aside();
+        }
         // Another surface than before: that one loses its highlight.
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {
@@ -275,7 +314,7 @@ impl App {
             _ => None,
         };
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
+            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(|w| crate::overlay::panel_owner(&self.st, w)) == Some(i)));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.

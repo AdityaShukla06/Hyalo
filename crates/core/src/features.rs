@@ -110,6 +110,8 @@ pub enum Kind {
     /// A town as JSON, or empty.
     Place,
     List,
+    /// Several of these at once, at most `max`, in the order picked.
+    Many(&'static [(&'static str, &'static str)], usize),
     /// A button; it has no value.
     Action,
 }
@@ -153,6 +155,8 @@ pub enum Def {
     T(&'static str),
     /// An empty list.
     L,
+    /// A list of these.
+    M(&'static [&'static str]),
     /// No value.
     X,
 }
@@ -164,6 +168,7 @@ impl Def {
             Def::N(n) => Value::Num(n),
             Def::T(s) => Value::Text(s.into()),
             Def::L => Value::List(vec![]),
+            Def::M(v) => Value::List(v.iter().map(|s| s.to_string()).collect()),
             Def::X => Value::Nothing,
         }
     }
@@ -247,6 +252,11 @@ impl Feature {
     const fn place(mut self) -> Self {
         self.kind = Kind::Place;
         self.def = [Def::T(""); 3];
+        self
+    }
+    const fn many(mut self, opts: &'static [(&'static str, &'static str)], max: usize, d: &'static [&'static str]) -> Self {
+        self.kind = Kind::Many(opts, max);
+        self.def = [Def::M(d); 3];
         self
     }
     const fn list(mut self) -> Self {
@@ -336,6 +346,7 @@ impl Feature {
             (Kind::Slider { min, max, .. }, Value::Num(n)) => n.is_finite() && *n >= min - 1e-4 && *n <= max + 1e-4,
             (Kind::Colour | Kind::Text | Kind::Place, Value::Text(_)) => true,
             (Kind::List, Value::List(_)) => true,
+            (Kind::Many(o, max), Value::List(v)) => v.len() <= max && v.iter().all(|x| o.iter().any(|(k, _)| k == x)) && v.iter().enumerate().all(|(i, x)| !v[..i].contains(x)),
             (Kind::Action, Value::Nothing) => true,
             _ => false,
         }
@@ -544,13 +555,6 @@ pub static ALL: &[Feature] = &[
         .parity(&["G9"])
         .words("find"),
     f("general.first_start", General, "Settings", "First start again", "Shows the three steps of the first start again: how much the app should do, and whether it replaces the taskbar."),
-    f("general.thin_line", General, "Island", "Thin line over maximised windows", "Over a maximised window the island shrinks to a thin line, and opens when you touch it.")
-        .switch(true)
-        .feature()
-        .parity(&["G3"])
-        .planned(),
-    f("general.app_rules", General, "Island", "Rules for apps", "For one app: hide the island, keep it, or show only the thin line while that app is in front.").list().parity(&["G4"]).planned(),
-    f("general.open_on", General, "Island", "Island opens on", "Open on the tab used last, or always on music.").choice(&[("last", "Last tab"), ("music", "Music")], "last").parity(&["G5"]).planned(),
     // Accessibility.
     f("access.text", Accessibility, "Text", "Text size", "How large all text is. Like Windows follows the text size in the accessibility settings of Windows. Rows grow with the text.")
         .choice(&[("0", "Like Windows"), ("90", "90%"), ("100", "100%"), ("110", "110%"), ("125", "125%"), ("150", "150%"), ("175", "175%"), ("200", "200%")], "0")
@@ -651,21 +655,53 @@ pub static ALL: &[Feature] = &[
         .switch(true)
         .io(b!(look.album_colour))
         .parity(&["A13"]),
-    f("look.shape", Look, "Island", "Shape", "A floating island, or a notch attached to the edge of the screen.")
+    f("look.shape", Look, "Island", "Shape", "A floating island, or a notch attached to the edge of the screen. Only for the island on its own.")
         .choice(&[("island", "Island"), ("notch", "Notch")], "island")
-        .parity(&["A1"])
-        .planned(),
-    f("look.gap", Look, "Island", "Distance from the edge", "How far the island floats from the edge of the screen.").slider(0.0, 24.0, 1.0, "px", 6.0).parity(&["A2"]).planned(),
-    f("look.resting", Look, "Island", "Resting island shows", "What the closed island shows when nothing else is going on.")
-        .choice(&[("nothing", "Nothing"), ("clock", "Clock"), ("date", "Date"), ("weather", "Weather"), ("battery", "Battery"), ("stat", "A stat"), ("pet", "Pet")], "clock")
-        .parity(&["A3"])
-        .planned(),
+        .io(e!(island.shape))
+        .needs(&["island.alone"])
+        .parity(&["A1"]),
+    f("look.gap", Look, "Island", "Distance from the edge", "How far the island on its own floats from the edge of the screen. A notch always touches it.")
+        .slider(0.0, 24.0, 1.0, "px", 6.0)
+        .io(num!(island.gap))
+        .needs(&["island.alone"])
+        .parity(&["A2"]),
+    f("look.resting", Look, "Island", "Resting island shows", "What the closed island shows when nothing else is going on. Music, timers and notices take over.")
+        .choice(&[("nothing", "Nothing"), ("clock", "Clock"), ("date", "Date"), ("weather", "Weather"), ("battery", "Battery")], "clock")
+        .io(e!(island.resting))
+        .parity(&["A3"]),
+    f("island.stats", Look, "Island", "Stats in the resting island", "Up to three of processor, memory, storage and network. While something plays they show only if there is room.")
+        .many(&[("cpu", "Processor"), ("memory", "Memory"), ("disk", "Storage"), ("network", "Network")], 3, &["cpu", "memory", "disk"])
+        .io((
+            |c: &Config| {
+                Value::List(
+                    c.island
+                        .stats
+                        .iter()
+                        .map(|s| match pick(s) {
+                            Value::Pick(p) => p,
+                            _ => String::new(),
+                        })
+                        .collect(),
+                )
+            },
+            |c: &mut Config, v: &Value| {
+                if let Value::List(l) = v {
+                    c.island.stats = l.iter().filter_map(|s| picked(&Value::Pick(s.clone()))).collect();
+                }
+            },
+        ))
+        .cost(Cost::Low, "Measures every two seconds while shown")
+        .parity(&["A3", "I27"])
+        .words("cpu ram disk storage network stats"),
     f("look.pet", Look, "Island", "Pet", "One of three small animals of our own that walk, sit, blink and nap on the island.")
         .choice(&[("off", "Off"), ("one", "First"), ("two", "Second"), ("three", "Third")], "off")
         .off(Def::P("off"))
         .parity(&["A4"])
         .planned(),
-    f("look.open_size", Look, "Island", "Size of the open island", "Makes the open island smaller or larger without changing the rest.").slider(80.0, 140.0, 5.0, "%", 100.0).parity(&["A6"]).planned(),
+    f("look.open_size", Look, "Island", "Size of the open island", "Makes the open island smaller or larger without changing the rest.")
+        .slider(80.0, 140.0, 5.0, "%", 100.0)
+        .io(num!(island.open_size))
+        .parity(&["A6"]),
     f(
         "look.rate",
         Look,
@@ -706,6 +742,18 @@ pub static ALL: &[Feature] = &[
         .io(b!(home.calendar))
         .feature()
         .parity(&["W2"]),
+    f("island.controls", Island, "Open island", "Controls", "A tab with brightness, volume, Wi-Fi, Bluetooth, night light, focus assist, microphone and power mode. Only for the island on its own.")
+        .switch(true)
+        .io((
+            |c: &Config| Value::Bool(c.island.tabs.contains(&CardTab::Controls)),
+            |c: &mut Config, v: &Value| match v {
+                Value::Bool(true) if !c.island.tabs.contains(&CardTab::Controls) => c.island.tabs.push(CardTab::Controls),
+                Value::Bool(false) => c.island.tabs.retain(|t| *t != CardTab::Controls),
+                _ => {}
+            },
+        ))
+        .feature()
+        .needs(&["island.alone"]),
     f("home.focus_minutes", Island, "Open island", "Focus length", "How long one focus session lasts, in minutes.")
         .choice(&[("15", "15"), ("25", "25"), ("45", "45"), ("60", "60"), ("90", "90")], "25")
         .io(n!(home.focus_minutes))
@@ -716,22 +764,64 @@ pub static ALL: &[Feature] = &[
         .feature()
         .needs(&["feeds.clipboard"])
         .parity(&["P7"]),
+    f("island.alone", Island, "Place", "Island on its own", "The island sits on its own at the top of the screen. Music, timers and notices show there. Off puts it in the middle of the bar.")
+        .switch(true)
+        .io(b!(island.alone))
+        .lite(Def::B(false))
+        .parity(&["I1", "I26"])
+        .words("notch pill separate top"),
     f("island.position", Island, "Place", "Position", "Where the island sits: top left, centre or right, or upright on the left or right side.")
         .choice(&[("left", "Top left"), ("centre", "Centre"), ("right", "Top right"), ("side-left", "Left side"), ("side-right", "Right side")], "centre")
-        .parity(&["I1"])
-        .planned(),
+        .io(e!(island.position))
+        .needs(&["island.alone"])
+        .parity(&["I1"]),
     f("island.corner_gap", Island, "Place", "Distance from the corner", "How far from the corner the island sits when it is on the left or right.")
         .slider(0.0, 200.0, 4.0, "px", 24.0)
-        .parity(&["I2"])
-        .planned(),
-    f("island.side_height", Island, "Place", "Height on the side", "Where along the side the upright island sits.").slider(0.0, 100.0, 5.0, "%", 50.0).parity(&["I3"]).planned(),
+        .io(num!(island.corner_gap))
+        .needs(&["island.alone"])
+        .parity(&["I2"]),
+    f("island.side_height", Island, "Place", "Height on the side", "Where along the side the upright island sits.")
+        .slider(0.0, 100.0, 5.0, "%", 50.0)
+        .io(num!(island.side_height))
+        .needs(&["island.alone"])
+        .parity(&["I3"]),
     f("island.screen", Island, "Place", "Screen", "Show the island on the main screen, on all of them or on one you choose. If that one is unplugged, the main one takes over.")
         .choice(&[("main", "Main"), ("all", "All"), ("chosen", "Chosen")], "main")
-        .parity(&["I4"])
-        .planned(),
-    f("island.autohide", Island, "Place", "Hidden until pointed at", "The island stays out of sight until the pointer rests on the edge.").switch(false).feature().parity(&["I5"]).planned(),
-    f("island.open_delay", Island, "Behaviour", "Open delay", "How long the pointer rests on the island before it opens.").slider(0.0, 600.0, 25.0, "ms", 150.0).parity(&["I6"]).planned(),
-    f("island.reverse_wheel", Island, "Behaviour", "Reverse the wheel", "Turns the direction of the mouse wheel around while over the island.").switch(false).parity(&["I7"]).planned(),
+        .io(e!(island.screen))
+        .needs(&["island.alone"])
+        .parity(&["I4"]),
+    f("island.autohide", Island, "Place", "Hidden until pointed at", "The island stays out of sight until the pointer rests on the edge. Notices still appear.")
+        .switch(false)
+        .io(b!(island.autohide))
+        .feature()
+        .needs(&["island.alone"])
+        .parity(&["I5"]),
+    f("island.over_max", Island, "Place", "Over a maximised window", "Shrink to a thin line that opens when you rest the pointer on it, hide until something happens, or stay as it is.")
+        .choice(&[("line", "Thin line"), ("hide", "Hide"), ("stay", "Stay")], "line")
+        .io(e!(island.over_max))
+        .needs(&["island.alone"])
+        .parity(&["G3"])
+        .words("maximized fullscreen"),
+    f("island.rules", Island, "Place", "Rules for apps", "For one app: hide the island, show only the thin line, or as usual, while that app is in front on its screen.")
+        .list()
+        .io(l!(island.rules))
+        .needs(&["island.alone"])
+        .parity(&["G4"])
+        .words("exceptions programs"),
+    f("island.open_delay", Island, "Behaviour", "Open delay", "How long the pointer rests on the island before it opens. Over title bars and tabs it waits longer.")
+        .slider(0.0, 800.0, 25.0, "ms", 150.0)
+        .io(num!(island.open_delay))
+        .needs(&["island.alone"])
+        .parity(&["I6"]),
+    f("island.first_tab", Island, "Behaviour", "Island opens on", "Open on the tab used last, or always on music, or on widgets when nothing plays.")
+        .choice(&[("last", "Last tab"), ("music", "Music")], "last")
+        .io(e!(island.first_tab))
+        .needs(&["island.alone"])
+        .parity(&["G5"]),
+    f("island.reverse_wheel", Island, "Behaviour", "Reverse the wheel", "Turns the direction of the mouse wheel around while over the island.")
+        .switch(false)
+        .io(b!(island.reverse_wheel))
+        .parity(&["I7"]),
     f("island.hide_popups", Island, "Notices", "Hide the Windows pop-ups", "Hides the volume and brightness pop-ups of Windows while the island shows its own.")
         .switch(true)
         .feature()
@@ -809,37 +899,36 @@ pub static ALL: &[Feature] = &[
     f("bar.reserve_space", Taskbar, "Hiding", "Keep space for the bar", "Maximised windows end above the bar instead of under it. Only while the bar never hides.")
         .switch(true)
         .io(b!(bar.reserve_space)),
-    f("bar.island.memory", Taskbar, "Islands", "Memory", "An island with the memory in use. It is measured every two seconds while it is on screen.")
-        .switch(true)
+    f("bar.island.memory", Taskbar, "Islands", "Memory", "A pill on the bar with the memory in use. Off by default: the island shows it. Measured every two seconds while shown.")
+        .switch(false)
         .io(isl!(Isl::Memory))
         .feature()
-        .lite(Def::B(false))
         .cost(Cost::Low, "Measures every two seconds while shown")
-        .parity(&["W5"])
+        .parity(&["W5", "T25"])
         .words("ram"),
-    f("bar.island.cpu", Taskbar, "Islands", "Processor", "An island with the processor load. It is measured every two seconds while it is on screen.")
-        .switch(true)
+    f("bar.island.cpu", Taskbar, "Islands", "Processor", "A pill on the bar with the processor load. Off by default: the island shows it. Measured every two seconds while shown.")
+        .switch(false)
         .io(isl!(Isl::Cpu))
         .feature()
-        .lite(Def::B(false))
         .cost(Cost::Low, "Measures every two seconds while shown")
-        .parity(&["W5"])
+        .parity(&["W5", "T25"])
         .words("cpu load"),
-    f("bar.island.disk", Taskbar, "Islands", "Disks", "An island with the free space or the activity of your drives.")
-        .switch(true)
+    f("bar.island.disk", Taskbar, "Islands", "Disks", "A pill on the bar with the free space or activity of your drives. Off by default: the island shows it.")
+        .switch(false)
         .io(isl!(Isl::Disk))
         .feature()
-        .lite(Def::B(false))
+        .parity(&["T25"])
         .cost(Cost::Low, "Measures every two seconds while shown")
         .words("drive storage ssd"),
     f("bar.disk", Taskbar, "Islands", "Disk island shows", "The space that is left on your drives, or how busy they are.")
         .choice(&[("free", "Free space"), ("activity", "Activity")], "free")
         .io(e!(bar.disk))
         .needs(&["bar.island.disk"]),
-    f("bar.island.network", Taskbar, "Islands", "Network", "An island with how fast data comes in and goes out.")
+    f("bar.island.network", Taskbar, "Islands", "Network", "A pill on the bar with how fast data comes in and goes out. Off by default: the island shows it.")
         .switch(false)
         .io(isl!(Isl::Network))
         .feature()
+        .parity(&["T25"])
         .cost(Cost::Low, "Measures every two seconds while shown")
         .words("internet speed traffic"),
     f("bar.island.ai", Taskbar, "Islands", "AI limits", "An island with how much of your AI plan limits is left.")
@@ -898,6 +987,18 @@ pub static ALL: &[Feature] = &[
     f("bar.minimal", Taskbar, "Islands", "Minimal", "Only Start and the apps; everything else on the bar is hidden.").switch(false).parity(&["T12"]).planned(),
     f("bar.parts", Taskbar, "Islands", "Parts of the bar", "Switch the song, the timer, quick settings, the clock and notifications on the bar on or off one by one.")
         .list()
+        .parity(&["T13"])
+        .planned(),
+    f("bar.song", Taskbar, "Islands", "Song on the bar", "What is playing, with a small cover, on the bar. Off by default while the island is on its own, because the island shows it.")
+        .switch(false)
+        .io(b!(bar.song))
+        .feature()
+        .parity(&["T13"])
+        .planned(),
+    f("bar.timer", Taskbar, "Islands", "Timer on the bar", "A running timer on the bar. Off by default while the island is on its own, because the island shows it.")
+        .switch(false)
+        .io(b!(bar.timer))
+        .feature()
         .parity(&["T13"])
         .planned(),
     f("bar.previews", Taskbar, "Apps", "Live window previews", "Pointing at an app shows live pictures of its windows.").switch(true).feature().parity(&["T14"]).planned(),
@@ -1318,6 +1419,7 @@ mod tests {
                 Kind::Text => vec![Value::Text("x y".into()), Value::Text("".into())],
                 Kind::Place => vec![Value::Text(r#"{"name":"Łódź","region":"PL","lat":51.75,"lon":19.5}"#.into()), Value::Text("".into())],
                 Kind::List => vec![Value::List(vec!["a".into(), "b".into()]), Value::List(vec![])],
+                Kind::Many(o, max) => vec![Value::List(o.iter().take(max).map(|(k, _)| k.to_string()).collect()), Value::List(vec![])],
                 Kind::Action => vec![Value::Nothing],
             }
         };
@@ -1399,15 +1501,15 @@ mod tests {
     #[test]
     fn planned_values_keep_their_place() {
         let mut c = Config::default();
-        let f = find("look.gap").unwrap();
-        assert!(set(&mut c, "look.gap", &Value::Num(12.0)));
-        assert_eq!(f.get(&c), Value::Num(12.0));
-        assert!(!set(&mut c, "look.gap", &Value::Num(99.0)), "out of range");
-        assert!(set(&mut c, "look.gap", &Value::Num(6.0)));
+        let f = find("look.progress").unwrap();
+        assert!(set(&mut c, "look.progress", &Value::Pick("comet".into())));
+        assert_eq!(f.get(&c), Value::Pick("comet".into()));
+        assert!(!set(&mut c, "look.progress", &Value::Pick("zigzag".into())), "not a choice");
+        assert!(set(&mut c, "look.progress", &Value::Pick("wave".into())));
         assert!(c.more.is_empty(), "a default is not written down");
         // A wrong value in the file falls back alone.
-        let c = Config::parse("[more]\n\"look.gap\" = \"wide\"\n\"look.open_size\" = 120\n");
-        assert_eq!((f.get(&c), find("look.open_size").unwrap().get(&c)), (Value::Num(6.0), Value::Num(120.0)));
+        let c = Config::parse("[more]\n\"look.progress\" = 3\n\"look.visualizer\" = \"pixels\"\n");
+        assert_eq!((f.get(&c), find("look.visualizer").unwrap().get(&c)), (Value::Pick("wave".into()), Value::Pick("pixels".into())));
     }
 
     #[test]
