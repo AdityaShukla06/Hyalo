@@ -1,7 +1,9 @@
 # Changes
 
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
-those who use Smooth: what they will notice, in plain words.
+those who use Hyalo: what they will notice, in plain words.
+
+Hyalo starts from Smooth 0.5.0. The sections from 0.5.0 down are the history of [Smooth](https://github.com/fursonek/smooth), kept as it was.
 
 ## 0.5.0
 
