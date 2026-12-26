@@ -60,7 +60,7 @@ fn cover(st: &State) -> Arc<Pixels> {
 /// The settings as they are, with music playing.
 fn demo(st: &State) -> State {
     let mut d = State::new(st.cfg.clone(), st.look);
-    (d.pal, d.accent, d.now, d.day) = (st.pal, st.accent, st.now, st.day);
+    (d.pal, d.pals, d.accent, d.now, d.day) = (st.pal, st.pals, st.accent, st.now, st.day);
     let p = &st.preview;
     let (title, artist, duration) = SONGS[p.song % SONGS.len()];
     let pic = cover(st);
@@ -114,18 +114,26 @@ pub fn draw(ui: &mut Ui, r: Rect) {
     let iw = iw.min(a.w);
     let at = rect(a.x + (a.w - iw) / 2.0, a.y + AROUND, iw, ih);
     // The glass, as the compositor would show it.
-    let round = radius(&w, ih);
-    ui.p.fill(at, round, if c.dark { c.solid } else { c.raised });
-    ui.p.stroke(at, round, 1.0, c.rim);
+    let round = radius(st, &w, ih);
+    // The surface over a band of colour, so see-through ones show what they do.
+    let pal = st.pal_for(&w);
+    let behind = rect(at.x - 18.0, at.y - 10.0, at.w + 36.0, at.h + 20.0);
+    ui.p.fill_gradient(behind, 14.0, &[(0.0, smooth_core::color::rgb(0x2b5876)), (0.5, smooth_core::color::rgb(0xe6e6f0)), (1.0, smooth_core::color::rgb(0x8e3b5f))], true);
+    let s = st.cfg.look.surface_of(crate::state::part(&w));
+    let fill = if s.see_through() { pal.tint.0.alpha(pal.tint.0.a.max(0.9)) } else { pal.solid };
+    ui.p.fill(at, round, fill);
+    ui.p.stroke(at, round, 1.0, pal.rim.alpha(pal.rim.a.max(0.3)));
     let mut spots = vec![];
     ui.p.inner(at, |p| {
         let mut inside = Ui::new(p, &demo, ctx(iw));
+        inside.c = pal;
         view(&mut inside, &w);
         if let Some((b, _)) = inside.out.body {
             let mut rest = Out::default();
             inside.p.clip(b);
             inside.p.inner(b, |q| {
                 let mut list = Ui::new(q, &demo, ctx(b.w));
+                list.c = pal;
                 body(&mut list, &w);
                 rest = std::mem::take(&mut list.out);
             });

@@ -116,6 +116,11 @@ fn spawn(link: &Link) -> Option<Host> {
 }
 
 impl App {
+    /// A live wallpaper plays now.
+    pub fn live_playing(&self) -> bool {
+        self.live.host.is_some() && self.live.played.values().any(|p| *p)
+    }
+
     fn live_send(&mut self, c: &Cmd) {
         if let Some(h) = &mut self.live.host {
             if writeln!(h.stdin, "{}", c.line()).and_then(|_| h.stdin.flush()).is_err() {
@@ -305,6 +310,7 @@ impl App {
         if play != self.live.played {
             self.live_send(&Cmd::Run { play: play.clone() });
             self.live.played = play;
+            self.restyle_if_needed();
         }
     }
 

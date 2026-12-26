@@ -35,12 +35,20 @@ pub enum Backdrop {
     /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
     Solid,
+    /// What is behind, not blurred: only the tint is drawn.
+    Clear,
+    /// A painted picture that fills the glass, such as brushed metal.
+    Painted(CompositionBrush),
 }
 
 pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
+    /// Live glass: how colourful what is behind looks, 1 as Windows gives it.
+    pub saturation: f32,
+    /// Live glass: blur added to the one Windows gives, as a deviation in pixels. 0 adds nothing.
+    pub more_blur: f32,
 }
 
 impl GlassStyle {
@@ -55,7 +63,7 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, saturation: 1.0, more_blur: 0.0 })
     }
 }
 
@@ -207,8 +215,9 @@ impl Glass {
             Backdrop::Live => {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
-                    let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                    let src: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(h!("behind"))?.cast()?;
+                    let src = if s.more_blur > 0.5 { Effect::blur(src, s.more_blur).cast()? } else { src };
+                    let fx = Effect::saturation(src, if p.dark { 1.55 } else { 1.35 } * s.saturation);
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -216,7 +225,8 @@ impl Glass {
                     self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
                 }
             }
-            Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+            Backdrop::Wallpaper(b) | Backdrop::Painted(b) => self.backdrop.SetBrush(b)?,
+            Backdrop::Clear => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 0, R: 0, G: 0, B: 0 })?)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {

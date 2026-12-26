@@ -50,6 +50,10 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
+choice!(
+    /// How smooth movements are: Full at the screen's rate, Balanced full when plugged in, Saver shorter and simpler.
+    Rate { Balanced, Full, Saver }
+);
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -229,7 +233,11 @@ impl Access {
 pub struct General {
     pub language: Lang,
     pub name: String,
+    /// Only read, from older files: `scale` took its place.
+    #[serde(skip_serializing)]
     pub size: Size,
+    /// The size of everything, 0.7 – 1.6.
+    pub scale: f32,
     pub replace_taskbar: bool,
     pub win_key: bool,
     pub alt_tab: bool,
@@ -254,9 +262,34 @@ pub struct General {
 #[serde(default)]
 pub struct Look {
     pub theme: Theme,
+    /// Only read, from older files: `surface` took its place.
+    #[serde(skip_serializing)]
     pub glass: Glass,
-    /// 0.3 (clear) – 0.95 (nearly solid).
+    /// An id from `surface::ALL`, for the island and, unless they have their own, the bar and the panels.
+    pub surface: String,
+    /// The bar's own surface; empty is the same as the island's.
+    pub surface_bar: String,
+    /// The panels' own surface; empty is the same as the island's.
+    pub surface_panels: String,
+    /// 0.3 (least) – 0.95 (nearly solid). Each surface keeps text readable even at the least.
     pub tint: f32,
+    /// How strongly live glass blurs, 1 (Windows' own blur) – 3.
+    pub blur: f32,
+    /// How colourful blurred glass is, 0.5 – 1.5.
+    pub saturation: f32,
+    /// How bright the rim is, 0 – 2.
+    pub rim: f32,
+    /// Corners from square (0) to fully round (1), for islands, cards, drawers and the bar.
+    pub corners: f32,
+    pub rate: Rate,
+    /// The bar turns nearly solid while a window is maximised on its screen.
+    pub bar_solid: bool,
+    /// Glass over a live wallpaper uses its still picture instead of blurring every frame.
+    pub video_still: bool,
+    /// Leave the island out of screenshots and recordings.
+    pub hide_capture: bool,
+    /// Liquid glass shows in recordings: frosted glass takes its place there.
+    pub liquid_recordings: bool,
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
@@ -392,6 +425,7 @@ impl Default for General {
             language: Lang::Auto,
             name: String::new(),
             size: Size::Normal,
+            scale: 1.0,
             replace_taskbar: true,
             win_key: true,
             alt_tab: true,
@@ -408,12 +442,40 @@ impl Default for General {
         }
     }
 }
+impl Look {
+    /// The surface of one part: its own, or the island's.
+    pub fn surface_of(&self, part: crate::surface::Part) -> &'static crate::surface::Surface {
+        use crate::surface::{get, Part};
+        let own = match part {
+            Part::Island => "",
+            Part::Bar => &self.surface_bar,
+            Part::Panels => &self.surface_panels,
+        };
+        get(if own.is_empty() { &self.surface } else { own })
+    }
+    /// The tint setting as 0 (least) – 1 (most).
+    pub fn tint01(&self) -> f32 {
+        ((self.tint - 0.3) / 0.65).clamp(0.0, 1.0)
+    }
+}
 impl Default for Look {
     fn default() -> Self {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            surface: "frosted".into(),
+            surface_bar: String::new(),
+            surface_panels: String::new(),
             tint: 0.62,
+            blur: 1.0,
+            saturation: 1.0,
+            rim: 1.0,
+            corners: 1.0,
+            rate: Rate::Balanced,
+            bar_solid: true,
+            video_still: true,
+            hide_capture: false,
+            liquid_recordings: false,
             accent: String::new(),
             font: String::new(),
             style: MotionStyle::Springy,
@@ -528,6 +590,20 @@ impl Config {
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };
+        // Older files had a kind of glass and a size in steps.
+        let has = |sec: &str, k: &str| t.get(sec).and_then(|v| v.as_table()).is_some_and(|v| v.contains_key(k));
+        if !has("look", "surface") {
+            c.look.surface = match (c.look.glass, c.look.theme) {
+                (Glass::Live, _) => "frosted",
+                (Glass::Wallpaper, _) => "wallpaper",
+                (Glass::Solid, Theme::Light) => "white",
+                (Glass::Solid, _) => "black",
+            }
+            .into();
+        }
+        if !has("general", "scale") {
+            c.general.scale = c.general.size.factor();
+        }
         c.repair();
         c
     }
@@ -540,6 +616,20 @@ impl Config {
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
+        let fit = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        self.look.blur = fit(self.look.blur, 1.0, 3.0, 1.0);
+        self.look.saturation = fit(self.look.saturation, 0.5, 1.5, 1.0);
+        self.look.rim = fit(self.look.rim, 0.0, 2.0, 1.0);
+        self.look.corners = fit(self.look.corners, 0.0, 1.0, 1.0);
+        self.general.scale = fit(self.general.scale, 0.7, 1.6, 1.0);
+        if crate::surface::find(&self.look.surface).is_none() {
+            self.look.surface = "frosted".into();
+        }
+        for s in [&mut self.look.surface_bar, &mut self.look.surface_panels] {
+            if crate::surface::find(s).is_none() {
+                s.clear();
+            }
+        }
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();

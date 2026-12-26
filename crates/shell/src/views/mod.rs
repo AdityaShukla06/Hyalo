@@ -185,8 +185,9 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 }
 
 /// Corner radius of the glass.
-pub fn radius(w: &What, h: f32) -> f32 {
-    match w {
+/// The corner radius of a view's glass, after the corner setting (square to fully round).
+pub fn radius(st: &State, w: &What, h: f32) -> f32 {
+    let r = match w {
         What::Island(_) => (h / 2.0).min(24.0),
         // It fills a window of its own.
         What::Settings(_) => 0.0,
@@ -195,7 +196,8 @@ pub fn radius(w: &What, h: f32) -> f32 {
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
         _ => 28.0,
-    }
+    };
+    r * st.cfg.look.corners
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {

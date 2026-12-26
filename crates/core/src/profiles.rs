@@ -152,7 +152,7 @@ pub fn restore(text: &str, now: &Config) -> Result<Config, Refused> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Glass, Theme};
+    use crate::config::Theme;
 
     fn mine() -> Config {
         let mut c = Config::default();
@@ -175,10 +175,10 @@ mod tests {
         // Use it from somewhere else: the data there stays.
         let mut other = mine();
         other.bar.pins = Some(vec!["other".into()]);
-        other.look.glass = Glass::Solid;
+        other.look.surface = "steel".into();
         assert_eq!(count(&other, &ps.using("Evening", &other).unwrap()), 2);
         let after = ps.using("Evening", &other).unwrap();
-        assert_eq!((after.look.theme, after.look.glass), (Theme::Light, Glass::Live));
+        assert_eq!((after.look.theme, after.look.surface.as_str()), (Theme::Light, "frosted"));
         assert_eq!(after.bar.pins, other.bar.pins);
         assert_eq!(after.feeds.calendars, other.feeds.calendars);
     }

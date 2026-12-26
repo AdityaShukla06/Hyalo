@@ -38,13 +38,13 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | A2 | Distance from the edge | new | 6 px | todo |
 | A3 | Resting island shows: nothing, clock, date, weather, battery, a stat or a pet | partly | clock | todo |
 | A4 | Pet: three original animals that walk, sit, blink and nap | new | off | todo |
-| A5 | Size of the whole island | partly | 100% | todo |
+| A5 | Size of the whole island | partly | 100% | done (general.scale, 70–160 %) |
 | A6 | Size of the open island | new | 100% | todo |
 | A7 | Motion: full refresh rate, balanced, battery saver | partly | balanced | todo |
 | A8 | Visualizer beside the cover: square pixels or round bars | partly | bars | todo |
 | A9 | Font: Segoe UI Variable, Geist, Inter, Roboto, Noto Sans, Manrope, Nunito, or any installed one | partly | Segoe UI Variable | todo |
-| A10 | Corners from square to fully round | new | 100% | todo |
-| A11 | Surfaces: black, pure black, white, graphite, clear, frosted, wallpaper glass, liquid glass, metal dark, metal light, four soft colour themes, one tinted glass, one seasonal theme with snow | partly | frosted | todo |
+| A10 | Corners from square to fully round | new | 100% | done (look.corners) |
+| A11 | Surfaces: black, pure black, white, graphite, clear, frosted, wallpaper glass, liquid glass, metal dark, metal light, four soft colour themes, one tinted glass, one seasonal theme with snow | partly | frosted | partly (look.surface: table, per part, tint, blur, saturation, rim; liquid glass, moving metal and snow still to do) |
 | A12 | Accent: from wallpaper, from Windows, at least 12 colours, or any colour | partly | wallpaper | todo |
 | A13 | Music card background: cover colours or plain | partly | cover colours | todo |
 | A14 | Progress bar: wave, pixels, comet, song shape, simple, hearts | partly | wave | todo |

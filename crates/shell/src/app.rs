@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Follow, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Follow, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version, UPDATES};
@@ -161,6 +161,8 @@ pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
     pub motion: Motion,
+    /// The backdrops the glass was last made with.
+    pub styled: [smooth_core::surface::Backdrop; 3],
     pub run: Run,
     pub link: Link,
     rx: Receiver<Msg>,
@@ -245,6 +247,40 @@ pub struct App {
 }
 
 /// The colours, with higher contrast when the settings or Windows ask for it.
+/// The colours of one part, from its surface.
+pub fn surface_palette(st: &State, part: smooth_core::surface::Part, dark: bool, accent: Color) -> Palette {
+    let s = st.cfg.look.surface_of(part);
+    let t = s.tone(dark);
+    let accent = s.accent.unwrap_or(accent);
+    let mut p = palette(st, t.dark, accent);
+    let a = s.alpha(st.cfg.look.tint01());
+    let (h, _, _) = accent.hsl();
+    // Glass that takes the accent's hue keeps the old look; the others have colours of their own.
+    let (top, bottom) = if s.tinted_by_accent {
+        if t.dark {
+            (Color::from_hsl(h, 0.16, 0.075), Color::from_hsl(h, 0.20, 0.055))
+        } else {
+            let base = Color::from_hsl(h, 0.30, 0.97);
+            (base, base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6))
+        }
+    } else {
+        (t.top, t.bottom)
+    };
+    p.tint = (top.alpha(a), bottom.alpha((a + 0.04).min(if s.see_through() { 0.97 } else { 1.0 })));
+    p.solid = smooth_core::surface::plain(s, t.dark);
+    if s.tinted_by_accent {
+        p.solid = top.mix(bottom, 0.5);
+    }
+    p.rim = t.rim.alpha((t.rim.a * st.cfg.look.rim).clamp(0.0, 1.0));
+    if p.text != t.text {
+        p.text = t.text;
+    }
+    // Secondary text is never weaker than the surface allows; higher contrast may make it stronger.
+    let ink = t.text;
+    p.dim = ink.alpha(p.dim.a.max(t.dim));
+    p
+}
+
 pub fn palette(st: &State, dark: bool, accent: Color) -> Palette {
     let p = Palette::new(dark, accent, st.cfg.look.tint);
     let more = match st.cfg.access.contrast {
@@ -299,6 +335,7 @@ impl App {
             gfx,
             st,
             motion: Motion::default(),
+            styled: [smooth_core::surface::Backdrop::Plain; 3],
             run,
             link,
             rx,
@@ -1186,24 +1223,58 @@ impl App {
                 Follow::Off => false,
             },
         };
+        use smooth_core::surface::Part;
+        self.st.pals = [Part::Island, Part::Bar, Part::Panels].map(|p| surface_palette(&self.st, p, dark, accent));
         self.st.pal = palette(&self.st, dark, accent);
     }
-    /// Without transparency in Windows there is nothing to blur.
-    fn solid(&self) -> bool {
-        !self.st.look.transparency || self.st.cfg.look.glass == Glass::Solid
+    /// What is going on that changes how glass can be made.
+    fn now(&self) -> smooth_core::surface::Now {
+        smooth_core::surface::Now {
+            transparency: self.st.look.transparency,
+            saver: self.st.battery.is_some_and(|b| b.saver),
+            video: self.live_playing(),
+            still_over_video: self.st.cfg.look.video_still,
+            liquid_ready: false,
+            recorded: self.st.cfg.look.liquid_recordings,
+        }
+    }
+    /// What each part's backdrop is now.
+    fn bases(&self) -> [smooth_core::surface::Backdrop; 3] {
+        use smooth_core::surface::{base, Backdrop, Part};
+        let now = self.now();
+        [Part::Island, Part::Bar, Part::Panels].map(|p| {
+            let b = base(self.st.cfg.look.surface_of(p), &now);
+            // Before Windows 11 there is no live blur behind a window: the picture takes its place.
+            if b == Backdrop::Live && !util::win11() {
+                Backdrop::Picture
+            } else {
+                b
+            }
+        })
     }
     fn wallpaper_glass(&self) -> bool {
-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && !util::win11())
+        self.bases().contains(&smooth_core::surface::Backdrop::Picture)
     }
     pub fn restyle(&mut self) {
-        let solid = self.solid();
-        let use_wall = self.wallpaper_glass();
+        let bases = self.bases();
+        self.styled = bases;
+        let use_wall = bases.contains(&smooth_core::surface::Backdrop::Picture);
         for s in &mut self.screens {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
-            let _ = s.restyle(&self.st, self.motion, solid, wall);
+            let _ = s.restyle(&self.st, self.motion, bases, wall);
         }
         self.restyle_window();
         self.dirty = topic::ALL;
+    }
+    /// Restyle only when the backdrops would change, such as when a video starts behind the glass.
+    pub fn restyle_if_needed(&mut self) {
+        let bases = self.bases();
+        if bases != self.styled {
+            if bases.contains(&smooth_core::surface::Backdrop::Picture) && !self.styled.contains(&smooth_core::surface::Backdrop::Picture) {
+                self.wallpaper();
+            }
+            self.restyle();
+        }
     }
     pub fn wallpaper(&self) {
         let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
@@ -1527,6 +1598,7 @@ impl App {
             self.dirty |= topic::POWER;
         }
         self.live_update();
+        self.restyle_if_needed();
     }
     /// Give the time since the last look to the app that was in front, unless nobody was there.
     fn screen_time(&mut self) {
@@ -2054,12 +2126,16 @@ impl App {
                 self.gfx.shared.set_family(&now.look.font);
             }
             self.look();
-            if was.look.glass != now.look.glass {
+            if was.look.surface != now.look.surface
+                || was.look.surface_bar != now.look.surface_bar
+                || was.look.surface_panels != now.look.surface_panels
+                || was.look.video_still != now.look.video_still
+            {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.size != now.general.size || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        if was.general.scale != now.general.scale || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.

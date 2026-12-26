@@ -395,7 +395,10 @@ pub enum Pill {
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
+    /// The colours of the theme, for windows; glass uses `pals`.
     pub pal: Palette,
+    /// Colours of the island, the bar and the panels, each from its own surface.
+    pub pals: [Palette; 3],
     /// Taken from the wallpaper.
     pub accent: Color,
     /// Local time in seconds.
@@ -502,12 +505,28 @@ pub struct State {
     pub said: Option<String>,
 }
 
+/// Which part of the interface a view belongs to, for its surface.
+pub fn part(w: &What) -> smooth_core::surface::Part {
+    use smooth_core::surface::Part;
+    match w {
+        What::Island(Island::Pill) => Part::Island,
+        What::Island(_) => Part::Bar,
+        _ => Part::Panels,
+    }
+}
+
 impl State {
+    /// The colours a view is drawn in.
+    pub fn pal_for(&self, w: &What) -> Palette {
+        self.pals[part(w) as usize]
+    }
+
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
+            pals: [Palette::new(true, accent, cfg.look.tint); 3],
             cfg,
             look,
             accent,

@@ -406,6 +406,12 @@ macro_rules! s {
         (|c: &Config| Value::Text(c.$($p).+.clone()), |c: &mut Config, v: &Value| if let Value::Text(x) = v { c.$($p).+ = x.clone() })
     };
 }
+/// Text shown as a choice.
+macro_rules! p {
+    ($($p:ident).+) => {
+        (|c: &Config| Value::Pick(c.$($p).+.clone()), |c: &mut Config, v: &Value| if let Value::Pick(x) = v { c.$($p).+ = x.clone() })
+    };
+}
 macro_rules! l {
     ($($p:ident).+) => {
         (|c: &Config| Value::List(c.$($p).+.clone()), |c: &mut Config, v: &Value| if let Value::List(x) = v { c.$($p).+ = x.clone() })
@@ -445,6 +451,44 @@ macro_rules! isl {
     };
 }
 
+/// The surfaces of `surface::ALL`, in the same order (a test checks it).
+const SURFACES: &[(&str, &str)] = &[
+    ("frosted", "Frosted"),
+    ("wallpaper", "Wallpaper glass"),
+    ("clear", "Clear"),
+    ("liquid", "Liquid glass"),
+    ("black", "Black"),
+    ("pure-black", "Pure black"),
+    ("graphite", "Graphite"),
+    ("white", "White"),
+    ("steel", "Steel"),
+    ("silver", "Silver"),
+    ("apricot", "Apricot"),
+    ("mint", "Mint"),
+    ("lavender", "Lavender"),
+    ("sky", "Sky"),
+    ("aurora", "Aurora"),
+    ("snowfall", "Snowfall"),
+];
+const SURFACES_OR_SAME: &[(&str, &str)] = &[
+    ("", "Same as the island"),
+    ("frosted", "Frosted"),
+    ("wallpaper", "Wallpaper glass"),
+    ("clear", "Clear"),
+    ("liquid", "Liquid glass"),
+    ("black", "Black"),
+    ("pure-black", "Pure black"),
+    ("graphite", "Graphite"),
+    ("white", "White"),
+    ("steel", "Steel"),
+    ("silver", "Silver"),
+    ("apricot", "Apricot"),
+    ("mint", "Mint"),
+    ("lavender", "Lavender"),
+    ("sky", "Sky"),
+    ("aurora", "Aurora"),
+    ("snowfall", "Snowfall"),
+];
 const ON_OFF_WINDOWS: &[(&str, &str)] = &[("windows", "Like Windows"), ("on", "On"), ("off", "Off")];
 
 use Page::*;
@@ -533,24 +577,67 @@ pub static ALL: &[Feature] = &[
         .choice(&[("dark", "Dark"), ("light", "Light"), ("auto", "Like Windows")], "auto")
         .io(e!(look.theme))
         .words("dark mode light mode"),
-    f("look.glass", Look, "Colours", "Surface", "Live blurs what is behind the glass. Wallpaper uses a blurred picture of it and costs less. Solid has no blur.")
-        .choice(&[("live", "Live"), ("wallpaper", "Wallpaper"), ("solid", "Solid")], "live")
-        .io(e!(look.glass))
-        .cost(Cost::Low, "Live blur is drawn by Windows on the graphics card")
-        .parity(&["A11"])
-        .words("blur transparency acrylic frosted"),
-    f("look.tint", Look, "Colours", "Tint", "How strongly the glass is coloured, from clear to nearly solid.").slider(0.3, 0.95, 0.05, "%", 0.62).io(num!(look.tint)).words("opacity"),
+    f(
+        "look.surface",
+        Look,
+        "Surface",
+        "Surface",
+        "What the island, the bar and the panels are made of. Frosted blurs what is behind; wallpaper glass uses a picture and costs less; plain ones cost nothing.",
+    )
+    .choice(SURFACES, "frosted")
+    .io(p!(look.surface))
+    .cost(Cost::Low, "Live blur is drawn by Windows on the graphics card")
+    .parity(&["A11"])
+    .words("blur transparency acrylic frosted glass theme metal snow pastel oled black white"),
+    f("look.surface_bar", Look, "Surface", "Surface of the bar", "The bar can have its own surface. Same as the island keeps them alike.")
+        .choice(SURFACES_OR_SAME, "")
+        .io(p!(look.surface_bar))
+        .parity(&["A11"]),
+    f("look.surface_panels", Look, "Surface", "Surface of the panels", "Quick settings, menus and the open islands can have their own surface.")
+        .choice(SURFACES_OR_SAME, "")
+        .io(p!(look.surface_panels))
+        .parity(&["A11"]),
+    f("look.tint", Look, "Surface", "Tint", "How strongly see-through glass is coloured. At the least, text is still readable over any background.")
+        .slider(0.3, 0.95, 0.05, "%", 0.62)
+        .io(num!(look.tint))
+        .words("opacity"),
+    f("look.blur", Look, "Surface", "Blur", "How strongly frosted glass blurs what is behind it. 100 percent is the blur of Windows; more adds a little work for the graphics card.")
+        .slider(100.0, 300.0, 10.0, "%", 100.0)
+        .io(pct!(look.blur, 1.0))
+        .parity(&["A11"]),
+    f("look.saturation", Look, "Surface", "Colour behind the glass", "How colourful what shows through blurred glass is.")
+        .slider(50.0, 150.0, 5.0, "%", 100.0)
+        .io(pct!(look.saturation, 1.0))
+        .parity(&["A11"]),
+    f("look.rim", Look, "Surface", "Rim", "How bright the thin light edge of the glass is.").slider(0.0, 200.0, 5.0, "%", 100.0).io(pct!(look.rim, 1.0)).parity(&["A11"]).words("border edge outline"),
+    f("look.bar_solid", Look, "Surface", "Solid bar with a maximised window", "When a window is maximised or reaches the bar, the bar on that screen turns nearly solid, and back when it leaves.")
+        .switch(true)
+        .io(b!(look.bar_solid))
+        .parity(&["T24"]),
+    f("look.video_still", Look, "Surface", "Save power over live wallpaper", "Over a playing video, glass uses its still picture instead of blurring every frame. It looks nearly the same.")
+        .switch(true)
+        .io(b!(look.video_still))
+        .needs(&["wallpaper.video"]),
     f("look.accent", Look, "Colours", "Accent", "The colour of switches, rings and highlights. Automatic takes it from the wallpaper.")
         .colour("")
         .io(s!(look.accent))
         .parity(&["A12"])
         .words("color colour highlight"),
-    f("look.font", Look, "Text", "Font", "The name of an installed font. Empty uses the font of Windows.").text("").io(s!(look.font)).parity(&["A9"]).words("typeface"),
-    f("general.size", Look, "Size", "Size of the whole bar", "Makes the bar, its islands and panels smaller or larger.")
-        .choice(&[("small", "Small"), ("normal", "Normal"), ("large", "Large"), ("larger", "Larger")], "normal")
-        .io(e!(general.size))
+    f("look.font", Look, "Text", "Font", "Segoe UI Variable is the font of Windows. The others come with Hyalo, or type the name of any installed font.")
+        .text("")
+        .io(s!(look.font))
+        .parity(&["A9"])
+        .words("typeface"),
+    f("general.scale", Look, "Size", "Size of everything", "Makes the bar, its islands and panels smaller or larger, from 70 to 160 percent.")
+        .slider(70.0, 160.0, 5.0, "%", 100.0)
+        .io(pct!(general.scale, 1.0))
         .parity(&["A5"])
         .words("scale zoom"),
+    f("look.corners", Look, "Size", "Corners", "From square corners to fully round ones, for islands, cards, drawers and the bar.")
+        .slider(0.0, 100.0, 5.0, "%", 100.0)
+        .io(pct!(look.corners, 1.0))
+        .parity(&["A10"])
+        .words("radius round"),
     f("look.style", Look, "Motion", "Character", "Springy movements swing a little. Calm ones settle without swinging.")
         .choice(&[("springy", "Springy"), ("calm", "Calm")], "springy")
         .io(e!(look.style))
@@ -579,18 +666,23 @@ pub static ALL: &[Feature] = &[
         .parity(&["A4"])
         .planned(),
     f("look.open_size", Look, "Island", "Size of the open island", "Makes the open island smaller or larger without changing the rest.").slider(80.0, 140.0, 5.0, "%", 100.0).parity(&["A6"]).planned(),
-    f("look.rate", Look, "Motion", "Motion quality", "Full uses the refresh rate of the screen, balanced a little less, battery saver the least.")
-        .choice(&[("full", "Full"), ("balanced", "Balanced"), ("saver", "Battery saver")], "balanced")
-        .lite(Def::P("saver"))
-        .full(Def::P("full"))
-        .parity(&["A7"])
-        .planned(),
+    f(
+        "look.rate",
+        Look,
+        "Motion",
+        "Motion quality",
+        "Windows always moves things at the screen's rate. Full uses every movement as made; battery saver makes them shorter and simpler; balanced does that only on battery.",
+    )
+    .choice(&[("full", "Full"), ("balanced", "Balanced"), ("saver", "Battery saver")], "balanced")
+    .io(e!(look.rate))
+    .lite(Def::P("saver"))
+    .full(Def::P("full"))
+    .parity(&["A7"]),
     f("look.visualizer", Look, "Music", "Visualizer", "The moving bars beside the cover: square pixels or round bars.")
         .choice(&[("bars", "Round bars"), ("pixels", "Square pixels"), ("off", "Off")], "bars")
         .off(Def::P("off"))
         .parity(&["A8"])
         .planned(),
-    f("look.corners", Look, "Island", "Corners", "From square corners to fully round ones.").slider(0.0, 100.0, 5.0, "%", 100.0).parity(&["A10"]).planned(),
     f("look.progress", Look, "Music", "Progress bar", "How the position in the song is drawn.")
         .choice(&[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")], "wave")
         .parity(&["A14"])
@@ -1037,6 +1129,17 @@ pub static ALL: &[Feature] = &[
         .words("performance memory battery"),
     f("perf.resources", Performance, "Resources", "What it uses", "Memory, processor and network use of each part, live.").parity(&["E2"]).planned(),
     // Privacy.
+    f(
+        "look.hide_capture",
+        Privacy,
+        "Screenshots",
+        "Hide from screenshots and recordings",
+        "The island, the bar and the panels are left out of screenshots, recordings and screen sharing. You still see them.",
+    )
+    .switch(false)
+    .io(b!(look.hide_capture))
+    .parity(&["I23"])
+    .words("privacy capture share record screenshot"),
     f("privacy.data", Privacy, "What stays here", "Your data", "Notes, to-dos, the clipboard and screen time live in one folder on this PC and are never sent anywhere.").words("folder files"),
     // About.
     f("general.updates", About, "Updates", "Look for new versions", "Asks GitHub a few times a day. Nothing is installed by itself.").switch(true).io(b!(general.updates)).feature().online(),
@@ -1143,6 +1246,13 @@ pub fn page(p: Page) -> impl Iterator<Item = &'static Feature> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn surface_choices_match_the_table() {
+        let ids: Vec<_> = crate::surface::ALL.iter().map(|s| (s.id, s.title)).collect();
+        assert_eq!(SURFACES, &ids[..]);
+        assert_eq!(&SURFACES_OR_SAME[1..], &ids[..]);
+    }
+
     use super::*;
     use std::collections::HashSet;
 
@@ -1279,7 +1389,7 @@ mod tests {
     #[test]
     fn search_finds_by_title_description_and_words() {
         let ids = |q| search(q, |s| s).iter().map(|f| f.id).collect::<Vec<_>>();
-        assert_eq!(ids("blur").first(), Some(&"look.glass"));
+        assert!(ids("blur").contains(&"look.surface"));
         assert!(ids("mute").iter().any(|i| ["alerts.muted", "mic.mute"].contains(i)));
         assert_eq!(ids("startup").first(), Some(&"general.autostart"));
         assert!(ids("text size").contains(&"access.text"));
@@ -1296,8 +1406,8 @@ mod tests {
         assert!(set(&mut c, "look.gap", &Value::Num(6.0)));
         assert!(c.more.is_empty(), "a default is not written down");
         // A wrong value in the file falls back alone.
-        let c = Config::parse("[more]\n\"look.gap\" = \"wide\"\n\"look.corners\" = 40\n");
-        assert_eq!((f.get(&c), find("look.corners").unwrap().get(&c)), (Value::Num(6.0), Value::Num(40.0)));
+        let c = Config::parse("[more]\n\"look.gap\" = \"wide\"\n\"look.open_size\" = 120\n");
+        assert_eq!((f.get(&c), find("look.open_size").unwrap().get(&c)), (Value::Num(6.0), Value::Num(120.0)));
     }
 
     #[test]

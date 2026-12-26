@@ -140,8 +140,11 @@ pub struct Overlay {
     bars: ContainerVisual,
     panels: ContainerVisual,
     touch: Touch,
-    style: GlassStyle,
+    /// The glass of the island, the bar and the panels.
+    styles: [GlassStyle; 3],
     wall: Option<Layer>,
+    /// Painted metal, kept while a metal surface is shown.
+    metal: Vec<Layer>,
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
@@ -183,7 +186,7 @@ impl Overlay {
         })
     }
     fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize) -> Result<Overlay> {
-        let scale = m.scale * st.cfg.general.size.factor();
+        let scale = m.scale * st.cfg.general.scale;
         let c = &gfx.compositor;
         // Not the topmost layer: live pictures of windows go above it.
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
@@ -206,8 +209,13 @@ impl Overlay {
             bars,
             panels,
             touch,
-            style: GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
+            styles: [
+                GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
+                GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
+                GlassStyle::new(gfx, Backdrop::Solid, scale, Self::shadow(st))?,
+            ],
             wall: None,
+            metal: vec![],
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -247,27 +255,59 @@ impl Overlay {
         (x as f32 / self.scale, y as f32 / self.scale)
     }
 
-    /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
-    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
-        let backdrop = match wall {
-            _ if solid => Backdrop::Solid,
-            Some(b) => {
-                let l = self.gfx.layer()?;
-                l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
-                l.stretch()?;
-                let brush = l.brush().cast()?;
-                self.wall = Some(l);
-                Backdrop::Wallpaper(brush)
-            }
-            None => Backdrop::Live,
-        };
-        self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+    /// Make the glass of each part as its surface says. `bases`: what each part's backdrop is now (from
+    /// `surface::base`); `wall`: the blurred wallpaper, for picture glass.
+    pub fn restyle(&mut self, st: &State, motion: Motion, bases: [smooth_core::surface::Backdrop; 3], wall: Option<&Rc<Bitmap>>) -> Result<()> {
+        use smooth_core::surface::{Backdrop as B, Part};
+        self.wall = None;
+        self.metal.clear();
+        let mut picture: Option<CompositionBrush> = None;
+        let parts = [Part::Island, Part::Bar, Part::Panels];
+        for (n, part) in parts.into_iter().enumerate() {
+            let pal = st.pals[n];
+            let backdrop = match bases[n] {
+                B::Plain => Backdrop::Solid,
+                B::Clear => Backdrop::Clear,
+                B::Live | B::Liquid => Backdrop::Live,
+                B::Picture => match (wall, &picture) {
+                    (_, Some(b)) => Backdrop::Wallpaper(b.clone()),
+                    (Some(b), None) => {
+                        let l = self.gfx.layer()?;
+                        l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+                        l.stretch()?;
+                        let brush: CompositionBrush = l.brush().cast()?;
+                        self.wall = Some(l);
+                        picture = Some(brush.clone());
+                        Backdrop::Wallpaper(brush)
+                    }
+                    // The picture is still being made: frosted glass until then.
+                    (None, None) => Backdrop::Live,
+                },
+                B::Metal => {
+                    let l = self.gfx.layer()?;
+                    metal(&l, &pal)?;
+                    let brush: CompositionBrush = l.brush().cast()?;
+                    self.metal.push(l);
+                    Backdrop::Painted(brush)
+                }
+            };
+            let _ = part;
+            let mut g = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+            g.saturation = st.cfg.look.saturation;
+            // Windows' blur stays; more adds a blur of its own on top.
+            g.more_blur = (st.cfg.look.blur - 1.0).max(0.0) * 12.0 * self.scale;
+            self.styles[n] = g;
+        }
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let styles = &self.styles;
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
-            s.redo(&cx, &self.style)?;
+            s.redo(&cx, &styles[crate::state::part(&s.what) as usize])?;
         }
         self.target = None;
         Ok(())
+    }
+    fn style(&self, w: &What) -> &GlassStyle {
+        &self.styles[crate::state::part(w) as usize]
     }
 
     /// Keep maximised windows off the bar.
@@ -321,7 +361,7 @@ impl Overlay {
         }
         let bottom = st.cfg.bar.edge == Edge::Bottom;
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
@@ -355,7 +395,7 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    let s = Surface::new(&cx, self.style(&what), size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -378,7 +418,7 @@ impl Overlay {
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
@@ -404,7 +444,7 @@ impl Overlay {
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
-                    let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
+                    let s = Surface::new(&cx, &self.styles[crate::state::part(&p.what) as usize], size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
@@ -447,14 +487,14 @@ impl Overlay {
         if cargo.is_none() && self.cargo.is_none() && self.target.is_none() {
             return Ok(());
         }
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let card = cargo.and_then(|c| Some((What::Carried(c.win), self.card(c)?)));
         match (self.cargo.as_mut(), &card) {
             (Some(s), Some((what, r))) => s.update(&cx, what, *r, dirty, None)?,
             (None, Some((what, r))) => {
                 // At once: it takes the place of what the pointer was on.
-                let s = Surface::new(&cx, &self.style, size, what, *r, (0.0, 0.0))?;
+                let s = Surface::new(&cx, self.style(what), size, what, *r, (0.0, 0.0))?;
                 self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                 s.glass.show()?;
                 self.cargo = Some(s);
@@ -540,7 +580,7 @@ impl Overlay {
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
-            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
         }
         if v != self.region {
             win::region(self.input, &v);
@@ -587,13 +627,13 @@ impl Overlay {
     }
     /// Do something to a surface that may paint.
     pub fn with<R>(&mut self, st: &State, motion: Motion, s: Slot, f: impl FnOnce(&Cx, &mut Surface) -> R) -> Option<R> {
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let surface = match s {
             Slot::Menu => self.menu.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
             Slot::Pop => self.pop.as_mut(),
             Slot::Bar(i) => self.bar.iter_mut().find(|b| b.0 == i).map(|b| &mut b.1),
         }?;
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal_for(&surface.what), motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         Some(f(&cx, surface))
     }
     /// What is at a point, from the top layer down.
@@ -645,7 +685,7 @@ impl Overlay {
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
-        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
         let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
         // The pill alone comes out from below itself.
@@ -863,6 +903,28 @@ impl Drop for Overlay {
         win::destroy(self.input);
         win::destroy(self.show);
     }
+}
+
+/// Brushed metal: a slow vertical gradient between the surface's two colours with a soft band of light, painted
+/// once into a small picture that is stretched over the glass.
+fn metal(l: &Layer, pal: &smooth_core::color::Palette) -> Result<()> {
+    let (w, h) = (64u32, 64u32);
+    let (top, bottom) = (pal.tint.0.alpha(1.0), pal.tint.1.alpha(1.0));
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let t = y as f32 / (h - 1) as f32;
+        // A band of light a third of the way down, as on a polished bar.
+        let band = (-((t - 0.32) / 0.16).powi(2)).exp() * 0.22;
+        for x in 0..w {
+            // Fine brushed lines.
+            let grain = (((x * 7919 + y * 104_729) % 13) as f32 / 13.0 - 0.5) * 0.025;
+            let c = top.mix(bottom, t).mix(smooth_core::color::Color::WHITE, (band + grain).clamp(0.0, 1.0));
+            let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+            px.extend_from_slice(&[q(c.b), q(c.g), q(c.r), 255]);
+        }
+    }
+    l.paint(w as f32, h as f32, 1.0, |p| p.raw(w, h, &px))?;
+    l.stretch()
 }
 
 #[cfg(test)]

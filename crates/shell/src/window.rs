@@ -56,7 +56,7 @@ impl Prefs {
         let style = GlassStyle::new(gfx, Backdrop::Solid, scale, 0.0)?;
         let lens = Lens::new(gfx)?;
         let (r, ctx, size) = Self::area(hwnd, scale, st);
-        let cx = Cx { gfx, st, motion, ctx, scale, lens: &lens };
+        let cx = Cx { gfx, st, pal: st.pal, motion, ctx, scale, lens: &lens };
         let surface = Surface::new(&cx, &style, size, &What::Settings(page), r, (0.0, 0.0))?;
         root.Children()?.InsertAtTop(&surface.glass.root)?;
         surface.glass.show()?;
@@ -72,12 +72,12 @@ impl Prefs {
     }
     fn with<R>(&mut self, gfx: &Rc<Gfx>, st: &State, motion: Motion, f: impl FnOnce(&Cx, &mut Surface) -> R) -> R {
         let (_, ctx, _) = Self::area(self.hwnd, self.scale, st);
-        let cx = Cx { gfx, st, motion, ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx, st, pal: st.pal, motion, ctx, scale: self.scale, lens: &self.lens };
         f(&cx, &mut self.surface)
     }
     fn refresh(&mut self, gfx: &Rc<Gfx>, st: &State, motion: Motion, dirty: u32) -> Result<()> {
         let (r, ctx, size) = Self::area(self.hwnd, self.scale, st);
-        let cx = Cx { gfx, st, motion, ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx, st, pal: st.pal, motion, ctx, scale: self.scale, lens: &self.lens };
         self.surface.glass.resize_overlay(size.0, size.1)?;
         self.surface.update(&cx, &What::Settings(self.page), r, dirty, None)
     }
@@ -86,7 +86,7 @@ impl Prefs {
         self.style = GlassStyle::new(gfx, Backdrop::Solid, self.scale, 0.0)?;
         win::dark_frame(self.hwnd, st.pal.dark);
         let (_, ctx, _) = Self::area(self.hwnd, self.scale, st);
-        let cx = Cx { gfx, st, motion, ctx, scale: self.scale, lens: &self.lens };
+        let cx = Cx { gfx, st, pal: st.pal, motion, ctx, scale: self.scale, lens: &self.lens };
         self.surface.redo(&cx, &self.style)
     }
     /// Pixels of the window as units.

@@ -43,9 +43,20 @@ pub fn run(args: &[String]) -> Result<()> {
         if let Some(t) = val("text").and_then(|t| t.parse().ok()) {
             st.cfg.access.text = t;
         }
+        for (k, slot) in [("surface", 0), ("bar", 1), ("panels", 2)] {
+            if let Some(v) = val(k) {
+                let l = &mut st.cfg.look;
+                *[&mut l.surface, &mut l.surface_bar, &mut l.surface_panels][slot] = v.into();
+            }
+        }
+        if let Some(c) = val("corners").and_then(|t| t.parse::<f32>().ok()) {
+            st.cfg.look.corners = c / 100.0;
+        }
+        parts(&mut st, !has("light"));
         if has("contrast") {
             st.cfg.access.contrast = smooth_core::config::Follow::On;
             st.pal = crate::app::palette(&st, !has("light"), st.accent);
+            parts(&mut st, !has("light"));
         }
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
@@ -360,7 +371,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, &what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -396,27 +407,46 @@ fn agent(title: &str, phase: Phase) -> Agent {
     Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase }
 }
 
-fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
+/// The colours of the island, the bar and the panels, from their surfaces.
+fn parts(st: &mut State, dark: bool) {
+    use smooth_core::surface::Part;
+    st.pals = [Part::Island, Part::Bar, Part::Panels].map(|p| crate::app::surface_palette(st, p, dark, st.accent));
+}
+
+/// Glass as the compositor would draw it. The wallpaper behind is already blurred, as live glass sees it.
+fn glass(p: &mut Painter, st: &State, w: &What, r: Rect, radius: f32) {
+    use smooth_core::surface::{base, Backdrop, Now};
+    let pal = st.pal_for(w);
+    let s = st.cfg.look.surface_of(crate::state::part(w));
     for i in (1..=14).rev() {
         let g = i as f32 * 1.6;
-        p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
+        p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if pal.dark { 0.018 } else { 0.007 }));
     }
-    p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
-    p.stroke(r, radius, 1.0, st.pal.rim);
+    match base(s, &Now { transparency: st.look.transparency, ..Now::default() }) {
+        Backdrop::Plain => p.fill(r, radius, pal.solid),
+        Backdrop::Metal => {
+            let (a, b) = (pal.tint.0.alpha(1.0), pal.tint.1.alpha(1.0));
+            p.fill_gradient(r, radius, &[(0.0, a.mix(b, 0.1)), (0.32, a.mix(Color::WHITE, 0.2)), (0.55, a.mix(b, 0.5)), (1.0, b)], false);
+        }
+        _ => p.fill_gradient(r, radius, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false),
+    }
+    p.stroke(r, radius, 1.0, pal.rim);
 }
 
 /// One view the way the compositor would show it.
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     let mut out = Out::default();
+    let pal = st.pal_for(w);
     p.inner(r, |p| {
         let mut ui = Ui::new(p, st, ctx);
+        ui.c = pal;
         views::draw(&mut ui, w);
         out = ui.out;
         if let Some((r, q)) = out.ring {
-            p.stroke(r, q, 2.0, st.pal.accent);
+            p.stroke(r, q, 2.0, pal.accent);
         }
         for s in &out.sprites {
-            draw_sprite(p, &st.pal, &s.draw, s.r);
+            draw_sprite(p, &pal, &s.draw, s.r);
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {
@@ -428,7 +458,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             p.text(t, *r, *s);
         }
         if let Some(r) = out.caret {
-            p.fill(r, 0.8, st.pal.accent);
+            p.fill(r, 0.8, pal.accent);
         }
         for (_, r) in &out.thumbs {
             p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
@@ -438,13 +468,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             let down = (DOWN.load(std::sync::atomic::Ordering::Relaxed) as f32).min((h - r.h).max(0.0));
             p.inner(rect(r.x, r.y - down, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
+                ui.c = pal;
                 views::body(&mut ui, w);
                 let o = ui.out;
                 if let Some((r, q)) = o.ring {
-                    p.stroke(r, q, 2.0, st.pal.accent);
+                    p.stroke(r, q, 2.0, pal.accent);
                 }
                 if let Some(c) = o.caret {
-                    p.fill(c, 0.8, st.pal.accent);
+                    p.fill(c, 0.8, pal.accent);
                 }
             });
             p.unclip();
@@ -474,13 +505,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    glass(p, st, &what, r, views::radius(st, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h));
+                glass(p, st, x, r, views::radius(st, x, r.h));
                 view(p, st, ctx, x, r);
             }
         }
@@ -523,6 +554,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
     }
     st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
+    parts(&mut st, dark);
     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
     st.apps = vec![
         app("Microsoft.Windows.Explorer", "Explorer", ""),
