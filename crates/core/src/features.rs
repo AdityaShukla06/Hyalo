@@ -1,0 +1,1221 @@
+//! Every setting the app has, in one table. The settings pages, their search, the shortcuts page, profiles,
+//! the backup file and the resource page are all made from it: a setting that is not here does not exist.
+//!
+//! An entry reads and writes a field of [`Config`]. Settings that are not built yet are *planned*: they keep
+//! their value in `Config::more` under their id, are hidden in release builds and shown as "Coming" in
+//! debug builds. The prompt that builds one gives it a field and removes `planned`.
+use crate::config::Island as Isl;
+use crate::config::*;
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Page {
+    General,
+    Accessibility,
+    Look,
+    Island,
+    Taskbar,
+    Panels,
+    Widgets,
+    Wallpaper,
+    Microphone,
+    Agents,
+    Keys,
+    Performance,
+    Privacy,
+    About,
+    /// Every feature with its switch, by group.
+    All,
+}
+
+impl Page {
+    pub const ALL: [Page; 15] = [
+        Page::General,
+        Page::Accessibility,
+        Page::Look,
+        Page::Island,
+        Page::Taskbar,
+        Page::Panels,
+        Page::Widgets,
+        Page::Wallpaper,
+        Page::Microphone,
+        Page::Agents,
+        Page::Keys,
+        Page::Performance,
+        Page::Privacy,
+        Page::About,
+        Page::All,
+    ];
+    /// English; the shell translates it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Page::General => "General",
+            Page::Accessibility => "Accessibility",
+            Page::Look => "Look",
+            Page::Island => "Island",
+            Page::Taskbar => "Taskbar",
+            Page::Panels => "Panels",
+            Page::Widgets => "Widgets",
+            Page::Wallpaper => "Wallpaper",
+            Page::Microphone => "Microphone",
+            Page::Agents => "Agents",
+            Page::Keys => "Keys",
+            Page::Performance => "Performance",
+            Page::Privacy => "Privacy",
+            Page::About => "About",
+            Page::All => "All features",
+        }
+    }
+    /// A stable name, for the config file.
+    pub fn key(self) -> &'static str {
+        match self {
+            Page::General => "general",
+            Page::Accessibility => "accessibility",
+            Page::Look => "look",
+            Page::Island => "island",
+            Page::Taskbar => "taskbar",
+            Page::Panels => "panels",
+            Page::Widgets => "widgets",
+            Page::Wallpaper => "wallpaper",
+            Page::Microphone => "microphone",
+            Page::Agents => "agents",
+            Page::Keys => "keys",
+            Page::Performance => "performance",
+            Page::Privacy => "privacy",
+            Page::About => "about",
+            Page::All => "all",
+        }
+    }
+    pub fn from_key(k: &str) -> Option<Page> {
+        Page::ALL.into_iter().find(|p| p.key() == k)
+    }
+}
+
+/// What kind of control a setting has.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Switch,
+    /// Value id and its English label.
+    Choice(&'static [(&'static str, &'static str)]),
+    Slider {
+        min: f32,
+        max: f32,
+        step: f32,
+        unit: &'static str,
+    },
+    /// `#rrggbb`, or a word such as "windows"; empty for automatic.
+    Colour,
+    Text,
+    /// A town as JSON, or empty.
+    Place,
+    List,
+    /// A button; it has no value.
+    Action,
+}
+
+/// What a setting costs while it is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Cost {
+    None,
+    Low,
+    High,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Bool(bool),
+    Pick(String),
+    Num(f32),
+    Text(String),
+    List(Vec<String>),
+    Nothing,
+}
+
+impl Value {
+    fn to_toml(&self) -> Option<toml::Value> {
+        Some(match self {
+            Value::Bool(b) => toml::Value::Boolean(*b),
+            Value::Pick(s) | Value::Text(s) => toml::Value::String(s.clone()),
+            Value::Num(n) => toml::Value::Float(*n as f64),
+            Value::List(v) => toml::Value::Array(v.iter().cloned().map(toml::Value::String).collect()),
+            Value::Nothing => return None,
+        })
+    }
+}
+
+/// A default that can live in a static.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Def {
+    B(bool),
+    P(&'static str),
+    N(f32),
+    T(&'static str),
+    /// An empty list.
+    L,
+    /// No value.
+    X,
+}
+impl Def {
+    pub fn value(self) -> Value {
+        match self {
+            Def::B(b) => Value::Bool(b),
+            Def::P(s) => Value::Pick(s.into()),
+            Def::N(n) => Value::Num(n),
+            Def::T(s) => Value::Text(s.into()),
+            Def::L => Value::List(vec![]),
+            Def::X => Value::Nothing,
+        }
+    }
+}
+
+type Io = (fn(&Config) -> Value, fn(&mut Config, &Value));
+
+pub struct Feature {
+    /// Stable: profiles and backups use it.
+    pub id: &'static str,
+    pub page: Page,
+    pub section: &'static str,
+    pub title: &'static str,
+    pub desc: &'static str,
+    /// More words search should know it by.
+    pub words: &'static str,
+    pub kind: Kind,
+    /// For Lite, Balanced and Full.
+    pub def: [Def; 3],
+    pub cost: Cost,
+    /// What it costs or sends, in a few words.
+    pub note: &'static str,
+    pub online: bool,
+    /// Ids of settings that must be on for this one to work.
+    pub needs: &'static [&'static str],
+    /// Rows of prompts/PARITY.md.
+    pub parity: &'static [&'static str],
+    /// The value that switches it fully off; `X` for a setting that is not a feature.
+    pub off: Def,
+    pub planned: bool,
+    io: Option<Io>,
+}
+
+const fn f(id: &'static str, page: Page, section: &'static str, title: &'static str, desc: &'static str) -> Feature {
+    Feature {
+        id,
+        page,
+        section,
+        title,
+        desc,
+        words: "",
+        kind: Kind::Action,
+        def: [Def::X; 3],
+        cost: Cost::None,
+        note: "",
+        online: false,
+        needs: &[],
+        parity: &[],
+        off: Def::X,
+        planned: false,
+        io: None,
+    }
+}
+
+impl Feature {
+    const fn switch(mut self, on: bool) -> Self {
+        self.kind = Kind::Switch;
+        self.def = [Def::B(on); 3];
+        self
+    }
+    const fn choice(mut self, opts: &'static [(&'static str, &'static str)], d: &'static str) -> Self {
+        self.kind = Kind::Choice(opts);
+        self.def = [Def::P(d); 3];
+        self
+    }
+    const fn slider(mut self, min: f32, max: f32, step: f32, unit: &'static str, d: f32) -> Self {
+        self.kind = Kind::Slider { min, max, step, unit };
+        self.def = [Def::N(d); 3];
+        self
+    }
+    const fn colour(mut self, d: &'static str) -> Self {
+        self.kind = Kind::Colour;
+        self.def = [Def::T(d); 3];
+        self
+    }
+    const fn text(mut self, d: &'static str) -> Self {
+        self.kind = Kind::Text;
+        self.def = [Def::T(d); 3];
+        self
+    }
+    const fn place(mut self) -> Self {
+        self.kind = Kind::Place;
+        self.def = [Def::T(""); 3];
+        self
+    }
+    const fn list(mut self) -> Self {
+        self.kind = Kind::List;
+        self.def = [Def::L; 3];
+        self
+    }
+    const fn lite(mut self, d: Def) -> Self {
+        self.def[0] = d;
+        self
+    }
+    const fn full(mut self, d: Def) -> Self {
+        self.def[2] = d;
+        self
+    }
+    const fn io(mut self, io: Io) -> Self {
+        self.io = Some(io);
+        self
+    }
+    /// It can be fully off: off is `false` for a switch.
+    const fn feature(mut self) -> Self {
+        self.off = Def::B(false);
+        self
+    }
+    /// It can be fully off with this value.
+    const fn off(mut self, d: Def) -> Self {
+        self.off = d;
+        self
+    }
+    const fn online(mut self) -> Self {
+        self.online = true;
+        self
+    }
+    const fn cost(mut self, c: Cost, note: &'static str) -> Self {
+        self.cost = c;
+        self.note = note;
+        self
+    }
+    const fn needs(mut self, n: &'static [&'static str]) -> Self {
+        self.needs = n;
+        self
+    }
+    const fn parity(mut self, p: &'static [&'static str]) -> Self {
+        self.parity = p;
+        self
+    }
+    const fn planned(mut self) -> Self {
+        self.planned = true;
+        self
+    }
+    const fn words(mut self, w: &'static str) -> Self {
+        self.words = w;
+        self
+    }
+
+    pub fn is_feature(&self) -> bool {
+        self.off != Def::X
+    }
+    pub fn default(&self, t: Tier) -> Value {
+        self.def[tier_index(t)].value()
+    }
+    pub fn get(&self, c: &Config) -> Value {
+        if self.kind == Kind::Action {
+            return Value::Nothing;
+        }
+        if let Some((g, _)) = self.io {
+            return g(c);
+        }
+        let d = self.default(Tier::Balanced);
+        let Some(v) = c.more.get(self.id) else { return d };
+        let read = match (&d, v) {
+            (Value::Bool(_), toml::Value::Boolean(b)) => Some(Value::Bool(*b)),
+            (Value::Pick(_), toml::Value::String(s)) => Some(Value::Pick(s.clone())),
+            (Value::Text(_), toml::Value::String(s)) => Some(Value::Text(s.clone())),
+            (Value::Num(_), toml::Value::Float(n)) => Some(Value::Num(*n as f32)),
+            (Value::Num(_), toml::Value::Integer(n)) => Some(Value::Num(*n as f32)),
+            (Value::List(_), toml::Value::Array(a)) => Some(Value::List(a.iter().filter_map(|x| x.as_str().map(String::from)).collect())),
+            _ => None,
+        };
+        read.filter(|v| self.valid(v)).unwrap_or(d)
+    }
+    /// Whether a value fits this setting.
+    pub fn valid(&self, v: &Value) -> bool {
+        match (self.kind, v) {
+            (Kind::Switch, Value::Bool(_)) => true,
+            (Kind::Choice(o), Value::Pick(s)) => o.iter().any(|(k, _)| k == s),
+            (Kind::Slider { min, max, .. }, Value::Num(n)) => n.is_finite() && *n >= min - 1e-4 && *n <= max + 1e-4,
+            (Kind::Colour | Kind::Text | Kind::Place, Value::Text(_)) => true,
+            (Kind::List, Value::List(_)) => true,
+            (Kind::Action, Value::Nothing) => true,
+            _ => false,
+        }
+    }
+    pub fn set(&self, c: &mut Config, v: &Value) {
+        if !self.valid(v) {
+            return;
+        }
+        match self.io {
+            Some((_, s)) => s(c, v),
+            None => {
+                if let Some(t) = v.to_toml() {
+                    if *v == self.default(Tier::Balanced) {
+                        c.more.remove(self.id);
+                    } else {
+                        c.more.insert(self.id.into(), t);
+                    }
+                }
+            }
+        }
+    }
+    /// On by its own value, without looking at what it needs.
+    pub fn on(&self, c: &Config) -> bool {
+        self.off == Def::X || self.get(c) != self.off.value()
+    }
+    /// Shown to the user: planned ones only in debug builds.
+    pub fn shown(&self) -> bool {
+        !self.planned || cfg!(debug_assertions)
+    }
+}
+
+fn tier_index(t: Tier) -> usize {
+    match t {
+        Tier::Lite => 0,
+        Tier::Balanced => 1,
+        Tier::Full => 2,
+    }
+}
+
+fn pick<T: Serialize>(t: &T) -> Value {
+    Value::Pick(toml::Value::try_from(t).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default())
+}
+fn picked<T: DeserializeOwned>(v: &Value) -> Option<T> {
+    match v {
+        Value::Pick(s) => toml::Value::String(s.clone()).try_into().ok(),
+        _ => None,
+    }
+}
+
+macro_rules! b {
+    ($($p:ident).+) => {
+        (|c: &Config| Value::Bool(c.$($p).+), |c: &mut Config, v: &Value| if let Value::Bool(x) = v { c.$($p).+ = *x })
+    };
+}
+macro_rules! e {
+    ($($p:ident).+) => {
+        (|c: &Config| pick(&c.$($p).+), |c: &mut Config, v: &Value| if let Some(x) = picked(v) { c.$($p).+ = x })
+    };
+}
+/// A number shown as a choice.
+macro_rules! n {
+    ($($p:ident).+) => {
+        (|c: &Config| Value::Pick(c.$($p).+.to_string()), |c: &mut Config, v: &Value| if let Value::Pick(s) = v { if let Ok(x) = s.parse() { c.$($p).+ = x } })
+    };
+}
+macro_rules! s {
+    ($($p:ident).+) => {
+        (|c: &Config| Value::Text(c.$($p).+.clone()), |c: &mut Config, v: &Value| if let Value::Text(x) = v { c.$($p).+ = x.clone() })
+    };
+}
+macro_rules! l {
+    ($($p:ident).+) => {
+        (|c: &Config| Value::List(c.$($p).+.clone()), |c: &mut Config, v: &Value| if let Value::List(x) = v { c.$($p).+ = x.clone() })
+    };
+}
+macro_rules! num {
+    ($($p:ident).+) => {
+        (|c: &Config| Value::Num(c.$($p).+), |c: &mut Config, v: &Value| if let Value::Num(x) = v { c.$($p).+ = *x })
+    };
+}
+/// An island on the bar.
+macro_rules! isl {
+    ($i:expr) => {
+        (
+            |c: &Config| Value::Bool(c.bar.order.contains(&$i)),
+            |c: &mut Config, v: &Value| match v {
+                Value::Bool(true) if !c.bar.order.contains(&$i) => c.bar.order.push($i),
+                Value::Bool(false) => c.bar.order.retain(|x| *x != $i),
+                _ => {}
+            },
+        )
+    };
+}
+
+const ON_OFF_WINDOWS: &[(&str, &str)] = &[("windows", "Like Windows"), ("on", "On"), ("off", "Off")];
+
+use Page::*;
+
+/// The table. Order within a page is the order of the rows.
+pub static ALL: &[Feature] = &[
+    // General.
+    f("general.language", General, "Basics", "Language", "The language of every text. Follows Windows unless you pick one, and changes at once.")
+        .choice(&[("auto", "Like Windows"), ("en", "English"), ("pl", "Polski")], "auto")
+        .io(e!(general.language))
+        .parity(&["G1"])
+        .words("translation polish english"),
+    f("general.name", General, "Basics", "What to call you", "The name used in greetings. Empty uses your Windows name.").text("").io(s!(general.name)),
+    f("general.clock", General, "Basics", "Clock", "Show times with 24 hours or with AM and PM. Automatic follows Windows.")
+        .choice(&[("auto", "Automatic"), ("h24", "24 h"), ("h12", "12 h")], "auto")
+        .io(e!(general.clock))
+        .words("time format hours"),
+    f("general.week_starts_monday", General, "Basics", "Week starts on Monday", "Calendars begin their weeks on Monday instead of Sunday.").switch(true).io(b!(general.week_starts_monday)),
+    f("general.autostart", General, "Windows", "Start with Windows", "Starts by itself when you sign in to Windows. Nothing runs before you sign in.")
+        .switch(false)
+        .io(b!(general.autostart))
+        .parity(&["G2"])
+        .words("startup login boot autostart"),
+    f("games.step_aside", General, "Windows", "Step aside for games", "Hides everything and lets go of the keyboard while a game runs full screen.")
+        .switch(true)
+        .io(b!(games.step_aside))
+        .feature()
+        .words("game fullscreen"),
+    f("games.exes", General, "Windows", "Also treat as games", "Programs that count as games even when they are not full screen.").list().io(l!(games.exes)).needs(&["games.step_aside"]),
+    f(
+        "general.software",
+        General,
+        "Windows",
+        "Draw with the processor",
+        "Pictures are drawn by the processor, which also works with broken graphics drivers. The movement is still done by Windows. Always on.",
+    )
+    .switch(true)
+    .parity(&["G6"])
+    .words("gpu graphics driver warp"),
+    f("general.preview", General, "Settings", "Live preview", "Shows the island at the top of the Accessibility, Look and Island pages, so that you see each change at once.")
+        .switch(true)
+        .io(b!(general.preview))
+        .feature()
+        .parity(&["G10"]),
+    f("general.profiles", General, "Settings", "Profiles", "Keep all settings under a name and switch between them. Your to-dos, notes, pins, clipboard and accounts stay as they are.")
+        .parity(&["G7"])
+        .words("preset save switch"),
+    f("general.backup", General, "Settings", "Save a copy", "Write all settings, rules and lists to one readable file, to restore later or on another PC. Passwords and keys are never in it.")
+        .parity(&["G8"])
+        .words("export import backup restore file"),
+    f("general.restore", General, "Settings", "Restore from a copy", "Read a saved copy. You see what will change first, and the current settings are kept as a copy.").parity(&["G8"]).words("import"),
+    f("general.search", General, "Settings", "Search in the settings", "The field at the top of the list finds a setting by its title, its description or a few other words.")
+        .parity(&["G9"])
+        .words("find"),
+    f("general.first_start", General, "Settings", "First start again", "Shows the three steps of the first start again: how much the app should do, and whether it replaces the taskbar."),
+    f("general.thin_line", General, "Island", "Thin line over maximised windows", "Over a maximised window the island shrinks to a thin line, and opens when you touch it.")
+        .switch(true)
+        .feature()
+        .parity(&["G3"])
+        .planned(),
+    f("general.app_rules", General, "Island", "Rules for apps", "For one app: hide the island, keep it, or show only the thin line while that app is in front.").list().parity(&["G4"]).planned(),
+    f("general.open_on", General, "Island", "Island opens on", "Open on the tab used last, or always on music.").choice(&[("last", "Last tab"), ("music", "Music")], "last").parity(&["G5"]).planned(),
+    // Accessibility.
+    f("access.text", Accessibility, "Text", "Text size", "How large all text is. Like Windows follows the text size in the accessibility settings of Windows. Rows grow with the text.")
+        .choice(&[("0", "Like Windows"), ("90", "90%"), ("100", "100%"), ("110", "110%"), ("125", "125%"), ("150", "150%"), ("175", "175%"), ("200", "200%")], "0")
+        .io(n!(access.text))
+        .parity(&["C1"])
+        .words("font bigger larger zoom scale"),
+    f("access.contrast", Accessibility, "Text", "Higher contrast text", "Makes secondary text brighter and borders clearer. Like Windows follows its contrast themes.")
+        .choice(ON_OFF_WINDOWS, "windows")
+        .io(e!(access.contrast))
+        .parity(&["C2"])
+        .words("readable visibility"),
+    f("access.motion", Accessibility, "Motion", "Reduce motion", "No swinging and no pulsing, only short fades. Like Windows follows its setting for animation effects.")
+        .choice(ON_OFF_WINDOWS, "windows")
+        .io(e!(access.motion))
+        .parity(&["C3"])
+        .words("animation reduce calm"),
+    f("access.longer", Accessibility, "Motion", "Keep notices longer", "Notifications, volume and other notices stay twice as long before they go.")
+        .switch(false)
+        .io(b!(access.longer))
+        .parity(&["C4"])
+        .words("time duration"),
+    // Look.
+    f("look.theme", Look, "Colours", "Theme", "Dark or light glass. Like Windows follows the app mode of Windows.")
+        .choice(&[("dark", "Dark"), ("light", "Light"), ("auto", "Like Windows")], "auto")
+        .io(e!(look.theme))
+        .words("dark mode light mode"),
+    f("look.glass", Look, "Colours", "Surface", "Live blurs what is behind the glass. Wallpaper uses a blurred picture of it and costs less. Solid has no blur.")
+        .choice(&[("live", "Live"), ("wallpaper", "Wallpaper"), ("solid", "Solid")], "live")
+        .io(e!(look.glass))
+        .cost(Cost::Low, "Live blur is drawn by Windows on the graphics card")
+        .parity(&["A11"])
+        .words("blur transparency acrylic frosted"),
+    f("look.tint", Look, "Colours", "Tint", "How strongly the glass is coloured, from clear to nearly solid.").slider(0.3, 0.95, 0.05, "%", 0.62).io(num!(look.tint)).words("opacity"),
+    f("look.accent", Look, "Colours", "Accent", "The colour of switches, rings and highlights. Automatic takes it from the wallpaper.")
+        .colour("")
+        .io(s!(look.accent))
+        .parity(&["A12"])
+        .words("color colour highlight"),
+    f("look.font", Look, "Text", "Font", "The name of an installed font. Empty uses the font of Windows.").text("").io(s!(look.font)).parity(&["A9"]).words("typeface"),
+    f("general.size", Look, "Size", "Size of the whole bar", "Makes the bar, its islands and panels smaller or larger.")
+        .choice(&[("small", "Small"), ("normal", "Normal"), ("large", "Large"), ("larger", "Larger")], "normal")
+        .io(e!(general.size))
+        .parity(&["A5"])
+        .words("scale zoom"),
+    f("look.style", Look, "Motion", "Character", "Springy movements swing a little. Calm ones settle without swinging.")
+        .choice(&[("springy", "Springy"), ("calm", "Calm")], "springy")
+        .io(e!(look.style))
+        .words("animation bounce"),
+    f("look.speed", Look, "Motion", "Animation speed", "How fast things open, close and move.")
+        .choice(&[("relaxed", "Relaxed"), ("normal", "Normal"), ("snappy", "Quick")], "normal")
+        .io(e!(look.speed))
+        .parity(&["I8"]),
+    f("look.marquee", Look, "Motion", "Scroll long titles", "Titles that do not fit move slowly sideways so they can be read.").switch(true).io(b!(look.marquee)).feature(),
+    f("look.album_colour", Look, "Music", "Colour from the album cover", "The music card takes its colours from the cover. Off keeps it plain.")
+        .switch(true)
+        .io(b!(look.album_colour))
+        .parity(&["A13"]),
+    f("look.shape", Look, "Island", "Shape", "A floating island, or a notch attached to the edge of the screen.")
+        .choice(&[("island", "Island"), ("notch", "Notch")], "island")
+        .parity(&["A1"])
+        .planned(),
+    f("look.gap", Look, "Island", "Distance from the edge", "How far the island floats from the edge of the screen.").slider(0.0, 24.0, 1.0, "px", 6.0).parity(&["A2"]).planned(),
+    f("look.resting", Look, "Island", "Resting island shows", "What the closed island shows when nothing else is going on.")
+        .choice(&[("nothing", "Nothing"), ("clock", "Clock"), ("date", "Date"), ("weather", "Weather"), ("battery", "Battery"), ("stat", "A stat"), ("pet", "Pet")], "clock")
+        .parity(&["A3"])
+        .planned(),
+    f("look.pet", Look, "Island", "Pet", "One of three small animals of our own that walk, sit, blink and nap on the island.")
+        .choice(&[("off", "Off"), ("one", "First"), ("two", "Second"), ("three", "Third")], "off")
+        .off(Def::P("off"))
+        .parity(&["A4"])
+        .planned(),
+    f("look.open_size", Look, "Island", "Size of the open island", "Makes the open island smaller or larger without changing the rest.").slider(80.0, 140.0, 5.0, "%", 100.0).parity(&["A6"]).planned(),
+    f("look.rate", Look, "Motion", "Motion quality", "Full uses the refresh rate of the screen, balanced a little less, battery saver the least.")
+        .choice(&[("full", "Full"), ("balanced", "Balanced"), ("saver", "Battery saver")], "balanced")
+        .lite(Def::P("saver"))
+        .full(Def::P("full"))
+        .parity(&["A7"])
+        .planned(),
+    f("look.visualizer", Look, "Music", "Visualizer", "The moving bars beside the cover: square pixels or round bars.")
+        .choice(&[("bars", "Round bars"), ("pixels", "Square pixels"), ("off", "Off")], "bars")
+        .off(Def::P("off"))
+        .parity(&["A8"])
+        .planned(),
+    f("look.corners", Look, "Island", "Corners", "From square corners to fully round ones.").slider(0.0, 100.0, 5.0, "%", 100.0).parity(&["A10"]).planned(),
+    f("look.progress", Look, "Music", "Progress bar", "How the position in the song is drawn.")
+        .choice(&[("wave", "Wave"), ("pixels", "Pixels"), ("comet", "Comet"), ("shape", "Song shape"), ("simple", "Simple"), ("hearts", "Hearts")], "wave")
+        .parity(&["A14"])
+        .planned(),
+    // Island.
+    f("home.media", Island, "Open island", "Music", "Shows what is playing, with its cover and controls, and lets you switch between players.")
+        .switch(true)
+        .io(b!(home.media))
+        .feature()
+        .words("song player spotify media"),
+    f("home.timer", Island, "Open island", "Timer and focus", "A timer and focus sessions. During focus, notifications wait quietly.").switch(true).io(b!(home.timer)).feature().parity(&["W3"]),
+    f("home.stash", Island, "Open island", "Clipboard shelf", "Shows what you copied in the island, to paste or drag somewhere else.")
+        .switch(true)
+        .io(b!(home.stash))
+        .feature()
+        .needs(&["feeds.clipboard"]),
+    f("home.todo", Island, "Open island", "To-do", "A short list of things to do, kept on this PC.").switch(true).io(b!(home.todo)).feature().parity(&["W7"]),
+    f("home.notifications", Island, "Open island", "Notifications", "The notifications that came in, to open or dismiss.").switch(true).io(b!(home.notifications)).feature().parity(&["P4"]),
+    f("home.calendar", Island, "Open island", "Calendar", "The month and what is planned today, from your own events and the calendars you add.")
+        .switch(true)
+        .io(b!(home.calendar))
+        .feature()
+        .parity(&["W2"]),
+    f("home.focus_minutes", Island, "Open island", "Focus length", "How long one focus session lasts, in minutes.")
+        .choice(&[("15", "15"), ("25", "25"), ("45", "45"), ("60", "60"), ("90", "90")], "25")
+        .io(n!(home.focus_minutes))
+        .needs(&["home.timer"]),
+    f("alerts.shots", Island, "Notices", "Screenshots", "A new screenshot waits in the island for a moment, to be dragged where you need it.")
+        .switch(true)
+        .io(b!(alerts.shots))
+        .feature()
+        .needs(&["feeds.clipboard"])
+        .parity(&["P7"]),
+    f("island.position", Island, "Place", "Position", "Where the island sits: top left, centre or right, or upright on the left or right side.")
+        .choice(&[("left", "Top left"), ("centre", "Centre"), ("right", "Top right"), ("side-left", "Left side"), ("side-right", "Right side")], "centre")
+        .parity(&["I1"])
+        .planned(),
+    f("island.corner_gap", Island, "Place", "Distance from the corner", "How far from the corner the island sits when it is on the left or right.")
+        .slider(0.0, 200.0, 4.0, "px", 24.0)
+        .parity(&["I2"])
+        .planned(),
+    f("island.side_height", Island, "Place", "Height on the side", "Where along the side the upright island sits.").slider(0.0, 100.0, 5.0, "%", 50.0).parity(&["I3"]).planned(),
+    f("island.screen", Island, "Place", "Screen", "Show the island on the main screen, on all of them or on one you choose. If that one is unplugged, the main one takes over.")
+        .choice(&[("main", "Main"), ("all", "All"), ("chosen", "Chosen")], "main")
+        .parity(&["I4"])
+        .planned(),
+    f("island.autohide", Island, "Place", "Hidden until pointed at", "The island stays out of sight until the pointer rests on the edge.").switch(false).feature().parity(&["I5"]).planned(),
+    f("island.open_delay", Island, "Behaviour", "Open delay", "How long the pointer rests on the island before it opens.").slider(0.0, 600.0, 25.0, "ms", 150.0).parity(&["I6"]).planned(),
+    f("island.reverse_wheel", Island, "Behaviour", "Reverse the wheel", "Turns the direction of the mouse wheel around while over the island.").switch(false).parity(&["I7"]).planned(),
+    f("island.hide_popups", Island, "Notices", "Hide the Windows pop-ups", "Hides the volume and brightness pop-ups of Windows while the island shows its own.")
+        .switch(true)
+        .feature()
+        .needs(&["general.media_keys"])
+        .parity(&["I10"])
+        .planned(),
+    f("island.brightness", Island, "Notices", "Brightness", "The island shows the brightness when it changes.").switch(true).feature().parity(&["I11"]).planned(),
+    f("island.battery", Island, "Notices", "Battery", "The island says when charging starts, when the charger is pulled and when the battery runs low.")
+        .switch(true)
+        .feature()
+        .parity(&["I12"])
+        .planned(),
+    f("island.bluetooth", Island, "Notices", "Bluetooth devices", "The island says when a Bluetooth device connects, with its battery level if it has one.")
+        .switch(true)
+        .feature()
+        .parity(&["I13"])
+        .planned(),
+    f("island.locks", Island, "Notices", "Caps Lock and Num Lock", "The island shows Caps Lock, Num Lock and Scroll Lock when they change.").switch(true).feature().parity(&["I14"]).planned(),
+    f("island.downloads", Island, "Live", "Downloads", "Shows files arriving in your Downloads folder while they come in.").switch(true).feature().parity(&["I15"]).planned(),
+    f("island.lyrics", Island, "Music", "Lyrics", "Shows the line being sung. The song's title and artist are sent to a lyrics service.")
+        .switch(false)
+        .feature()
+        .online()
+        .needs(&["home.media"])
+        .parity(&["I18"])
+        .planned(),
+    f("island.song_title", Island, "Music", "Song title in the closed island", "The closed island shows the title of what is playing.")
+        .switch(false)
+        .feature()
+        .needs(&["home.media"])
+        .parity(&["I19"])
+        .planned(),
+    f("island.lyrics_window", Island, "Music", "Lyrics window", "A window of its own for lyrics, with the cover or the island's surface behind them.")
+        .choice(&[("cover", "Cover"), ("surface", "Surface")], "cover")
+        .needs(&["island.lyrics"])
+        .parity(&["I20"])
+        .planned(),
+    f("island.music_from", Island, "Music", "Music from", "Which apps the music card listens to: every app, only the ones you list, or all but those.")
+        .choice(&[("all", "Every app"), ("only", "Only these"), ("except", "All but these")], "all")
+        .needs(&["home.media"])
+        .parity(&["I21"])
+        .planned(),
+    f("island.music_apps", Island, "Music", "Those apps", "The apps meant by Music from.").list().needs(&["home.media"]).parity(&["I21"]).planned(),
+    f("island.battery_time", Island, "Notices", "Battery time left", "Shows how long the battery is expected to last.").switch(true).feature().parity(&["I22"]).planned(),
+    f("island.no_capture", Island, "Privacy", "Hide from screenshots", "The island does not appear in screenshots and screen recordings.").switch(false).parity(&["I23"]).planned(),
+    f("island.glass_capture", Island, "Privacy", "Liquid glass in recordings", "Recordings show the liquid glass as it looks, which costs a little more while recording.")
+        .switch(false)
+        .parity(&["I24"])
+        .planned(),
+    // Taskbar.
+    f(
+        "general.replace_taskbar",
+        Taskbar,
+        "Taskbar",
+        "Replace the taskbar",
+        "Our bar takes the place of the Windows taskbar. The Windows taskbar always comes back when this app ends, however it ends.",
+    )
+    .switch(true)
+    .io(b!(general.replace_taskbar))
+    .feature()
+    .parity(&["T1"]),
+    f("bar.edge", Taskbar, "Place", "Position", "The edge of the screen the bar sits on.").choice(&[("bottom", "Bottom"), ("top", "Top")], "bottom").io(e!(bar.edge)).parity(&["T3"]),
+    f("bar.all_screens", Taskbar, "Place", "On every screen", "Shows a bar on each screen instead of only the main one.").switch(true).io(b!(bar.all_screens)).parity(&["T4"]).words("monitor"),
+    f("bar.apps_on", Taskbar, "Place", "Open apps on each bar", "All apps everywhere, all on the main screen and its own elsewhere, or on each screen only the apps that are there.")
+        .choice(&[("everywhere", "All"), ("main-and-own", "All on main"), ("own", "Only its own")], "everywhere")
+        .io(e!(bar.apps_on))
+        .needs(&["bar.all_screens"])
+        .parity(&["T5"]),
+    f("bar.floating_panels", Taskbar, "Place", "Floating panels", "Panels open beside the bar without moving its islands.").switch(false).io(b!(bar.floating_panels)),
+    f("bar.hide", Taskbar, "Hiding", "Hide by itself", "Never, when a window reaches the bar, or always. Touch the edge of the screen to bring it back.")
+        .choice(&[("never", "Never"), ("covered", "When in the way"), ("always", "Always")], "never")
+        .io(e!(bar.hide))
+        .parity(&["T6", "T7"])
+        .words("autohide"),
+    f("bar.reserve_space", Taskbar, "Hiding", "Keep space for the bar", "Maximised windows end above the bar instead of under it. Only while the bar never hides.")
+        .switch(true)
+        .io(b!(bar.reserve_space)),
+    f("bar.island.memory", Taskbar, "Islands", "Memory", "An island with the memory in use. It is measured every two seconds while it is on screen.")
+        .switch(true)
+        .io(isl!(Isl::Memory))
+        .feature()
+        .lite(Def::B(false))
+        .cost(Cost::Low, "Measures every two seconds while shown")
+        .parity(&["W5"])
+        .words("ram"),
+    f("bar.island.cpu", Taskbar, "Islands", "Processor", "An island with the processor load. It is measured every two seconds while it is on screen.")
+        .switch(true)
+        .io(isl!(Isl::Cpu))
+        .feature()
+        .lite(Def::B(false))
+        .cost(Cost::Low, "Measures every two seconds while shown")
+        .parity(&["W5"])
+        .words("cpu load"),
+    f("bar.island.disk", Taskbar, "Islands", "Disks", "An island with the free space or the activity of your drives.")
+        .switch(true)
+        .io(isl!(Isl::Disk))
+        .feature()
+        .lite(Def::B(false))
+        .cost(Cost::Low, "Measures every two seconds while shown")
+        .words("drive storage ssd"),
+    f("bar.disk", Taskbar, "Islands", "Disk island shows", "The space that is left on your drives, or how busy they are.")
+        .choice(&[("free", "Free space"), ("activity", "Activity")], "free")
+        .io(e!(bar.disk))
+        .needs(&["bar.island.disk"]),
+    f("bar.island.network", Taskbar, "Islands", "Network", "An island with how fast data comes in and goes out.")
+        .switch(false)
+        .io(isl!(Isl::Network))
+        .feature()
+        .cost(Cost::Low, "Measures every two seconds while shown")
+        .words("internet speed traffic"),
+    f("bar.island.ai", Taskbar, "Islands", "AI limits", "An island with how much of your AI plan limits is left.")
+        .switch(true)
+        .io(isl!(Isl::Ai))
+        .feature()
+        .lite(Def::B(false))
+        .words("claude codex usage"),
+    f("bar.island.github", Taskbar, "Islands", "GitHub", "An island with your public contributions on GitHub. Asks GitHub once an hour.")
+        .switch(false)
+        .io(isl!(Isl::Github))
+        .feature()
+        .online()
+        .needs(&["feeds.github"])
+        .words("contributions"),
+    f("bar.island.screen_time", Taskbar, "Islands", "Screen time", "An island with how long you used the PC today, and which apps.").switch(false).io(isl!(Isl::ScreenTime)).feature().parity(&["W18"]),
+    f("bar.island.tray", Taskbar, "Islands", "Tray icons", "The icons programs put in the notification area. Choose which ones show on the bar.")
+        .switch(false)
+        .io(isl!(Isl::Tray))
+        .feature()
+        .parity(&["T21"])
+        .words("notification area systray"),
+    f("bar.middle_click_closes", Taskbar, "Apps", "Middle-click closes an app", "A middle click on an app closes all its windows instead of opening a new one.")
+        .switch(false)
+        .io(b!(bar.middle_click_closes)),
+    f("bar.icon_size", Taskbar, "Apps", "App icon size", "The size of the app icons on the bar.").slider(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX, 1.0, "px", 26.0).io(num!(bar.icon_size)),
+    f("bar.magnify", Taskbar, "Apps", "Growing icons", "Icons grow under the pointer, and their neighbours a little.")
+        .switch(true)
+        .io(b!(bar.magnify))
+        .feature()
+        .parity(&["T18"])
+        .words("magnify dock zoom"),
+    f("bar.labels", Taskbar, "Apps", "Names while pointing", "Shows the name of an app while the pointer is on it.").switch(true).io(b!(bar.labels)).words("tooltip"),
+    f("bar.hidden_apps", Taskbar, "Apps", "Hidden apps", "Apps you took off the bar. They come back when you show them again.").list().io(l!(bar.hidden_apps)),
+    f("search.engine", Taskbar, "Start and search", "Search the web with", "The search engine used when you search the web from Start.")
+        .choice(&[("google", "Google"), ("duck-duck-go", "DuckDuckGo"), ("bing", "Bing"), ("brave", "Brave")], "google")
+        .io(e!(search.engine)),
+    f("search.files", Taskbar, "Start and search", "Find files", "Start also finds files, with the index Windows already keeps.").switch(true).io(b!(search.files)).feature(),
+    f("search.recent", Taskbar, "Start and search", "Recent files", "Start shows the files you opened last.").switch(true).io(b!(search.recent)).feature(),
+    f("search.all_apps", Taskbar, "Start and search", "All apps in Start", "Every app below the pinned ones. Without it search still finds everything.").switch(true).io(b!(search.all_apps)),
+    f("bar.style", Taskbar, "Place", "Style", "The bar floats above the edge, or is attached to it.")
+        .choice(&[("floating", "Floating"), ("attached", "Attached")], "floating")
+        .parity(&["T2"])
+        .planned(),
+    f("bar.sides", Taskbar, "Place", "Left and right", "Puts the bar upright on the left or right edge.")
+        .choice(&[("none", "Off"), ("left", "Left"), ("right", "Right")], "none")
+        .parity(&["T3"])
+        .planned(),
+    f("bar.hide_speed", Taskbar, "Hiding", "Showing and hiding", "How fast the bar shows and hides, or without movement.")
+        .choice(&[("relaxed", "Relaxed"), ("normal", "Normal"), ("quick", "Quick"), ("off", "No movement")], "normal")
+        .parity(&["T8"])
+        .planned(),
+    f("bar.battery_percent", Taskbar, "Islands", "Battery percentage", "Shows the charge of the battery as a number beside its icon.").switch(false).parity(&["T9"]).planned(),
+    f("bar.drop", Taskbar, "Motion", "Rise like a drop", "Start, menus and hidden icons rise out of the bar like a drop.").switch(true).parity(&["T10"]).planned(),
+    f("bar.pour", Taskbar, "Motion", "Minimise into the button", "Minimised windows pour into their button on the bar. Experimental.").switch(false).feature().parity(&["T11"]).planned(),
+    f("bar.minimal", Taskbar, "Islands", "Minimal", "Only Start and the apps; everything else on the bar is hidden.").switch(false).parity(&["T12"]).planned(),
+    f("bar.parts", Taskbar, "Islands", "Parts of the bar", "Switch the song, the timer, quick settings, the clock and notifications on the bar on or off one by one.")
+        .list()
+        .parity(&["T13"])
+        .planned(),
+    f("bar.previews", Taskbar, "Apps", "Live window previews", "Pointing at an app shows live pictures of its windows.").switch(true).feature().parity(&["T14"]).planned(),
+    f("bar.keyboard_language", Taskbar, "Islands", "Keyboard language", "Shows the keyboard language when there are two or more. A click switches to the next.")
+        .switch(true)
+        .feature()
+        .parity(&["T17"])
+        .planned(),
+    f("bar.widgets", Taskbar, "Islands", "Widgets on the bar", "Up to three small widgets on the bar, such as the song, device batteries or the Recycle Bin.").list().parity(&["T19"]).planned(),
+    f("bar.hide_windows_only", Taskbar, "Taskbar", "Only hide the Windows taskbar", "Hides the Windows taskbar without showing ours.").switch(false).parity(&["T22"]).planned(),
+    f("bar.hide_for_side", Taskbar, "Hiding", "Hide while the island is on a side", "Hides the bar while the island sits on the left or right side.").switch(false).parity(&["T23"]).planned(),
+    f("bar.solid_maximised", Taskbar, "Look", "Solid when maximised", "The bar turns solid while a window is maximised.").switch(true).parity(&["T24"]).planned(),
+    // Panels.
+    f("alerts.in_pill", Panels, "Notifications", "Show in the island", "New notifications appear in the island. A click opens the app that sent them.")
+        .switch(true)
+        .io(b!(alerts.in_pill))
+        .feature()
+        .parity(&["P1"])
+        .words("toast banner"),
+    f("alerts.seconds", Panels, "Notifications", "How long they stay", "How many seconds a notification stays in the island.")
+        .choice(&[("4", "4 s"), ("5", "5 s"), ("6", "6 s"), ("10", "10 s"), ("20", "20 s")], "5")
+        .io(n!(alerts.seconds))
+        .needs(&["alerts.in_pill"])
+        .parity(&["P2"])
+        .words("duration time"),
+    f("alerts.do_not_disturb", Panels, "Notifications", "Do not disturb", "New notifications wait quietly in the open island instead of showing.")
+        .switch(false)
+        .io(b!(alerts.do_not_disturb))
+        .words("quiet silent dnd"),
+    f("alerts.codes", Panels, "Notifications", "Offer login codes", "A code from a message is one click away from the clipboard.")
+        .switch(true)
+        .io(b!(alerts.codes))
+        .feature()
+        .words("2fa otp verification"),
+    f("alerts.muted", Panels, "Notifications", "Muted apps", "Apps whose notifications never show in the island.").list().io(l!(alerts.muted)),
+    f("alerts.banners", Panels, "Notifications", "Windows banners", "Windows shows its own banners too. This opens the place in Windows where you can switch them off.").parity(&["P3"]),
+    f("feeds.clipboard", Panels, "Clipboard", "Remember what I copy", "Keeps what you copy, with pictures, on this PC. Passwords from password managers are always skipped.")
+        .switch(true)
+        .io(b!(feeds.clipboard))
+        .feature()
+        .parity(&["P10"])
+        .words("history clipboard"),
+    f("panels.clock_times", Panels, "Notifications", "Show the time", "Shows the time a notification came instead of how long ago.").switch(false).parity(&["P5"]).planned(),
+    f("panels.files", Panels, "Files", "Files tab", "Drop files on the island to keep them there, and drag them out again.").switch(true).feature().parity(&["P6"]).planned(),
+    f("panels.phone", Panels, "Phone", "Send to the phone", "Send files to the phone and back with a QR code, over your own network.").switch(false).feature().parity(&["P8"]).planned(),
+    f("panels.phone_texts", Panels, "Phone", "Copied texts on the phone", "The phone page also lists the texts you copied last.").switch(false).needs(&["panels.phone"]).parity(&["P9"]).planned(),
+    f("panels.copied", Panels, "Clipboard", "Say Copied", "The island says Copied for a moment when you copy something.").switch(false).parity(&["P11"]).planned(),
+    // Widgets.
+    f("weather.town", Widgets, "Weather", "Town", "Weather comes from Open-Meteo for the town you choose, every half hour. Only the town's position is sent.")
+        .place()
+        .io((
+            |c: &Config| Value::Text(c.weather.town.as_ref().and_then(|t| serde_json::to_string(t).ok()).unwrap_or_default()),
+            |c: &mut Config, v: &Value| {
+                if let Value::Text(s) = v {
+                    c.weather.town = serde_json::from_str(s).ok();
+                }
+            },
+        ))
+        .off(Def::T(""))
+        .online()
+        .parity(&["W4"])
+        .words("weather forecast"),
+    f("weather.units", Widgets, "Weather", "Units", "Temperatures in degrees Celsius or Fahrenheit.").choice(&[("celsius", "°C"), ("fahrenheit", "°F")], "celsius").io(e!(weather.units)),
+    f("feeds.calendars", Widgets, "Calendars", "Calendars", "Private .ics addresses from Google, Outlook or Apple. Each is asked every half hour.")
+        .list()
+        .io(l!(feeds.calendars))
+        .off(Def::L)
+        .online()
+        .parity(&["W2"])
+        .words("ics google outlook events"),
+    f("feeds.github", Widgets, "Accounts", "GitHub user", "Shows the public contributions of this GitHub user. Asks GitHub once an hour.").text("").io(s!(feeds.github)).off(Def::T("")).online(),
+    f("widgets.day_clock", Widgets, "Desktop", "Day clock", "A large clock on the desktop in five styles, any size and any colour.").switch(false).feature().parity(&["W1"]).planned(),
+    f("widgets.today", Widgets, "Island and desktop", "Today", "The date, the week and your next events.").switch(false).feature().parity(&["W2"]).planned(),
+    f("widgets.focus", Widgets, "Island and desktop", "Focus timer", "The focus timer as a widget.").switch(false).feature().parity(&["W3"]).planned(),
+    f("widgets.weather", Widgets, "Island and desktop", "Weather", "The weather as a card or as plain text.").switch(false).feature().online().parity(&["W4"]).planned(),
+    f("widgets.stats", Widgets, "Island and desktop", "System stats", "Processor, memory, disks and network as a widget.").switch(false).feature().parity(&["W5"]).planned(),
+    f("widgets.second_city", Widgets, "Island and desktop", "Second city", "A clock with the time of a second city.").switch(false).feature().parity(&["W6"]).planned(),
+    f("widgets.todo", Widgets, "Island and desktop", "To-do", "Your to-do list as a widget.").switch(false).feature().parity(&["W7"]).planned(),
+    f("widgets.photo", Widgets, "Island and desktop", "Photo", "A photo of your choice.").switch(false).feature().parity(&["W8"]).planned(),
+    f("widgets.analogue", Widgets, "Island and desktop", "Analogue clock", "A clock with hands, like one on a wall.").switch(false).feature().parity(&["W9"]).planned(),
+    f("widgets.lettering", Widgets, "Island and desktop", "Own text", "Your own text in decorative letters.").switch(false).feature().parity(&["W10"]).planned(),
+    f("widgets.note", Widgets, "Island and desktop", "Note", "A short note that stays where you put it.").switch(false).feature().parity(&["W11"]).planned(),
+    f("widgets.countdown", Widgets, "Island and desktop", "Countdown", "The days left until a date you choose.").switch(false).feature().parity(&["W12"]).planned(),
+    f("widgets.calculator", Widgets, "Island and desktop", "Calculator", "Sums with percentages and units. Start already calculates what you type.").switch(false).feature().parity(&["W13"]).planned(),
+    f("widgets.currency", Widgets, "Island and desktop", "Currency rates", "Exchange rates, fetched from a rates service once an hour.").switch(false).feature().online().parity(&["W14"]).planned(),
+    f("widgets.website", Widgets, "Island and desktop", "Website check", "Whether a website answers, asked every few minutes.").switch(false).feature().online().parity(&["W15"]).planned(),
+    f("widgets.ping", Widgets, "Island and desktop", "Ping", "Delay, jitter and loss to a server you choose.").switch(false).feature().online().parity(&["W16"]).planned(),
+    f("widgets.play_time", Widgets, "Island and desktop", "Play time today", "How long you played games today.").switch(false).feature().parity(&["W17"]).planned(),
+    f("widgets.screen_time", Widgets, "Island and desktop", "Screen time today", "How long you used the PC today, and which apps.").switch(false).feature().parity(&["W18"]).planned(),
+    f("widgets.air", Widgets, "Island and desktop", "Air quality", "The air quality where you are, from an online service.").switch(false).feature().online().parity(&["W19"]).planned(),
+    f("widgets.sun_moon", Widgets, "Island and desktop", "Sun and moon", "Sunrise, sunset and the phase of the moon, worked out on this PC.").switch(false).feature().parity(&["W20"]).planned(),
+    f("widgets.progress", Widgets, "Island and desktop", "Progress", "How much of the day, week, month and year has passed.").switch(false).feature().parity(&["W21"]).planned(),
+    f("widgets.cover", Widgets, "Island and desktop", "Big cover", "What is playing as a large cover.").switch(false).feature().parity(&["W22"]).planned(),
+    f("widgets.record", Widgets, "Island and desktop", "Spinning record", "What is playing as a record that turns.").switch(false).feature().parity(&["W23"]).planned(),
+    f("widgets.visualizer", Widgets, "Desktop", "Music visualizer", "Bars on the desktop that move with the music.").switch(false).feature().parity(&["W24"]).planned(),
+    f("widgets.screens", Widgets, "Island and desktop", "Screens", "The name, size and refresh rate of each screen.").switch(false).feature().parity(&["W25"]).planned(),
+    // Wallpaper.
+    f("bar.island.wallpaper", Wallpaper, "Wallpaper", "Wallpaper island", "An island to pick one of your pictures as the wallpaper.").switch(false).io(isl!(Isl::Wallpaper)).feature(),
+    f("wallpaper.video", Wallpaper, "Live wallpaper", "Video wallpaper", "A video behind the desktop icons. It pauses when it cannot be seen and frees its memory after a minute.")
+        .switch(false)
+        .feature()
+        .cost(Cost::High, "Decodes video while it can be seen")
+        .parity(&["L1"])
+        .planned(),
+    f("wallpaper.file", Wallpaper, "Live wallpaper", "Video file", "An MP4, MOV, MKV, WebM, WMV or AVI file.").text("").needs(&["wallpaper.video"]).parity(&["L2"]).planned(),
+    f("wallpaper.adjust", Wallpaper, "Live wallpaper", "Colour", "Hue, saturation, brightness and contrast of the video, with a reset.").needs(&["wallpaper.video"]).parity(&["L3"]).planned(),
+    // Microphone.
+    f("mic.dot", Microphone, "Privacy dot", "Privacy dot", "A dot in the island while an app uses the microphone, the camera or records the screen.").switch(true).feature().parity(&["I16"]).planned(),
+    f("mic.ignore", Microphone, "Privacy dot", "Apps that never light the dot", "Apps you trust with the microphone and camera.").list().needs(&["mic.dot"]).parity(&["I17"]).planned(),
+    f("mic.mute", Microphone, "Mute", "Microphone mute", "A key to mute the microphone, and its state in the island.").switch(true).feature().parity(&["I25"]).planned(),
+    // Agents.
+    f("alerts.agents", Agents, "Agents", "Agents in the island", "Says what your AI agents are doing: only when one needs you, or also when one is done.")
+        .choice(&[("off", "Off"), ("needed", "When needed"), ("all", "Also when done")], "off")
+        .io(e!(alerts.agents))
+        .off(Def::P("off"))
+        .parity(&["D1", "D2"])
+        .words("t3 code claude codex"),
+    f("ai.claude", Agents, "AI limits", "Claude Code", "Reads your limits from the status line of Claude Code, never your account.").parity(&["D3"]),
+    f("ai.t3", Agents, "AI limits", "T3 Code", "Reads the limits T3 Code knows of all accounts you use in it.").switch(true).io(b!(ai.t3)).feature(),
+    f("ai.codex", Agents, "AI limits", "Codex", "Reads what Codex writes down on this PC about its limits.").switch(true).io(b!(ai.codex)).feature(),
+    f("ai.sources", Agents, "AI limits", "Other sources", "JSON files or https addresses with limits of your own. Addresses are asked every minute or ten.").list().io(l!(ai.sources)),
+    f("ai.detail", Agents, "AI limits", "How much to show", "Only rings, numbers too, or names too. A click always shows everything.")
+        .choice(&[("rings", "Only rings"), ("numbers", "Numbers"), ("names", "Names too")], "rings")
+        .io(e!(ai.detail)),
+    f("ai.count", Agents, "AI limits", "Numbers and rings show", "What is left of a limit, or what is used.").choice(&[("left", "What is left"), ("used", "What is used")], "left").io(e!(ai.count)),
+    f("ai.number", Agents, "AI limits", "Which limit", "The limit that stands for an account: the most used, the session or the week.")
+        .choice(&[("fullest", "The most used"), ("session", "Session"), ("week", "Week")], "fullest")
+        .io(e!(ai.number)),
+    f("ai.warn", Agents, "AI limits", "Tell me about my limits", "The island says when a limit is nearly used up, and when it is back.").switch(true).io(b!(ai.warn)).feature(),
+    f("agents.connect", Agents, "Agents", "Connect agents", "A button each for Claude Code, Codex, Antigravity and Hermes, with a backup of their settings and clean removal.")
+        .parity(&["D3"])
+        .planned(),
+    f("agents.own", Agents, "Agents", "Own agents", "Agents of your own, by name.").list().parity(&["D4"]).planned(),
+    f("agents.tiles", Agents, "Agents", "Live tiles", "Live tiles for any script or build that reports what it is doing.").switch(true).feature().parity(&["D5"]).planned(),
+    f("agents.tab", Agents, "Agents", "Agents tab", "A tab in the island with every agent. A click brings its terminal forward.").switch(true).feature().parity(&["D6"]).planned(),
+    // Keys.
+    f("general.win_key", Keys, "Taken over from Windows", "Windows key", "Opens our Start, and Win+1 to 9 open the apps on the bar.")
+        .switch(true)
+        .io(b!(general.win_key))
+        .feature()
+        .parity(&["T15", "T16"])
+        .words("start menu"),
+    f("general.alt_tab", Keys, "Taken over from Windows", "Alt+Tab", "Our window switcher with live pictures. Type to filter, Delete closes a window.")
+        .switch(true)
+        .io(b!(general.alt_tab))
+        .feature()
+        .parity(&["T20"])
+        .words("switcher"),
+    f("general.media_keys", Keys, "Taken over from Windows", "Volume keys", "The island shows the volume instead of the Windows pop-up.")
+        .switch(true)
+        .io(b!(general.media_keys))
+        .feature()
+        .parity(&["I9"])
+        .words("sound volume"),
+    f("general.clips_key", Keys, "Taken over from Windows", "Win+V", "Opens what you copied, with pictures and a search.")
+        .switch(true)
+        .io(b!(general.clips_key))
+        .feature()
+        .needs(&["feeds.clipboard"])
+        .words("clipboard paste"),
+    f("keys.table", Keys, "All shortcuts", "Shortcuts", "Every shortcut, to record, clear or reset. Clashes with other shortcuts are shown.").parity(&["K1"]).words("hotkey keyboard"),
+    f("keys.alt_tab_style", Keys, "Taken over from Windows", "Alt+Tab style", "How the switcher lays out the windows: grid, ring, fan or flip.")
+        .choice(&[("grid", "Grid"), ("ring", "Ring"), ("fan", "Fan"), ("flip", "Flip")], "grid")
+        .needs(&["general.alt_tab"])
+        .parity(&["T20"])
+        .planned(),
+    // Performance.
+    f("general.tier", Performance, "How much it does", "Level", "Lite does the least and costs the least memory. Full does everything. Choosing one sets the other settings to fit it.")
+        .choice(&[("lite", "Lite"), ("balanced", "Balanced"), ("full", "Full")], "balanced")
+        .io(e!(general.tier))
+        .lite(Def::P("lite"))
+        .full(Def::P("full"))
+        .parity(&["E1"])
+        .words("performance memory battery"),
+    f("perf.resources", Performance, "Resources", "What it uses", "Memory, processor and network use of each part, live.").parity(&["E2"]).planned(),
+    // Privacy.
+    f("privacy.data", Privacy, "What stays here", "Your data", "Notes, to-dos, the clipboard and screen time live in one folder on this PC and are never sent anywhere.").words("folder files"),
+    // About.
+    f("general.updates", About, "Updates", "Look for new versions", "Asks GitHub a few times a day. Nothing is installed by itself.").switch(true).io(b!(general.updates)).feature().online(),
+    f("about.quit", About, "Hyalo", "Quit", "Ends the app. The Windows taskbar comes back at once.").words("exit close"),
+];
+
+pub fn find(id: &str) -> Option<&'static Feature> {
+    ALL.iter().find(|f| f.id == id)
+}
+
+/// On, and everything it needs is on too. Planned settings are never on.
+pub fn effective(c: &Config, id: &str) -> bool {
+    fn go(c: &Config, id: &str, depth: u8) -> bool {
+        let Some(f) = find(id) else { return false };
+        depth < 16 && !f.planned && f.on(c) && f.needs.iter().all(|n| go(c, n, depth + 1))
+    }
+    go(c, id, 0)
+}
+
+/// The first setting this one needs that is off.
+pub fn blocked_by(c: &Config, id: &str) -> Option<&'static Feature> {
+    find(id)?.needs.iter().filter_map(|n| find(n)).find(|n| !effective(c, n.id))
+}
+
+/// Set a value by id. Returns false for an unknown id or a value that does not fit.
+pub fn set(c: &mut Config, id: &str, v: &Value) -> bool {
+    let Some(f) = find(id) else { return false };
+    if !f.valid(v) {
+        return false;
+    }
+    f.set(c, v);
+    c.repair();
+    true
+}
+
+/// Every feature fully off.
+pub fn all_off(c: &mut Config) {
+    for f in ALL.iter().filter(|f| f.is_feature() && !f.planned) {
+        f.set(c, &f.off.value());
+    }
+    c.repair();
+}
+
+/// Every setting as a level would have it. Lists, names and places are left as they are.
+pub fn apply_tier(c: &mut Config, t: Tier) {
+    for f in ALL.iter().filter(|f| matches!(f.kind, Kind::Switch | Kind::Choice(_) | Kind::Slider { .. })) {
+        f.set(c, &f.default(t));
+    }
+    c.general.tier = t;
+    c.repair();
+}
+
+/// The ids whose values differ.
+pub fn changes(a: &Config, b: &Config) -> Vec<&'static str> {
+    ALL.iter().filter(|f| f.kind != Kind::Action && f.get(a) != f.get(b)).map(|f| f.id).collect()
+}
+
+/// Settings that match a search, best first. `tr` translates the English texts, so both languages are found.
+pub fn search(q: &str, tr: impl Fn(&'static str) -> &'static str) -> Vec<&'static Feature> {
+    let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return vec![];
+    }
+    let mut hits: Vec<(i32, usize, &Feature)> = ALL
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.shown())
+        .filter_map(|(n, f)| {
+            let title = format!("{} {}", f.title, tr(f.title)).to_lowercase();
+            let rest = format!("{} {} {} {} {}", f.desc, tr(f.desc), f.words, f.section, tr(f.section)).to_lowercase();
+            let mut score = 0;
+            for w in &words {
+                score += if title.split(|c: char| !c.is_alphanumeric()).any(|t| t.starts_with(w.as_str())) {
+                    10
+                } else if title.contains(w.as_str()) {
+                    6
+                } else if rest.contains(w.as_str()) {
+                    2
+                } else {
+                    return None;
+                };
+            }
+            Some((score, n, f))
+        })
+        .collect();
+    hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    hits.into_iter().map(|h| h.2).collect()
+}
+
+/// The settings of one page, in order.
+pub fn page(p: Page) -> impl Iterator<Item = &'static Feature> {
+    ALL.iter().filter(move |f| f.page == p && f.shown())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn ids_are_unique_and_texts_fit() {
+        let mut seen = HashSet::new();
+        for f in ALL {
+            assert!(seen.insert(f.id), "twice: {}", f.id);
+            assert!((20..=240).contains(&f.desc.chars().count()), "description of {} has {} characters", f.id, f.desc.chars().count());
+            assert!(!f.title.is_empty() && !f.section.is_empty(), "{}", f.id);
+            assert!(f.page != Page::All, "{} belongs on a page of its own", f.id);
+        }
+    }
+
+    #[test]
+    fn needs_exist_and_have_no_circles() {
+        fn walk(id: &str, path: &mut Vec<&'static str>) {
+            let f = find(id).unwrap_or_else(|| panic!("unknown need {id}"));
+            assert!(!path.contains(&f.id), "circle: {path:?} → {}", f.id);
+            path.push(f.id);
+            for n in f.needs {
+                walk(n, path);
+            }
+            path.pop();
+        }
+        for f in ALL {
+            walk(f.id, &mut vec![]);
+        }
+    }
+
+    #[test]
+    fn defaults_fit_and_match_the_config() {
+        let c = Config::default();
+        for f in ALL {
+            for t in [Tier::Lite, Tier::Balanced, Tier::Full] {
+                assert!(f.valid(&f.default(t)), "{}: default for {t:?} does not fit", f.id);
+            }
+            assert_eq!(f.get(&c), f.default(Tier::Balanced), "{}: the config's default is not Balanced", f.id);
+            if f.is_feature() {
+                assert!(f.valid(&f.off.value()), "{}: off value does not fit", f.id);
+            }
+        }
+    }
+
+    #[test]
+    fn set_then_get_agrees() {
+        let samples = |f: &Feature| -> Vec<Value> {
+            match f.kind {
+                Kind::Switch => vec![Value::Bool(true), Value::Bool(false)],
+                Kind::Choice(o) => o.iter().map(|(k, _)| Value::Pick((*k).into())).collect(),
+                Kind::Slider { min, max, .. } => vec![Value::Num(min), Value::Num(max)],
+                Kind::Colour => vec![Value::Text("#123456".into()), Value::Text("".into()), Value::Text("windows".into())],
+                Kind::Text => vec![Value::Text("x y".into()), Value::Text("".into())],
+                Kind::Place => vec![Value::Text(r#"{"name":"Łódź","region":"PL","lat":51.75,"lon":19.5}"#.into()), Value::Text("".into())],
+                Kind::List => vec![Value::List(vec!["a".into(), "b".into()]), Value::List(vec![])],
+                Kind::Action => vec![Value::Nothing],
+            }
+        };
+        for f in ALL {
+            for v in samples(f) {
+                let mut c = Config::default();
+                assert!(set(&mut c, f.id, &v), "{} refused {v:?}", f.id);
+                assert_eq!(f.get(&c), v, "{}", f.id);
+                // And it survives the file.
+                let back = Config::parse(&toml::to_string_pretty(&c).unwrap());
+                assert_eq!(f.get(&back), v, "{} after saving", f.id);
+            }
+        }
+    }
+
+    #[test]
+    fn every_parity_row_has_an_entry() {
+        let text = include_str!("../../../prompts/PARITY.md");
+        let rows: Vec<&str> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("| ")?.split(" |").next())
+            .filter(|id| id.len() <= 4 && id.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && id[1..].chars().all(|c| c.is_ascii_digit()))
+            .collect();
+        assert!(rows.len() > 120, "found only {} rows", rows.len());
+        for r in rows {
+            assert!(ALL.iter().any(|f| f.parity.contains(&r)), "no entry for {r}");
+        }
+        for f in ALL {
+            for p in f.parity {
+                assert!(text.contains(&format!("| {p} |")), "{} names an unknown row {p}", f.id);
+            }
+        }
+    }
+
+    #[test]
+    fn needs_switch_things_off() {
+        let mut c = Config::default();
+        assert!(effective(&c, "home.stash"));
+        c.feeds.clipboard = false;
+        assert!(!effective(&c, "home.stash") && !effective(&c, "general.clips_key"));
+        assert_eq!(blocked_by(&c, "home.stash").map(|f| f.id), Some("feeds.clipboard"));
+        assert!(!effective(&c, "island.lyrics"), "planned is never on");
+    }
+
+    #[test]
+    fn everything_off_and_back() {
+        let mut c = Config::default();
+        all_off(&mut c);
+        for f in ALL.iter().filter(|f| f.is_feature() && !f.planned) {
+            assert!(!f.on(&c), "{} is still on", f.id);
+        }
+        // The bar itself stays.
+        assert!(c.bar.order.contains(&Isl::Pill));
+        apply_tier(&mut c, Tier::Balanced);
+        let d = Config::default();
+        let left: Vec<_> = changes(&c, &d);
+        assert!(left.is_empty(), "not back to defaults: {left:?}");
+    }
+
+    #[test]
+    fn levels_differ() {
+        let mut c = Config::default();
+        apply_tier(&mut c, Tier::Lite);
+        assert!(!c.bar.order.contains(&Isl::Cpu));
+        assert_eq!(c.general.tier, Tier::Lite);
+        assert!(!changes(&c, &Config::default()).is_empty());
+    }
+
+    #[test]
+    fn search_finds_by_title_description_and_words() {
+        let ids = |q| search(q, |s| s).iter().map(|f| f.id).collect::<Vec<_>>();
+        assert_eq!(ids("blur").first(), Some(&"look.glass"));
+        assert!(ids("mute").iter().any(|i| ["alerts.muted", "mic.mute"].contains(i)));
+        assert_eq!(ids("startup").first(), Some(&"general.autostart"));
+        assert!(ids("text size").contains(&"access.text"));
+        assert!(ids("zzzz").is_empty());
+    }
+
+    #[test]
+    fn planned_values_keep_their_place() {
+        let mut c = Config::default();
+        let f = find("look.gap").unwrap();
+        assert!(set(&mut c, "look.gap", &Value::Num(12.0)));
+        assert_eq!(f.get(&c), Value::Num(12.0));
+        assert!(!set(&mut c, "look.gap", &Value::Num(99.0)), "out of range");
+        assert!(set(&mut c, "look.gap", &Value::Num(6.0)));
+        assert!(c.more.is_empty(), "a default is not written down");
+        // A wrong value in the file falls back alone.
+        let c = Config::parse("[more]\n\"look.gap\" = \"wide\"\n\"look.corners\" = 40\n");
+        assert_eq!((f.get(&c), find("look.corners").unwrap().get(&c)), (Value::Num(6.0), Value::Num(40.0)));
+    }
+
+    #[test]
+    fn old_config_files_load() {
+        let old = "[general]\nlanguage = \"pl\"\nsize = \"large\"\n[look]\ntint = 0.5\n[bar]\norder = [\"pill\", \"apps\", \"status\"]\n";
+        let c = Config::parse(old);
+        assert_eq!(find("general.language").unwrap().get(&c), Value::Pick("pl".into()));
+        assert_eq!(c.access, Access::default());
+        assert!(c.keys.is_empty() && c.more.is_empty());
+    }
+}

@@ -58,6 +58,14 @@ choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+choice!(
+    /// How much the app does: Lite costs least, Full does everything.
+    Tier { Balanced, Lite, Full }
+);
+choice!(
+    /// Follow a setting of Windows, or decide here.
+    Follow { Windows, On, Off }
+);
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -129,6 +137,31 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub access: Access,
+    /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
+    pub keys: BTreeMap<String, String>,
+    /// Settings of the registry that have no field of their own yet, by id.
+    pub more: BTreeMap<String, toml::Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Access {
+    /// Percent; 0 follows the text size of Windows.
+    pub text: u32,
+    pub contrast: Follow,
+    /// `On` reduces motion.
+    pub motion: Follow,
+    /// Notices stay twice as long.
+    pub longer: bool,
+}
+impl Default for Access {
+    fn default() -> Self {
+        Self { text: 0, contrast: Follow::Windows, motion: Follow::Windows, longer: false }
+    }
+}
+impl Access {
+    pub const TEXT: [u32; 8] = [0, 90, 100, 110, 125, 150, 175, 200];
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -148,6 +181,13 @@ pub struct General {
     pub welcomed: bool,
     /// Ask GitHub for new versions.
     pub updates: bool,
+    /// Start when Windows starts. Windows keeps the truth; this follows it.
+    pub autostart: bool,
+    pub tier: Tier,
+    /// Show the island in the settings.
+    pub preview: bool,
+    /// The settings page that was open last.
+    pub last_page: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -301,6 +341,10 @@ impl Default for General {
             week_starts_monday: true,
             welcomed: false,
             updates: true,
+            autostart: false,
+            tier: Tier::Balanced,
+            preview: true,
+            last_page: String::new(),
         }
     }
 }
@@ -360,7 +404,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 5, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -419,6 +463,9 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            access: section(&t, "access"),
+            keys: section(&t, "keys"),
+            more: section(&t, "more"),
         };
         c.repair();
         c
@@ -438,6 +485,9 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        if self.access.text != 0 {
+            self.access.text = self.access.text.clamp(90, 200);
+        }
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
