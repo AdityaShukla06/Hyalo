@@ -138,10 +138,70 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub access: Access,
+    pub live: Live,
     /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
     pub keys: BTreeMap<String, String>,
     /// Settings of the registry that have no field of their own yet, by id.
     pub more: BTreeMap<String, toml::Value>,
+}
+
+/// The live wallpaper.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Live {
+    pub on: bool,
+    /// The library: videos where they are. Files are never copied or moved.
+    pub videos: Vec<String>,
+    /// The video on every screen, or on those without one of their own when `same` is off.
+    pub video: String,
+    pub same: bool,
+    /// `screen=path` for screens with their own video when `same` is off; the screen is its device name.
+    pub screens: Vec<String>,
+    pub fit: crate::video::Fit,
+    /// Frames a second at most: 30 or 60.
+    pub fps: u32,
+    /// Pause while on battery.
+    pub battery: bool,
+    pub colours: crate::video::Colours,
+    /// The user agreed that a still picture replaces their slideshow or Spotlight while this is on.
+    pub replace: bool,
+    /// The user agreed to play although the graphics card cannot decode the video.
+    pub software: bool,
+}
+impl Default for Live {
+    fn default() -> Self {
+        Self {
+            on: false,
+            videos: vec![],
+            video: String::new(),
+            same: true,
+            screens: vec![],
+            fit: crate::video::Fit::Fill,
+            fps: 30,
+            battery: true,
+            colours: Default::default(),
+            replace: false,
+            software: false,
+        }
+    }
+}
+impl Live {
+    /// The video for one screen, empty for none.
+    pub fn video_for(&self, screen: &str) -> &str {
+        if !self.same {
+            if let Some(v) = self.screens.iter().filter_map(|l| l.split_once('=')).find(|(k, v)| *k == screen && !v.is_empty()).map(|(_, v)| v) {
+                return v;
+            }
+        }
+        &self.video
+    }
+    /// Give one screen its own video, or none (empty) to show the common one.
+    pub fn set_screen(&mut self, screen: &str, video: &str) {
+        self.screens.retain(|l| l.split_once('=').is_none_or(|(k, _)| k != screen));
+        if !video.is_empty() {
+            self.screens.push(format!("{screen}={video}"));
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -464,6 +524,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             access: section(&t, "access"),
+            live: section(&t, "live"),
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };
@@ -488,6 +549,10 @@ impl Config {
         if self.access.text != 0 {
             self.access.text = self.access.text.clamp(90, 200);
         }
+        self.live.fps = if self.live.fps > 30 { 60 } else { 30 };
+        self.live.colours = self.live.colours.clamped();
+        let mut seen = std::collections::HashSet::new();
+        self.live.videos.retain(|v| !v.is_empty() && seen.insert(v.to_lowercase()));
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };

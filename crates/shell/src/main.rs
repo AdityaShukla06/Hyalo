@@ -9,6 +9,7 @@ mod input;
 mod install;
 mod jobs;
 mod layout;
+mod live;
 mod overlay;
 mod pick;
 mod prefs;
@@ -74,7 +75,13 @@ fn main() {
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         taskbar::PLACE => taskbar::place(&args[1..]),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
-        "--restore" => taskbar::restore(),
+        "--restore" => {
+            taskbar::restore();
+            // And the user's own wallpaper, if a still picture of the live wallpaper replaced it.
+            live::restore_wallpaper();
+        }
+        // Started by the shell for the live wallpaper; ends when the shell lets go of its input.
+        "--wallpaper-host" => std::process::exit(smooth_platform::live::host()),
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {

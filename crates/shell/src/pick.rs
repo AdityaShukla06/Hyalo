@@ -25,6 +25,24 @@ pub fn file() -> Option<String> {
     }
 }
 
+/// Videos for the live wallpaper. Blocks, so call it on its own thread.
+pub fn videos() -> Vec<String> {
+    // SAFETY: COM is set up for this thread here, the dialog lives only within it, and the strings outlive the call.
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let Ok(d) = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_ALL) else { return vec![] };
+        let name = HSTRING::from(tr("Video"));
+        let _ = d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.mp4;*.mov;*.mkv;*.webm;*.wmv;*.avi") }]);
+        let _ = d.SetOptions(d.GetOptions().unwrap_or_default() | FOS_ALLOWMULTISELECT | FOS_FILEMUSTEXIST);
+        if d.Show(None).is_err() {
+            return vec![];
+        }
+        let Ok(items) = d.GetResults() else { return vec![] };
+        (0..items.GetCount().unwrap_or(0)).filter_map(|i| items.GetItemAt(i).ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)).collect()
+    }
+}
+
 /// A saved copy of the settings. Blocks, so call it on its own thread.
 pub fn settings_file() -> Option<String> {
     // SAFETY: COM is set up for this thread here, the dialog lives only within it, and the strings outlive the call.

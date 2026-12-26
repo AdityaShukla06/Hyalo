@@ -181,8 +181,8 @@ fn main() -> Result<()> {
         video::start()?;
         let dev = Device::new()?;
         println!("device: hardware {}", dev.hardware);
-        let out = Output::new(&dev, h, (screen.w as u32, screen.h as u32), Fit::Fill, composed)?;
-        out.clear(&dev, [0.12, 0.31, 0.63])?;
+        let mut out = Output::new(&dev, h, (screen.w as u32, screen.h as u32), Fit::Fill, composed)?;
+
         let mut p = Player::open(&dev, &path)?;
         let mut frames = 0u32;
         let mut started = false;
@@ -200,14 +200,14 @@ fn main() -> Result<()> {
                         println!("cannot play {path}");
                         return Ok(());
                     }
-                    video::Event::Other => {}
+                    _ => {}
                 }
             }
-            if !out.wait() {
+            if !out.shown() || video::wait_frame(None, 100) {
                 std::thread::sleep(Duration::from_millis(16));
             }
             if started && p.tick() {
-                p.draw(&out)?;
+                p.draw(&dev, &mut out, None)?;
                 frames += 1;
             }
             if !peeked && frames > 60 {

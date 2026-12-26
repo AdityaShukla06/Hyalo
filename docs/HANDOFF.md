@@ -23,3 +23,15 @@ Prompt 02 is done except for the items below. Delete this file when they are don
 | Part 2, after three opens of the settings window | 22.4 | 33.2 | 1.53 |
 | Settings window open | | about 50 | |
 | Prompt 02 part 1, everything off | 17.5 | 26.6 | 0 |
+
+# Prompt 03 (live wallpaper): left to check
+
+Built and measured: host process, desktop layer, playback, colours, pause and stop, library, island, restore paths. Numbers are in docs/wallpaper.md.
+
+Not yet tried, each needs the user or real hardware changes:
+1. **Real still picture and restore**: the trial copy never changes the Windows wallpaper. Setting the still, writing wallpaper-before.json, and restoring it (switch off, `--restore`, uninstall, guard after a crash) are untested on the real desktop.
+2. **Explorer restart**: re-finding the layer after TaskbarCreated is written but not tried (restarting Explorer closes the user's folders).
+3. **Uncovered → playing within 1 s, without a flash**: only the host start time (0.34 s) is measured, because the desktop was covered.
+4. Changing resolution, scaling or screens, sleep and wake, two screens (one decoder for the same video), and a video the graphics card cannot decode (the processor question).
+5. Formats other than MP4 (MOV, MKV, WebM, WMV, AVI): only MP4 was tried.
+6. Host CPU is 5–6 % of one core at 1080p30; the compositor clock wakes it at 60 Hz. Waking only at the video's rate could lower it.

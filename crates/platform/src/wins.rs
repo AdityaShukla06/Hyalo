@@ -398,6 +398,32 @@ pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> 
         q.left < r && q.right > l && q.top < b && q.bottom > t
     }
 }
+/// Does a window cover nearly all of the working area of this monitor: maximised, or about as large?
+pub fn covers(h: isize, monitor: isize) -> bool {
+    // SAFETY: plain queries on a window handle that may be gone, which they survive.
+    unsafe {
+        let w = hwnd(h);
+        if !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() || cloaked(w) {
+            return false;
+        }
+        if MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST).0 as isize != monitor {
+            return false;
+        }
+        if IsZoomed(w).as_bool() {
+            return true;
+        }
+        let mut q = RECT::default();
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_err() && GetWindowRect(w, &mut q).is_err() {
+            return false;
+        }
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(HMONITOR(monitor as _), &mut i).as_bool() {
+            return false;
+        }
+        let a = i.rcWork;
+        smooth_core::playback::covers([q.left, q.top, q.right - q.left, q.bottom - q.top], [a.left, a.top, a.right - a.left, a.bottom - a.top])
+    }
+}
 /// Windows itself says a full-screen game is running.
 pub fn game_running() -> bool {
     unsafe { SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN) }

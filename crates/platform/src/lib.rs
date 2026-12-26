@@ -10,6 +10,7 @@ pub mod desktop;
 pub mod files;
 pub mod image;
 pub mod keys;
+pub mod live;
 pub mod media;
 pub mod net;
 pub mod notify;

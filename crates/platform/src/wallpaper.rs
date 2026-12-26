@@ -115,3 +115,84 @@ pub fn choices(max: usize) -> Vec<String> {
     out.truncate(max);
     out
 }
+
+/// The user's own wallpaper on every screen, to be brought back later.
+pub fn before() -> Option<smooth_core::live::Before> {
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    // SAFETY: COM calls on this thread; strings Windows hands over are freed by `take` and `CoTaskMemFree`.
+    unsafe {
+        let d = desktop().ok()?;
+        let mut b = smooth_core::live::Before::default();
+        for i in 0..d.GetMonitorDevicePathCount().ok()? {
+            let m = d.GetMonitorDevicePathAt(i).ok()?;
+            let id = take(m);
+            let path = d.GetWallpaper(&HSTRING::from(id.as_str())).map(take).unwrap_or_default();
+            b.pictures.insert(id, path);
+        }
+        b.position = d.GetPosition().map(|p| p.0).unwrap_or(4);
+        b.colour = d.GetBackgroundColor().map(|c| c.0).unwrap_or(0);
+        b.kind = crate::util::reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers", "BackgroundType").unwrap_or(0);
+        if d.GetStatus().is_ok_and(|s| s.0 & DSS_SLIDESHOW.0 != 0) {
+            b.kind = 2;
+            if let Ok(items) = d.GetSlideshow() {
+                for i in 0..items.GetCount().unwrap_or(0) {
+                    if let Ok(p) = items.GetItemAt(i).and_then(|it| it.GetDisplayName(SIGDN_FILESYSPATH)) {
+                        b.slideshow.push(take(p));
+                    }
+                }
+            }
+        }
+        Some(b)
+    }
+}
+
+/// Put a picture on the screen at `rect` (x, y, width, height) only, filling it.
+pub fn set_on(rect: [i32; 4], path: &str) -> bool {
+    // SAFETY: as in `before`.
+    unsafe {
+        let Ok(d) = desktop() else { return false };
+        for i in 0..d.GetMonitorDevicePathCount().unwrap_or(0) {
+            let Ok(m) = d.GetMonitorDevicePathAt(i) else { continue };
+            let id = take(m);
+            let r = d.GetMonitorRECT(&HSTRING::from(id.as_str())).unwrap_or_default();
+            if [r.left, r.top, r.right - r.left, r.bottom - r.top] == rect {
+                let _ = d.SetPosition(DWPOS_FILL);
+                return d.SetWallpaper(&HSTRING::from(id.as_str()), &HSTRING::from(path)).is_ok();
+            }
+        }
+        false
+    }
+}
+
+/// Bring back what `before` saw. A slideshow comes back with its folder; Spotlight cannot be switched on from
+/// outside, so its last picture stays until the user picks Spotlight again.
+pub fn restore(b: &smooth_core::live::Before) -> bool {
+    use windows::Win32::Foundation::COLORREF;
+    // SAFETY: as in `before`.
+    unsafe {
+        let Ok(d) = desktop() else { return false };
+        let _ = d.SetBackgroundColor(COLORREF(b.colour));
+        if b.kind == 2 {
+            if let Some(folder) = b.slideshow.first() {
+                let item: Result<IShellItem> = SHCreateItemFromParsingName(&HSTRING::from(folder.as_str()), None);
+                if let Ok(arr) = item.and_then(|i| SHCreateShellItemArrayFromShellItem::<_, IShellItemArray>(&i)) {
+                    if d.SetSlideshow(&arr).is_ok() {
+                        return true;
+                    }
+                }
+            }
+        }
+        let _ = d.SetPosition(DESKTOP_WALLPAPER_POSITION(b.position));
+        let mut ok = true;
+        for (id, path) in &b.pictures {
+            if !path.is_empty() && std::path::Path::new(path).is_file() {
+                ok &= d.SetWallpaper(&HSTRING::from(id.as_str()), &HSTRING::from(path.as_str())).is_ok();
+            }
+        }
+        if b.pictures.values().all(|p| p.is_empty()) {
+            // A plain colour: no picture at all.
+            ok &= d.SetWallpaper(PCWSTR::null(), w!("")).is_ok();
+        }
+        ok
+    }
+}

@@ -306,6 +306,134 @@ fn extra(st: &State, f: &Feature) -> Extra<'static> {
     x
 }
 
+/// The chosen video can only be decoded by the processor.
+fn needs_processor(st: &State) -> bool {
+    let v = &st.cfg.live.video;
+    st.live.videos.get(v).is_some_and(|i| i.ok == Some(true) && !i.hardware)
+}
+
+/// The live wallpaper's videos: a grid with pictures, what is known about the chosen one, and where to find more.
+fn library(l: &mut List, f: &'static Feature) {
+    let st = l.ui.st;
+    let live = &st.cfg.live;
+    let x = extra(st, f);
+    let sub = format!("{} {}", tr(f.desc), tr("You can also drop them here."));
+    l.buttons(tr(f.title), &sub, &[(tr("Add video"), Act::AddVideo)], &x);
+    let t = l.t.min(1.4);
+    let per = if l.a.w > 760.0 { 4 } else { 3 };
+    if !live.videos.is_empty() {
+        l.a.cut_top(4.0);
+    }
+    for chunk in live.videos.chunks(per) {
+        let w = (l.a.w - 8.0 * (per - 1) as f32) / per as f32;
+        let pic = w * 9.0 / 16.0;
+        let h = pic + 44.0 * t;
+        let row = l.a.cut_top(h + 8.0);
+        if l.dry {
+            continue;
+        }
+        for (i, v) in chunk.iter().enumerate() {
+            let r = rect(row.x + i as f32 * (w + 8.0), row.y, w, h);
+            let c = l.ui.c;
+            l.ui.p.fill(r, ROUND, c.card);
+            let p = rect(r.x + 8.0, r.y + 8.0, r.w - 16.0, pic - 8.0);
+            let info = st.live.videos.get(v);
+            let missing = !std::path::Path::new(v).is_file();
+            match info.filter(|i| !i.thumb.is_empty()).and_then(|i| st.icon(&format!("wall:{}", i.thumb))) {
+                Some(b) if !missing => l.ui.p.image(&b, p, ROUND - 4.0, 1.0),
+                _ => l.ui.p.fill(p, ROUND - 4.0, c.track),
+            }
+            let name = smooth_platform::util::file_stem(v);
+            let state = if missing {
+                tr("Missing").to_string()
+            } else {
+                match info.and_then(|i| i.ok) {
+                    None => tr("Looking…").into(),
+                    Some(false) => tr("Cannot play").into(),
+                    Some(true) => {
+                        let i = info.unwrap();
+                        format!("{}×{}", i.size[0], i.size[1])
+                    }
+                }
+            };
+            let chosen = *v == live.video;
+            l.ui.text(&name, rect(p.x + 4.0, p.bottom() + 6.0, p.w - 4.0, 18.0 * t), 12.5 * t, if chosen { 600 } else { 500 }, if missing { c.faint } else { c.text });
+            l.ui.text(&state, rect(p.x + 4.0, p.bottom() + 6.0 + 17.0 * t, p.w - 4.0, 16.0 * t), 11.0 * t, 400, c.dim);
+            if chosen {
+                l.ui.p.stroke(r.inset(1.0, 1.0), ROUND, 2.0, c.accent);
+            }
+            let k = v.clone();
+            let label = format!("{name}, {state}{}", if chosen { format!(", {}", tr("chosen")) } else { String::new() });
+            l.ui.spot(r, &label, ROUND, Act::Set(Rc::new(move |c| c.live.video = k.clone())));
+        }
+    }
+    // What is known about the chosen one.
+    let v = live.video.clone();
+    if !v.is_empty() {
+        let name = smooth_platform::util::file_stem(&v);
+        let info = st.live.videos.get(&v);
+        let mut sub = vec![];
+        if !std::path::Path::new(&v).is_file() {
+            sub.push(tr("The file is not there any more. Put it back or remove it here.").to_string());
+        } else if let Some(i) = info {
+            if i.ok == Some(false) {
+                sub.push(smooth_core::i18n::tr_any(&i.why));
+            } else if i.ok == Some(true) {
+                sub.push(if i.hardware { tr("Decoded by the graphics card.") } else { tr("The graphics card cannot decode it: the processor would, which uses much more power.") }.to_string());
+                let big = st.live.monitors.iter().any(|(_, w, h)| smooth_core::video::larger_than((i.size[0], i.size[1]), (*w, *h)));
+                if big {
+                    sub.push(tr("It is larger than your screen: it costs more and looks the same. A video of your screen's size is enough.").to_string());
+                }
+            }
+        }
+        let k = v.clone();
+        let gone = Rc::new(move |c: &mut Config| {
+            c.live.videos.retain(|x| *x != k);
+            c.live.screens.retain(|l| !l.ends_with(&format!("={k}")));
+            if c.live.video == k {
+                c.live.video = c.live.videos.first().cloned().unwrap_or_default();
+            }
+        });
+        l.buttons(
+            &name,
+            &sub.join(" "),
+            &[(tr("Remove"), Act::Set(gone)), (tr("Show in folder"), Act::Url(std::path::Path::new(&v).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()))],
+            &Extra::default(),
+        );
+    }
+    l.note(tr("Hyalo comes with no videos. Pexels, Pixabay and Coverr have free ones; check the licence of each video before you use it."));
+    l.buttons(
+        tr("Find videos"),
+        "",
+        &[("Pexels", Act::Url("https://www.pexels.com/videos/".into())), ("Pixabay", Act::Url("https://pixabay.com/videos/".into())), ("Coverr", Act::Url("https://coverr.co/".into()))],
+        &Extra::default(),
+    );
+}
+
+/// Each screen's own video, when not all show the same.
+fn per_screen(l: &mut List, f: &'static Feature) {
+    let st = l.ui.st;
+    let live = &st.cfg.live;
+    let x = extra(st, f);
+    for (n, (name, sw, sh)) in st.live.monitors.iter().enumerate() {
+        let own = live.video_for(name).to_string();
+        let mut items: Vec<Pick> = vec![];
+        let id = name.clone();
+        let same = Rc::new({
+            let id = id.clone();
+            move |c: &mut Config| c.live.set_screen(&id, "")
+        });
+        items.push((tr("Like the others"), !live.screens.iter().any(|l| l.starts_with(&format!("{id}="))), Act::Set(same)));
+        for v in live.videos.iter().take(6) {
+            let (id, v2) = (id.clone(), v.clone());
+            let name: &str = Box::leak(smooth_platform::util::file_stem(v).into_boxed_str());
+            items.push((name, own == *v && live.screens.iter().any(|l| l.starts_with(&format!("{id}="))), Act::Set(Rc::new(move |c: &mut Config| c.live.set_screen(&id, &v2)))));
+        }
+        let title = format!("{} {} · {}×{}", tr("Screen"), n + 1, sw, sh);
+        l.pick(&title, if n == 0 { tr(f.desc) } else { "" }, &items, &x);
+    }
+}
+
 /// One row of the registry, with the control its kind has.
 fn row(l: &mut List, f: &'static Feature) {
     let st = l.ui.st;
@@ -443,6 +571,19 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             }
         }
         "keys.table" => keys(l),
+        "wallpaper.library" => library(l, f),
+        // Chosen in the library.
+        "wallpaper.file" => return true,
+        "wallpaper.screens" if cfg.live.same || st.live.monitors.len() < 2 => return true,
+        "wallpaper.screens" => per_screen(l, f),
+        "wallpaper.as_made" => l.button(title, desc, tr("As made"), Act::Set(Rc::new(|c| c.live.colours = Default::default())), &x),
+        // Only asked when Windows shows a slideshow or Spotlight.
+        "wallpaper.replace" if !cfg.live.replace => {
+            let what = if st.live.own_kind == 3 { tr("Your Windows Spotlight pictures") } else { tr("Your slideshow") };
+            let sub = format!("{} {}", what, tr("will be replaced by a still picture of the video until you switch the live wallpaper off. Then it comes back."));
+            l.buttons(tr("Replace with a still picture?"), &sub, &[(tr("Replace"), Act::Feature(f.id, Value::Bool(true)))], &x);
+        }
+        // Only asked when the graphics card cannot decode the chosen video.
         "privacy.data" => {
             l.button(title, desc, tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()), &x);
             if UPDATES {
@@ -589,7 +730,7 @@ fn rows(l: &mut List, p: Page) {
         l.preview();
     }
     let mut section = "";
-    for f in reg::page(p) {
+    for f in reg::page(p).filter(|f| !hidden(st, f)) {
         if f.section != section {
             section = f.section;
             l.section(tr(section));
@@ -598,6 +739,17 @@ fn rows(l: &mut List, p: Page) {
     }
     if p == Page::Look && !l.ui.st.look.animations {
         l.note(tr("Animation effects are switched off in Windows, so everything appears at once here too."));
+    }
+}
+
+/// Rows that are only shown when they apply.
+fn hidden(st: &State, f: &Feature) -> bool {
+    match f.id {
+        // Only asked when Windows shows a slideshow or Spotlight.
+        "wallpaper.replace" => st.live.own_kind < 2,
+        // Only asked when the graphics card cannot decode the chosen video.
+        "wallpaper.software" => !needs_processor(st),
+        _ => false,
     }
 }
 

@@ -44,6 +44,10 @@ pub fn watch(pid: u32) {
     // The next copy may be there already. It looks after the taskbar itself.
     if !running() {
         taskbar::restore();
+        // A still picture of the live wallpaper stays only while that is switched on.
+        if !smooth_core::config::Config::load(&crate::app::file("config.toml")).live.on {
+            crate::live::restore_wallpaper();
+        }
     }
     let second = Duration::from_secs(1);
     std::thread::sleep(second * 2);

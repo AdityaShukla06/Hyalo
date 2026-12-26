@@ -262,6 +262,8 @@ pub enum Act {
     Undo,
     Backup,
     Restore,
+    /// Choose videos for the live wallpaper.
+    AddVideo,
     /// Yes or no to the restore that was read.
     Restoring(bool),
     /// Wait for keys for a shortcut; `None` stops waiting.
@@ -456,6 +458,8 @@ pub struct State {
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
+    /// What is known about the live wallpaper and its videos.
+    pub live: crate::live::LiveInfo,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -558,6 +562,7 @@ impl State {
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
+            live: Default::default(),
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
@@ -627,6 +632,10 @@ impl State {
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.draft(Field::Clips).trim().is_empty()).unwrap_or(0)
     }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
+    /// Load a picture again next time it is asked for: its file has changed.
+    pub fn forget_icon(&self, key: &str) {
+        self.icons.borrow_mut().remove(key);
+    }
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {
         let icons = self.icons.borrow();
         match icons.get(key) {

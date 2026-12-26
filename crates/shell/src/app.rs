@@ -85,6 +85,12 @@ pub enum Tick {
     Preview,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
+    /// Decide again whether the live wallpaper plays.
+    Live,
+    /// The live wallpaper host may end now.
+    LiveEnd,
+    /// Keep a still of the live wallpaper as the Windows wallpaper.
+    LiveStill,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
 }
@@ -200,7 +206,8 @@ pub struct App {
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
-    visible: bool,
+    pub visible: bool,
+    pub live: crate::live::Live,
     listening: bool,
     used: (String, i64),
     /// The last notification shown, and when.
@@ -325,6 +332,7 @@ impl App {
             revealed: None,
             game: false,
             visible: true,
+            live: Default::default(),
             listening: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
@@ -729,6 +737,7 @@ impl App {
             }
             Tick::TrayClick => self.tray_click = None,
             Tick::Preview => self.dirty |= topic::VIEW,
+            Tick::Live | Tick::LiveEnd | Tick::LiveStill => self.live_tick(t),
             Tick::TrayMenu => self.tray_foreground(true),
         }
     }
@@ -789,6 +798,7 @@ impl App {
                 self.screen_time();
                 self.visible = on;
                 self.dirty |= topic::CLOCK;
+                self.live_update();
             }
             Ev::Power => self.power(),
             Ev::Explorer => {
@@ -1137,6 +1147,9 @@ impl App {
             }),
             Msg::Picked(p) => self.picked(p),
             Msg::RestoreFrom(p) => self.restore_from(p),
+            Msg::Live(pid, a) => self.live_answer(pid, a),
+            Msg::LiveEnded(pid) => self.live_ended(pid),
+            Msg::AddVideos(v) => self.add_videos(v),
         }
     }
 
@@ -1238,6 +1251,7 @@ impl App {
         }
         self.start_over();
         let _ = self.to.light.send(power::Cmd::Refresh);
+        self.live_update();
     }
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
@@ -1295,7 +1309,8 @@ impl App {
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
+        // The live wallpaper pauses when a window is maximised, which only the window's own moves tell.
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || smooth_core::features::effective(c, "wallpaper.video"), Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1431,6 +1446,7 @@ impl App {
         }
         self.covered = covered;
         self.aside();
+        self.live_update();
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
@@ -1510,6 +1526,7 @@ impl App {
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
+        self.live_update();
     }
     /// Give the time since the last look to the app that was in front, unless nobody was there.
     fn screen_time(&mut self) {
@@ -2075,6 +2092,12 @@ impl App {
             self.st.events.clear();
             self.later(Tick::Calendars, 0);
         }
+        if was.live != now.live {
+            if was.live.on != now.live.on {
+                self.reserve();
+            }
+            self.live_update();
+        }
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
@@ -2260,6 +2283,7 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        self.live_quit();
         self.screen_time();
         self.save();
         audio::stop_listening();

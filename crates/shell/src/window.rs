@@ -102,6 +102,7 @@ impl Drop for Prefs {
     fn drop(&mut self) {
         let _ = self.root.Children().and_then(|c| c.RemoveAll());
         crate::uia::forget(self.hwnd);
+        crate::drop::refuse(self.hwnd);
         win::destroy(self.hwnd);
     }
 }
@@ -126,6 +127,8 @@ impl App {
                 } else {
                     win::bring(w.hwnd);
                 }
+                // Videos can be dropped on it, for the live wallpaper.
+                crate::drop::accept(w.hwnd);
                 self.window = Some(w);
                 self.dirty |= topic::VIEW;
             }

@@ -24,6 +24,14 @@ pub fn tr(en: &'static str) -> &'static str {
         en
     }
 }
+/// For English texts that arrive at run time, such as messages from a helper process.
+pub fn tr_any(en: &str) -> String {
+    if polish() {
+        table().get(en).copied().unwrap_or(en).to_string()
+    } else {
+        en.to_string()
+    }
+}
 pub fn known(en: &str) -> bool {
     table().contains_key(en)
 }

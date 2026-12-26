@@ -198,6 +198,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
                 WTS_SESSION_LOCK => push(Ev::Visible(false)),
                 WTS_SESSION_UNLOCK => push(Ev::Visible(true)),
+                // The live wallpaper pauses in a remote session.
+                WTS_REMOTE_CONNECT | WTS_REMOTE_DISCONNECT | WTS_CONSOLE_CONNECT | WTS_CONSOLE_DISCONNECT => push(Ev::Power),
                 _ => {}
             },
             WM_QUERYENDSESSION => {

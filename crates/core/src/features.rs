@@ -417,6 +417,21 @@ macro_rules! num {
     };
 }
 /// An island on the bar.
+/// A number kept as a fraction and shown in percent; `base` is the value at 100 % for those that start there.
+macro_rules! pct {
+    ($($p:ident).+, $base:expr) => {
+        (
+            |c: &Config| Value::Num(c.$($p).+ * 100.0),
+            |c: &mut Config, v: &Value| {
+                if let Value::Num(x) = v {
+                    c.$($p).+ = *x / 100.0;
+                    let _ = $base;
+                }
+            },
+        )
+    };
+}
+
 macro_rules! isl {
     ($i:expr) => {
         (
@@ -891,12 +906,67 @@ pub static ALL: &[Feature] = &[
     f("bar.island.wallpaper", Wallpaper, "Wallpaper", "Wallpaper island", "An island to pick one of your pictures as the wallpaper.").switch(false).io(isl!(Isl::Wallpaper)).feature(),
     f("wallpaper.video", Wallpaper, "Live wallpaper", "Video wallpaper", "A video behind the desktop icons. It pauses when it cannot be seen and frees its memory after a minute.")
         .switch(false)
+        .io(b!(live.on))
         .feature()
-        .cost(Cost::High, "Decodes video while it can be seen")
+        .cost(Cost::High, "Decodes video on the graphics card while it can be seen")
         .parity(&["L1"])
-        .planned(),
-    f("wallpaper.file", Wallpaper, "Live wallpaper", "Video file", "An MP4, MOV, MKV, WebM, WMV or AVI file.").text("").needs(&["wallpaper.video"]).parity(&["L2"]).planned(),
-    f("wallpaper.adjust", Wallpaper, "Live wallpaper", "Colour", "Hue, saturation, brightness and contrast of the video, with a reset.").needs(&["wallpaper.video"]).parity(&["L3"]).planned(),
+        .words("live animated moving video background"),
+    f("wallpaper.library", Wallpaper, "Live wallpaper", "Your videos", "MP4, MOV, MKV, WebM, WMV or AVI. They stay where they are.").list().io(l!(live.videos)).parity(&["L2"]).words("add video file"),
+    f("wallpaper.file", Wallpaper, "Live wallpaper", "Video", "The video on every screen.").text("").io(s!(live.video)).needs(&["wallpaper.video"]),
+    f("wallpaper.same", Wallpaper, "Live wallpaper", "Same video on every screen", "Off gives each screen its own choice. The same video on two screens is decoded once.")
+        .switch(true)
+        .io(b!(live.same))
+        .needs(&["wallpaper.video"]),
+    f("wallpaper.screens", Wallpaper, "Live wallpaper", "Video per screen", "Which video each screen shows.").list().io(l!(live.screens)).needs(&["wallpaper.video"]),
+    f("wallpaper.fit", Wallpaper, "Live wallpaper", "Fit", "Fill covers the screen and cuts off what sticks out. Fit shows all of it with bars. Stretch changes its shape.")
+        .choice(&[("fill", "Fill"), ("fit", "Fit"), ("stretch", "Stretch")], "fill")
+        .io(e!(live.fit))
+        .needs(&["wallpaper.video"]),
+    f("wallpaper.fps", Wallpaper, "Live wallpaper", "Frames a second at most", "Never more than the video has. 30 costs less.")
+        .choice(&[("30", "30"), ("60", "60")], "30")
+        .io(n!(live.fps))
+        .needs(&["wallpaper.video"])
+        .words("fps frame rate smooth"),
+    f("wallpaper.battery", Wallpaper, "Live wallpaper", "Pause on battery", "The video stands still while the PC runs on its battery. With battery saver it always does.")
+        .switch(true)
+        .full(Def::B(false))
+        .io(b!(live.battery))
+        .needs(&["wallpaper.video"]),
+    f("wallpaper.hue", Wallpaper, "Colour", "Hue", "Turns all colours of the video around the colour wheel.")
+        .slider(-180.0, 180.0, 1.0, "°", 0.0)
+        .io(num!(live.colours.hue))
+        .needs(&["wallpaper.video"])
+        .parity(&["L3"]),
+    f("wallpaper.saturation", Wallpaper, "Colour", "Saturation", "Less makes the video greyer, more makes it more colourful.")
+        .slider(0.0, 200.0, 1.0, "%", 100.0)
+        .io(pct!(live.colours.saturation, 1.0))
+        .needs(&["wallpaper.video"])
+        .parity(&["L3"]),
+    f("wallpaper.brightness", Wallpaper, "Colour", "Brightness", "Makes the whole video darker or lighter.")
+        .slider(-100.0, 100.0, 1.0, "%", 0.0)
+        .io(pct!(live.colours.brightness, 0.0))
+        .needs(&["wallpaper.video"])
+        .parity(&["L3"]),
+    f("wallpaper.contrast", Wallpaper, "Colour", "Contrast", "Less is flatter, more makes darks darker and lights lighter.")
+        .slider(0.0, 200.0, 1.0, "%", 100.0)
+        .io(pct!(live.colours.contrast, 1.0))
+        .needs(&["wallpaper.video"])
+        .parity(&["L3"]),
+    f("wallpaper.as_made", Wallpaper, "Colour", "As made", "Puts all four back to how the video was made.").needs(&["wallpaper.video"]).parity(&["L3"]).words("reset colours"),
+    f(
+        "wallpaper.replace",
+        Wallpaper,
+        "When needed",
+        "Replace a slideshow or Spotlight",
+        "When the video stops, a still picture of it becomes the Windows wallpaper, so that nothing jumps. Your own wallpaper comes back when you switch the video off.",
+    )
+    .switch(false)
+    .io(b!(live.replace))
+    .needs(&["wallpaper.video"]),
+    f("wallpaper.software", Wallpaper, "When needed", "Play without hardware decoding", "When the graphics card cannot decode a video, the processor does it. That uses much more power.")
+        .switch(false)
+        .io(b!(live.software))
+        .needs(&["wallpaper.video"]),
     // Microphone.
     f("mic.dot", Microphone, "Privacy dot", "Privacy dot", "A dot in the island while an app uses the microphone, the camera or records the screen.").switch(true).feature().parity(&["I16"]).planned(),
     f("mic.ignore", Microphone, "Privacy dot", "Apps that never light the dot", "Apps you trust with the microphone and camera.").list().needs(&["mic.dot"]).parity(&["I17"]).planned(),

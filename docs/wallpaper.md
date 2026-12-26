@@ -55,3 +55,49 @@ cargo run -p smooth-platform --release --example wallpaper_spike -- target/clips
 
 Press Win+D during the 30 seconds: the colour wheel runs behind the icons. `--peek` saves what the compositor draws for the desktop
 to `target/clips/peek-*.bmp`, for when other windows cover it.
+
+## The host process
+
+`hyalo --wallpaper-host` is the only Hyalo process with a hardware graphics device. The shell starts it when a video should show and
+ends it by closing its input. Each message is one line of JSON (`crates/core/src/live.rs`):
+
+| Shell sends (`do`) | What it does |
+|---|---|
+| `show` | The screens, each with its video, plus fit, colours, frames a second and where each video was |
+| `run` | Play or pause per screen |
+| `still` | Save the current frame of a screen as a PNG |
+| `check` | Can Windows play this file, how large is it, does the graphics card decode it; writes a small picture |
+| `stats` | Memory and video memory |
+
+It answers (`is`) with `ready`, `playing`, `failed`, `still`, `checked`, `stats` and `lost` (the desktop layer went away and is
+being found again). It ends within about 0.3 s when its input closes, which includes the shell being ended with `taskkill /F`.
+The shell restarts it after a crash, at most 3 times in 10 minutes; after that the feature switches itself off and says why.
+
+When to play, pause and stop is decided by `playback::Timer` in core: paused 1 s after the desktop can no longer be seen
+(covered, full screen, locked, display off, remote session, battery saver, or on battery if wanted), playing again at once,
+and the host ended after 60 s paused. Nothing polls: window events, power broadcasts and session changes wake the decision.
+
+`HYALO_WALLPAPER_BLT=1` makes the host use a blt-model swap chain instead of DirectComposition, for comparing.
+
+## Numbers (release build, one 1080p screen, test clip at 30 fps, measured on the development PC)
+
+Presenting, host process, median over 30 s:
+
+| Way | Working set | CPU (one core) | GPU | dwm CPU on top of idle |
+|---|---|---|---|---|
+| DirectComposition, flip model | 111.7 MB | 6.3 % | 9 % | +4.9 % |
+| Blt model | 111.7 MB | 5.0 % | 10 % | +6.3 % |
+
+Both cost about the same in total (about 11 % of one core with dwm). DirectComposition is kept because it is visible to the
+compositor's own pictures of the desktop and shows nothing until the first frame is drawn, so it never flashes.
+
+Video memory while playing: 162–169 MB. Private memory of the host: about 150–160 MB.
+
+Colours (one Direct2D colour-matrix step, skipped when all four are as made): +13 MB working set, +2.2 % CPU, +3 % GPU,
++11 MB video memory.
+
+200 and 400 rounds of pause and resume: private memory 151.8 → 163.8 → 162.3 MB, handles 709 → 705 → 699. No growth.
+
+Ending the shell with `taskkill /F`: the host was gone after 444 ms, and nothing of ours was left in `Progman`.
+
+With the feature off: no host process and no wallpaper thread (`--probe-idle`).

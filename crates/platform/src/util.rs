@@ -151,6 +151,12 @@ pub struct SystemLook {
     pub contrast: bool,
 }
 /// The memory of this PC, in bytes; 0 if Windows does not say.
+/// Whether this session is shown on another computer through Remote Desktop.
+pub fn remote_session() -> bool {
+    // SAFETY: a plain query.
+    unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+}
+
 pub fn total_memory() -> u64 {
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };

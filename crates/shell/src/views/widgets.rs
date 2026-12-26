@@ -139,7 +139,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let foot = a.cut_bottom(34.0);
             a.cut_bottom(10.0);
             ui.button(foot, None, tr("Personalisation"), Kind::Normal, Act::Url("ms-settings:personalization-background".into()));
-            ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0));
+            let videos = if st.cfg.live.videos.is_empty() { 0.0 } else { 26.0 + st.cfg.live.videos.len().div_ceil(3) as f32 * 88.0 };
+            ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 88.0 + videos));
         }
         Island::Apps => {
             let tasks = st.tasks_on(ui.ctx.monitor);
@@ -546,6 +547,49 @@ pub fn body(ui: &mut Ui, w: &What) {
             }
             let name = smooth_platform::util::file_stem(p);
             ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
+        }
+    }
+    // The live wallpaper's videos: one click shows it behind the icons.
+    let live = &st.cfg.live;
+    if live.videos.is_empty() {
+        return;
+    }
+    let head = a.cut_top(26.0);
+    ui.text(tr("Videos"), rect(head.x, head.y + 4.0, head.w, 18.0), 12.5, 600, ui.c.dim);
+    for row in live.videos.chunks(3) {
+        for (v, r) in row.iter().zip(a.cut_top(88.0).columns(3, 8.0)) {
+            let r = rect(r.x, r.y, r.w, r.h - 8.0);
+            let thumb = st.live.videos.get(v).map(|i| i.thumb.clone()).unwrap_or_default();
+            let missing = !std::path::Path::new(v).is_file();
+            let name = smooth_platform::util::file_stem(v);
+            match (!thumb.is_empty() && !missing).then(|| st.icon(&format!("wall:{thumb}"))).flatten() {
+                Some(b) => ui.p.image(&b, r, 12.0, 1.0),
+                None => {
+                    // No picture: the name, and why when the file is gone.
+                    ui.p.fill(r, 12.0, ui.c.card);
+                    let t = r.inset(10.0, 8.0);
+                    ui.text(&name, rect(t.x, t.bottom() - 34.0, t.w, 17.0), 12.0, 500, if missing { ui.c.faint } else { ui.c.text });
+                    if missing {
+                        ui.text(tr("Missing"), rect(t.x, t.bottom() - 17.0, t.w, 16.0), 11.0, 400, ui.c.dim);
+                    }
+                }
+            }
+            if live.on && *v == live.video {
+                ui.p.stroke(r.inset(1.0, 1.0), 12.0, 2.0, ui.c.accent);
+            }
+            if missing {
+                continue;
+            }
+            let k = v.clone();
+            ui.spot(
+                r,
+                &name,
+                12.0,
+                Act::Set(std::rc::Rc::new(move |c| {
+                    c.live.video = k.clone();
+                    c.live.on = true;
+                })),
+            );
         }
     }
 }

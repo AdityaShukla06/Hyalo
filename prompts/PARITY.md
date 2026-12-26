@@ -158,9 +158,9 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| L1 | A video behind the icons, paused when unseen, memory freed after a minute | new | off | todo |
-| L2 | MP4, MOV, MKV, WebM, WMV, AVI | new | | todo |
-| L3 | Hue, saturation, brightness, contrast, reset | new | | todo |
+| L1 | A video behind the icons, paused when unseen, memory freed after a minute | new | off | done (wallpaper.video; screen changes, sleep and the real still picture untested) |
+| L2 | MP4, MOV, MKV, WebM, WMV, AVI | new | | done (wallpaper.library; only MP4 tried) |
+| L3 | Hue, saturation, brightness, contrast, reset | new | | done (wallpaper.hue … wallpaper.as_made) |
 
 ## Agents and tiles (prompt 12)
 

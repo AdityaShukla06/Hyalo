@@ -10,6 +10,8 @@ pub mod feeds;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
+pub mod live;
+pub mod playback;
 pub mod profiles;
 pub mod quickadd;
 pub mod release;

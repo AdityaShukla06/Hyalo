@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [pl] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
+/// `what out.png [light] [pl] [scale=1.5] [down=400] [wall=picture.jpg] [accent=#rrggbb]`; `down` scrolls a long page; with an accent the
 /// picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -38,6 +38,7 @@ pub fn run(args: &[String]) -> Result<()> {
         smooth_core::i18n::set_polish(has("pl"));
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+        DOWN.store(val("down").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         if let Some(t) = val("text").and_then(|t| t.parse().ok()) {
             st.cfg.access.text = t;
@@ -84,6 +85,9 @@ pub fn run(args: &[String]) -> Result<()> {
         Ok(())
     }
 }
+
+/// How far a long page is scrolled down, in pixels.
+static DOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let page = |s: &str| Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == s);
@@ -431,7 +435,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
-            p.inner(rect(r.x, r.y, r.w, h), |p| {
+            let down = (DOWN.load(std::sync::atomic::Ordering::Relaxed) as f32).min((h - r.h).max(0.0));
+            p.inner(rect(r.x, r.y - down, r.w, h), |p| {
                 let mut ui = Ui::new(p, st, ctx);
                 views::body(&mut ui, w);
                 let o = ui.out;
@@ -673,5 +678,15 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
+    // Two videos for the Wallpaper page: the test clip (with its picture, if one was made) and a missing file.
+    let clip = std::path::Path::new("target/clips/test1080.mp4");
+    let thumb = std::path::Path::new("target/clips/thumb.png");
+    let clip = std::fs::canonicalize(clip).map_or_else(|_| r"C:\Videos\waves.mp4".to_string(), |p| p.display().to_string().trim_start_matches(r"\\?\").to_string());
+    let thumb = std::fs::canonicalize(thumb).map(|p| p.display().to_string().trim_start_matches(r"\\?\").to_string()).unwrap_or_default();
+    st.live.videos.insert(clip.clone(), crate::live::VideoInfo { ok: Some(true), size: [1920, 1080], hardware: true, why: String::new(), thumb });
+    st.live.videos.insert(r"D:\Clips\gone.webm".into(), crate::live::VideoInfo::default());
+    st.live.monitors = vec![(r"\\.\DISPLAY1".into(), 1920, 1080)];
+    st.cfg.live.videos = vec![clip.clone(), r"D:\Clips\gone.webm".into()];
+    st.cfg.live.video = clip;
     st
 }

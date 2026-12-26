@@ -70,6 +70,12 @@ pub enum Msg {
     Picked(Option<(Color, i32, i32, bool)>),
     /// A copy of the settings was chosen to be restored.
     RestoreFrom(String),
+    /// The live wallpaper host (its process id) answered.
+    Live(u32, smooth_core::live::Answer),
+    /// The live wallpaper host ended.
+    LiveEnded(u32),
+    /// Videos were chosen for the library.
+    AddVideos(Vec<String>),
 }
 
 /// A way back to the interface's thread, which it wakes up.

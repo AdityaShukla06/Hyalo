@@ -43,6 +43,15 @@ impl App {
             }
             Act::Profile(p) => self.profile(p),
             Act::Backup => self.backup(),
+            Act::AddVideo => {
+                let link = self.link.clone();
+                smooth_platform::util::thread("pick", move || {
+                    let v = crate::pick::videos();
+                    if !v.is_empty() {
+                        link.send(Msg::AddVideos(v));
+                    }
+                });
+            }
             Act::Restore => {
                 let link = self.link.clone();
                 smooth_platform::util::thread("pick", move || {

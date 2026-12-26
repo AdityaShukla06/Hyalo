@@ -40,6 +40,7 @@ impl App {
             | Act::Undo
             | Act::Backup
             | Act::Restore
+            | Act::AddVideo
             | Act::Restoring(_)
             | Act::Record(_)
             | Act::ClearKey(_)
