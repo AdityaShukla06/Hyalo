@@ -4,7 +4,7 @@
 use crate::jobs::{Link, Msg};
 use crate::{guard, win};
 use smooth_core::i18n::tr;
-use smooth_core::release::{self, Memory, Release, LARGEST, REPO};
+use smooth_core::release::{self, Memory, Release, LARGEST, REPO, UPDATES};
 use smooth_core::store;
 use smooth_platform::util::{sha256, thread};
 use smooth_platform::web;
@@ -44,13 +44,18 @@ pub fn clean() {
 }
 
 /// GitHub shows a private repository only to those who have signed in, and `gh` has, if it is there.
-/// Smooth itself never sees a password or a token.
+/// Hyalo itself never sees a password or a token.
 fn gh(args: &[&str]) -> Option<Vec<u8>> {
     let out = Command::new("gh").arg("api").args(args).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output().ok()?;
     out.status.success().then_some(out.stdout)
 }
 
 pub fn look(link: &Link) {
+    // Off in this build: nothing is asked, and the answer is the same as for a repository without releases.
+    if !UPDATES {
+        link.send(Msg::Release(Answer::Nothing));
+        return;
+    }
     let link = link.clone();
     thread("update", move || {
         let path = format!("repos/{REPO}/releases/latest");
@@ -67,6 +72,10 @@ pub fn look(link: &Link) {
 
 /// Fetch it and put it in place. When that has worked, this program only has to end.
 pub fn fetch(link: &Link, r: Release, trial: bool) {
+    if !UPDATES {
+        link.send(Msg::Updated(Err(tr("Updates are off in this build").into())));
+        return;
+    }
     let link = link.clone();
     thread("update", move || {
         let done = bytes(&link, &r).and_then(|b| replace(&exe(), &b, &r, trial));
@@ -104,7 +113,7 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
         f.sync_all()
     };
     // A folder that belongs to administrators, for example.
-    write().map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
+    write().map_err(|e| format!("{} {e}", tr("Hyalo cannot change its own file:")))?;
     if says(&new).as_deref() != Some(&format!("{} {}", smooth_core::APP, r.version)) {
         let _ = std::fs::remove_file(&new);
         return Err(tr("The new version does not start on this computer").into());
@@ -112,7 +121,7 @@ fn replace(exe: &Path, bytes: &[u8], r: &Release, trial: bool) -> Result<(), Str
     make_room(&old, Duration::from_secs(30));
     // Windows lets a program that is running be renamed, but not overwritten.
     let swapped = std::fs::rename(exe, &old).and_then(|_| std::fs::rename(&new, exe).inspect_err(|_| drop(std::fs::rename(&old, exe))));
-    swapped.map_err(|e| format!("{} {e}", tr("Smooth cannot change its own file:")))?;
+    swapped.map_err(|e| format!("{} {e}", tr("Hyalo cannot change its own file:")))?;
     let mut c = Command::new(&old);
     c.args(["--handover", &std::process::id().to_string(), &r.version.to_string()]).args(trial.then_some("--try"));
     c.creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().map(drop).map_err(|e| {
@@ -160,7 +169,7 @@ pub fn hand_over(pid: u32, version: &str, args: &[String]) {
         smooth_platform::wins::end(pid);
     }
     let me = exe();
-    // smooth.old.exe → smooth.exe
+    // hyalo.old.exe → hyalo.exe
     let exe = me.with_extension("").with_extension("exe");
     if exe == me {
         return;
@@ -193,15 +202,15 @@ mod tests {
     use super::*;
     #[test]
     fn names_of_the_files() {
-        let exe = Path::new(r"C:\Some.folder\smooth.exe");
-        assert_eq!(new(exe), Path::new(r"C:\Some.folder\smooth.new.exe"));
+        let exe = Path::new(r"C:\Some.folder\hyalo.exe");
+        assert_eq!(new(exe), Path::new(r"C:\Some.folder\hyalo.new.exe"));
         assert_eq!(old(exe).with_extension("").with_extension("exe"), exe);
     }
     /// Two updates in a row: the second one waits for the watch of the first to end.
     #[test]
     fn waits_for_a_file_in_use() {
         use std::os::windows::fs::OpenOptionsExt;
-        let old = std::env::temp_dir().join(format!("smooth-room-{}.exe", std::process::id()));
+        let old = std::env::temp_dir().join(format!("hyalo-room-{}.exe", std::process::id()));
         std::fs::write(&old, "the one before").unwrap();
         let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&old).unwrap();
         make_room(&old, Duration::from_millis(100));
@@ -217,9 +226,9 @@ mod tests {
     /// Something that is not the program must leave the running one alone.
     #[test]
     fn a_wrong_file_changes_nothing() {
-        let dir = std::env::temp_dir().join(format!("smooth-update-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("hyalo-update-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let exe = dir.join("smooth.exe");
+        let exe = dir.join("hyalo.exe");
         std::fs::write(&exe, "the old one").unwrap();
         let r = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum: String::new(), page: String::new() };
         assert!(replace(&exe, b"not a program", &r, false).is_err());
