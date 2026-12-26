@@ -60,7 +60,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, 15.0, 600, c.text);
     let search = nav.cut_top(40.0 * t.min(1.3)).inset(0.0, 3.0);
-    ui.field(search, Field::Settings, tr("Find a setting"), Some(g::SEARCH), 13.0 * t);
+    ui.field(search, Field::Settings, tr("Find a setting"), Some(g::SEARCH), 13.0 * t.min(1.25));
     nav.cut_top(6.0);
     let row = (34.0 * t).max(34.0).min(nav.h / Page::ALL.len() as f32);
     for x in Page::ALL {
@@ -81,8 +81,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     }
     ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
     let mut a = a.inset(26.0, 16.0);
-    let mut head = a.cut_top(42.0 * t.min(1.4));
-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    let head = a.cut_top(42.0 * t.min(1.4));
     let q = ui.st.draft(Field::Settings).trim().to_string();
     let title = if q.is_empty() { tr(p.title()).to_string() } else { format!("{} “{q}”", tr("Settings for")) };
     ui.text(&title, head, 20.0 * t, 600, c.text);
@@ -123,6 +122,14 @@ struct Extra<'x> {
 }
 
 impl List<'_, '_, '_> {
+    /// The island as it looks with these settings.
+    fn preview(&mut self) {
+        let h = super::preview::height(self.ui.st, self.ui.p.shared(), self.a.w - 32.0);
+        let r = self.a.cut_top(h + 6.0);
+        if !self.dry {
+            super::preview::draw(self.ui, rect(r.x, r.y, r.w, h));
+        }
+    }
     fn section(&mut self, s: &str) {
         self.a.cut_top(10.0);
         let r = self.a.cut_top(26.0 * self.t);
@@ -509,6 +516,8 @@ fn keys(l: &mut List) {
         if let Some((a, b)) = clashes.iter().find(|(a, b)| *a == s.id || *b == s.id) {
             let other = if *a == s.id { b } else { a };
             sub = format!("{sub} {} “{}”.", tr("Same keys as"), shortcuts::find(other).map_or("", |o| tr(o.title)));
+        } else if st.taken.contains(&s.id) {
+            sub = format!("{sub} {}", tr("Windows or another program already uses these keys, so they do nothing now."));
         } else if now.as_deref().is_some_and(shortcuts::windows_owns) {
             sub = format!("{sub} {}", tr("Windows uses these keys too."));
         }
@@ -575,6 +584,9 @@ fn rows(l: &mut List, p: Page) {
     }
     if p == Page::All {
         return all(l);
+    }
+    if super::preview::shows(st, p) {
+        l.preview();
     }
     let mut section = "";
     for f in reg::page(p) {

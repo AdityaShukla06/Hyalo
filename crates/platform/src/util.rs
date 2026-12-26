@@ -150,6 +150,17 @@ pub struct SystemLook {
     /// A contrast theme is on.
     pub contrast: bool,
 }
+/// The memory of this PC, in bytes; 0 if Windows does not say.
+pub fn total_memory() -> u64 {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: fills a local of the size it is told.
+    match unsafe { GlobalMemoryStatusEx(&mut m) } {
+        Ok(()) => m.ullTotalPhys,
+        Err(_) => 0,
+    }
+}
+
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {

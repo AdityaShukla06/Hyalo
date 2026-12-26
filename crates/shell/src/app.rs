@@ -81,6 +81,8 @@ pub enum Tick {
     Trim,
     /// `--probe-idle`: switch everything off if asked, then report what still runs.
     Probe,
+    /// The song of the preview in the settings moved on.
+    Preview,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
@@ -145,6 +147,8 @@ pub struct Run {
     pub screens: u32,
     /// `--probe-idle`: 1 reports what runs, 2 switches every feature off first.
     pub probe: u8,
+    /// `--settings`: open the settings window at the start.
+    pub settings: bool,
 }
 
 pub struct App {
@@ -203,6 +207,9 @@ pub struct App {
     said: (String, Instant),
     /// How many times in a row the screens could not be set up.
     failed: u32,
+    /// Keys registered with Windows, and for which shortcuts.
+    hot: Vec<i32>,
+    hot_for: Option<Vec<(usize, smooth_core::shortcuts::Combo)>>,
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
@@ -217,6 +224,9 @@ pub struct App {
     pub taking: Option<crate::clips::Taking>,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
+    /// The ordinary settings window, while it is open, and whether it should show its mark.
+    pub window: Option<crate::window::Prefs>,
+    pub reveal_window: bool,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -265,6 +275,7 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
+        st.ram = util::total_memory();
         // Windows keeps the truth about starting with it; the file follows.
         st.cfg.general.autostart = st.autostart;
         let to = Services {
@@ -318,6 +329,8 @@ impl App {
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
+            hot: vec![],
+            hot_for: None,
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
@@ -327,6 +340,8 @@ impl App {
             sketch: None,
             taking: None,
             reveal: false,
+            window: None,
+            reveal_window: false,
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
@@ -442,6 +457,9 @@ impl App {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         }
+        if let Some(t) = self.tick_window(now) {
+            next = Some(next.map_or(t, |n| n.min(t)));
+        }
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
@@ -457,6 +475,7 @@ impl App {
                 let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
             }
         }
+        self.refresh_window(dirty);
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {
@@ -701,11 +720,15 @@ impl App {
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
+                    if self.window.is_none() {
+                        self.gfx.shared.forget();
+                    }
                     self.gfx.trim();
                     util::give_back();
                 }
             }
             Tick::TrayClick => self.tray_click = None,
+            Tick::Preview => self.dirty |= topic::VIEW,
             Tick::TrayMenu => self.tray_foreground(true),
         }
     }
@@ -713,6 +736,9 @@ impl App {
     // What the system says.
 
     fn event(&mut self, e: Ev) {
+        if self.window_event(&e) {
+            return;
+        }
         match e {
             Ev::Active(h, on) => {
                 if !self.screens.iter().any(|s| s.input == h) {
@@ -781,6 +807,7 @@ impl App {
                 self.save();
             }
             Ev::Call(Call::Quit) => self.quit(),
+            Ev::Hotkey(id) => self.hotkey(id),
             Ev::Call(Call::Show) => self.open(What::Settings(self.st.last_page()), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
             Ev::Drag(h, at) => self.dragged(h, at),
@@ -1162,6 +1189,7 @@ impl App {
             let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
             let _ = s.restyle(&self.st, self.motion, solid, wall);
         }
+        self.restyle_window();
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
@@ -1249,7 +1277,9 @@ impl App {
         } else {
             keys::stop();
         }
-        if on && g.replace_taskbar {
+        let replace = g.replace_taskbar;
+        self.register_keys();
+        if on && replace {
             taskbar::hide();
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
@@ -1380,6 +1410,7 @@ impl App {
             if game {
                 self.close(false);
                 keys::stop();
+                self.register_keys();
             } else {
                 self.take_over();
             }
@@ -1515,6 +1546,16 @@ impl App {
 
     /// Open a panel. `from`: what it belongs to; found out when not given.
     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+        // The settings have a window of their own.
+        if let What::Settings(p) = what {
+            if self.window.as_ref().is_none_or(|w| w.page != p) {
+                self.prepare(&what);
+            }
+            if self.shown.panel.is_some() {
+                self.close(false);
+            }
+            return self.show_settings(p);
+        }
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
@@ -2021,6 +2062,7 @@ impl App {
             self.look_around();
         }
         self.services();
+        self.register_keys();
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
@@ -2059,6 +2101,66 @@ impl App {
     }
 
     /// Start the threads that switched-on features need, and end those of features that are off.
+    /// Hand the hook the shortcuts it should leave alone, and register the rest with Windows. Nothing is
+    /// registered while no shortcut needs it, or while a game has the keyboard.
+    pub fn register_keys(&mut self) {
+        use smooth_core::shortcuts;
+        keys::OFF.store(shortcuts::hook_off(&self.st.cfg), Relaxed);
+        let want = if self.game { vec![] } else { shortcuts::hotkeys(&self.st.cfg) };
+        if self.hot_for.as_ref() == Some(&want) {
+            return;
+        }
+        for id in self.hot.drain(..) {
+            win::unhotkey(self.host, id);
+        }
+        self.st.taken.clear();
+        for (i, combo) in &want {
+            let Some((mods, vk)) = shortcuts::hotkey(combo) else { continue };
+            let id = *i as i32 + 1;
+            if win::hotkey(self.host, id, mods, vk) {
+                self.hot.push(id);
+            } else {
+                self.st.taken.push(shortcuts::ALL[*i].id);
+            }
+        }
+        self.hot_for = Some(want);
+        self.dirty |= topic::VIEW;
+    }
+    /// Keys registered for a shortcut were pressed.
+    fn hotkey(&mut self, id: i32) {
+        let Some(s) = (id as usize).checked_sub(1).and_then(|i| smooth_core::shortcuts::ALL.get(i)) else { return };
+        let toggle = |a: &mut App, w: What| {
+            if a.panel() == Some(&w) && !a.soft {
+                a.close(true)
+            } else {
+                a.open(w, Some(a.here()), None)
+            }
+        };
+        let at = self.keyboard();
+        match s.id {
+            "quick" => self.key(keys::Key::Quick),
+            "background" => self.key(keys::Key::Tray),
+            "search" => self.key(keys::Key::Search),
+            "clips" => self.key(keys::Key::Clips),
+            "island.open" | "island.calendar" | "island.notifications" => toggle(self, What::Home),
+            "island.todo" => {
+                self.open(What::Home, Some(self.here()), None);
+                self.act(Act::Tab(Tab::Todo), at);
+            }
+            "island.play" => self.act(Act::Media(media::Cmd::Toggle), at),
+            "island.next" => self.act(Act::Media(media::Cmd::Next), at),
+            "island.previous" => self.act(Act::Media(media::Cmd::Prev), at),
+            "island.timer" => {
+                let s = self.st.cfg.home.focus_minutes * 60;
+                self.act(Act::Timer(s), at);
+            }
+            "island.focus" => self.act(Act::Focus, at),
+            "island.dnd" => self.set(|c| c.alerts.do_not_disturb ^= true),
+            "settings.open" => self.open(What::Settings(self.st.last_page()), None, None),
+            _ => {}
+        }
+    }
+
     pub fn services(&mut self) {
         use smooth_core::features::effective;
         let c = &self.st.cfg;
@@ -2188,6 +2290,10 @@ pub fn start(run: Run) -> Result<()> {
         unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
     // For dragging things onto the bar.
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
-    App::new(run)?.main_loop();
+    let mut app = App::new(run)?;
+    if run.settings {
+        app.show_settings(app.st.last_page());
+    }
+    app.main_loop();
     Ok(())
 }

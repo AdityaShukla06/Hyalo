@@ -31,7 +31,8 @@ impl App {
                 self.st.drafts.insert(Field::Settings, TextBox::default());
                 self.st.mark = Some(id);
                 self.open(What::Settings(p), None, None);
-                self.reveal = true;
+                self.reveal_window = true;
+                self.dirty |= topic::VIEW;
             }
             Act::AllOff => self.wholesale(reg::all_off),
             Act::Defaults => self.wholesale(|c| reg::apply_tier(c, Tier::Balanced)),

@@ -124,6 +124,43 @@ pub enum Slide {
     Seek,
     /// A slider of the registry.
     Feature(&'static str),
+    /// Where the song of the preview is.
+    Preview,
+}
+
+/// What the island in the preview can be asked to do. It plays made-up songs and touches nothing real.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pv {
+    Open(bool),
+    Play,
+    Next,
+    Prev,
+}
+
+/// The song the preview plays.
+#[derive(Clone, Copy, Debug)]
+pub struct Preview {
+    pub open: bool,
+    pub playing: bool,
+    pub song: usize,
+    /// Seconds into the song at `at`.
+    pub position: f64,
+    pub at: Instant,
+}
+impl Default for Preview {
+    fn default() -> Self {
+        Preview { open: false, playing: true, song: 0, position: 83.0, at: Instant::now() }
+    }
+}
+/// Made-up songs: title, artist, length in seconds.
+pub const SONGS: [(&str, &str, f64); 3] = [("Northern Lights", "The Quiet Hours", 214.0), ("Paper Boats", "Low Tide Club", 187.0), ("Slow Orbit", "Mira Vale", 242.0)];
+impl Preview {
+    /// Seconds into the song now.
+    pub fn now(&self) -> f64 {
+        let len = SONGS[self.song % SONGS.len()].2;
+        let p = if self.playing { self.position + self.at.elapsed().as_secs_f64() } else { self.position };
+        p.rem_euclid(len)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,6 +268,8 @@ pub enum Act {
     Record(Option<&'static str>),
     ClearKey(&'static str),
     ResetKey(&'static str),
+    /// Something done to the island in the preview of the settings.
+    Preview(Pv),
     Autostart(bool),
     ClaudeSetup,
     /// Ask for a new version now.
@@ -440,9 +479,14 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    /// Memory of this PC in bytes, for the first start to suggest a level.
+    pub ram: u64,
+    /// Shortcuts whose keys Windows would not give us, because something else has them.
+    pub taken: Vec<&'static str>,
     // The settings window.
     /// The setting a search led to, lit up.
     pub mark: Option<&'static str>,
+    pub preview: Preview,
     /// The settings before the last profile, restore or reset, and how many changed.
     pub undo: Option<(Config, usize)>,
     pub profiles: smooth_core::profiles::Profiles,
@@ -532,7 +576,10 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            ram: 0,
+            taken: vec![],
             mark: None,
+            preview: Preview::default(),
             undo: None,
             profiles: Default::default(),
             recording: None,

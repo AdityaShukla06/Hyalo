@@ -19,13 +19,13 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | G7 | Save all settings as a named profile, switch, rename, delete | new | | done (general.profiles) |
 | G8 | Save a copy of all settings to a file and restore it | new | | done (general.backup, general.restore) |
 | G9 | Search in the settings | new | | done (general.search) |
-| G10 | Live preview of the island in the settings, resting and open, usable | new | | todo |
+| G10 | Live preview of the island in the settings, resting and open, usable | new | | done (general.preview) |
 
 ## Accessibility (prompt 02)
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| C1 | Text size: same as Windows or chosen | partly | Windows | todo |
+| C1 | Text size: same as Windows or chosen | partly | Windows | partly (access.text: settings and first start; bar and panels not yet) |
 | C2 | Higher contrast text | new | Windows | done (access.contrast) |
 | C3 | Reduce motion | has | Windows | done (access.motion) |
 | C4 | Keep notices twice as long | partly | off | done (access.longer) |
@@ -177,7 +177,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| K1 | A page with every shortcut, each can be changed, cleared or reset, conflicts shown | partly | | todo |
+| K1 | A page with every shortcut, each can be changed, cleared or reset, conflicts shown | partly | | done (keys.table) |
 
 ## Performance (prompt 13)
 

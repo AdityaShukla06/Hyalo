@@ -10,6 +10,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -53,6 +54,11 @@ pub enum Ev {
     Drop(isize, Vec<String>, Option<String>),
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),
+    /// The settings window changed size, or was asked to close.
+    Resized(isize),
+    Closed(isize),
+    /// Keys registered with Windows were pressed.
+    Hotkey(i32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +182,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 return DefWindowProcW(h, m, w, l);
             }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
+            WM_HOTKEY => push(Ev::Hotkey(w.0 as i32)),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
             WM_POWERBROADCAST => match w.0 as u32 {
@@ -216,6 +223,135 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
 }
 
 pub const CLASS: PCWSTR = w!("HyaloShell");
+const PAGE: PCWSTR = w!("HyaloSettings");
+
+/// The settings window: an ordinary one, with a frame, minimise and resize. Its mouse and keys go the way
+/// of the others; what makes it a window goes to Windows.
+unsafe extern "system" fn page_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: called by Windows on our thread with a window of ours; `proc` only writes events down.
+    unsafe {
+        match m {
+            // The frame keeps its own cursors for resizing.
+            WM_SETCURSOR if (l.0 & 0xffff) as u32 != HTCLIENT => DefWindowProcW(h, m, w, l),
+            WM_MOUSEMOVE | 0x02A3 | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_CAPTURECHANGED | WM_MOUSEWHEEL
+            | WM_SETCURSOR | WM_CHAR | WM_GETOBJECT => proc(h, m, w, l),
+            WM_KEYDOWN => {
+                push(Ev::Key(w.0 as u16));
+                LRESULT(0)
+            }
+            // Alt with a key, so that it can be recorded; Alt+F4 and Alt+Space still work.
+            WM_SYSKEYDOWN => {
+                push(Ev::Key(w.0 as u16));
+                DefWindowProcW(h, m, w, l)
+            }
+            // No menu: no beep for Alt with a letter.
+            WM_SYSCHAR => LRESULT(0),
+            WM_ACTIVATE => {
+                push(Ev::Active(id(h), w.0 & 0xffff != WA_INACTIVE as usize));
+                DefWindowProcW(h, m, w, l)
+            }
+            WM_SIZE => {
+                push(Ev::Resized(id(h)));
+                LRESULT(0)
+            }
+            WM_CLOSE => {
+                push(Ev::Closed(id(h)));
+                LRESULT(0)
+            }
+            WM_GETMINMAXINFO => {
+                let i = &mut *(l.0 as *mut MINMAXINFO);
+                let k = GetDpiForWindow(h).max(96) as i32;
+                i.ptMinTrackSize = POINT { x: 640 * k / 96, y: 460 * k / 96 };
+                LRESULT(0)
+            }
+            WM_DPICHANGED => {
+                let r = &*(l.0 as *const RECT);
+                let _ = SetWindowPos(h, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                push(Ev::Resized(id(h)));
+                LRESULT(0)
+            }
+            _ => DefWindowProcW(h, m, w, l),
+        }
+    }
+}
+
+/// Make the settings window, `w`×`h` units, in the middle of the screen with the pointer. Not shown yet.
+pub fn page_window(title: &str, w: f32, h: f32) -> Result<isize> {
+    // SAFETY: plain window creation on our thread; every handle passed is ours or null.
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let icon = LoadIconW(Some(hi.into()), PCWSTR(1 as _)).ok();
+        let wc = WNDCLASSW { lpfnWndProc: Some(page_proc), hInstance: hi.into(), lpszClassName: PAGE, hCursor: LoadCursorW(None, IDC_ARROW)?, hIcon: icon.unwrap_or_default(), ..Default::default() };
+        // A second registration fails, which is fine.
+        RegisterClassW(&wc);
+        let mut p = POINT::default();
+        let _ = GetCursorPos(&mut p);
+        let mon = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(mon, &mut mi);
+        let mut dpi = (96u32, 96u32);
+        let _ = windows::Win32::UI::HiDpi::GetDpiForMonitor(mon, windows::Win32::UI::HiDpi::MDT_EFFECTIVE_DPI, &mut dpi.0, &mut dpi.1);
+        let k = dpi.0.max(96) as f32 / 96.0;
+        let a = mi.rcWork;
+        let (pw, ph) = (((w * k) as i32).min(a.right - a.left - 40), ((h * k) as i32).min(a.bottom - a.top - 40));
+        let mut r = RECT { left: 0, top: 0, right: pw, bottom: ph };
+        let _ = windows::Win32::UI::HiDpi::AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, false, WS_EX_NOREDIRECTIONBITMAP, dpi.0);
+        let (fw, fh) = (r.right - r.left, r.bottom - r.top);
+        let (x, y) = (a.left + (a.right - a.left - fw) / 2, a.top + (a.bottom - a.top - fh) / 2);
+        let hw = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP, PAGE, &HSTRING::from(title), WS_OVERLAPPEDWINDOW, x, y, fw, fh, None, None, Some(hi.into()), None)?;
+        let dark = BOOL(!smooth_platform::util::system_look().dark as i32 ^ 1);
+        use windows::Win32::Graphics::Dwm::*;
+        let _ = DwmSetWindowAttribute(hw, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+        Ok(id(hw))
+    }
+}
+/// The inside of a window, in pixels.
+pub fn client(h: isize) -> (i32, i32) {
+    let mut r = RECT::default();
+    // SAFETY: reads the size of a window of ours into a local.
+    unsafe {
+        let _ = GetClientRect(hwnd(h), &mut r);
+    }
+    (r.right - r.left, r.bottom - r.top)
+}
+/// How many pixels one unit is in that window.
+pub fn scale_of(h: isize) -> f32 {
+    // SAFETY: asks about a window of ours.
+    unsafe { GetDpiForWindow(hwnd(h)).max(96) as f32 / 96.0 }
+}
+/// Show it and give it the keyboard; a minimised one comes back.
+pub fn bring(h: isize) {
+    // SAFETY: works on a window of ours.
+    unsafe {
+        if IsIconic(hwnd(h)).as_bool() {
+            let _ = ShowWindow(hwnd(h), SW_RESTORE);
+        } else {
+            let _ = ShowWindow(hwnd(h), SW_SHOW);
+        }
+        smooth_platform::util::earn_foreground();
+        let _ = SetForegroundWindow(hwnd(h));
+    }
+}
+/// Ask Windows for keys; `false` when something else has them.
+pub fn hotkey(host: isize, id: i32, mods: u32, vk: u32) -> bool {
+    // SAFETY: registers keys for a window of ours on this thread.
+    unsafe { RegisterHotKey(Some(hwnd(host)), id, HOT_KEY_MODIFIERS(mods), vk).is_ok() }
+}
+pub fn unhotkey(host: isize, id: i32) {
+    // SAFETY: gives back keys this window registered.
+    unsafe {
+        let _ = UnregisterHotKey(Some(hwnd(host)), id);
+    }
+}
+/// The theme of the frame follows ours.
+pub fn dark_frame(h: isize, dark: bool) {
+    let on = BOOL(dark as i32);
+    // SAFETY: sets one attribute of a window of ours from a local.
+    unsafe {
+        use windows::Win32::Graphics::Dwm::*;
+        let _ = DwmSetWindowAttribute(hwnd(h), DWMWA_USE_IMMERSIVE_DARK_MODE, &on as *const _ as _, 4);
+    }
+}
 const HOST: PCWSTR = w!("HyaloShellHost");
 
 pub fn register() -> Result<()> {

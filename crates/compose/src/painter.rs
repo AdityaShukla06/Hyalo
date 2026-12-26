@@ -119,6 +119,11 @@ impl Shared {
             Ok(l)
         }
     }
+    /// Let go of measured texts and text formats, for example after a big page was closed.
+    pub fn forget(&self) {
+        self.widths.borrow_mut().clear();
+        self.formats.borrow_mut().clear();
+    }
     /// Width and height of one line, or of a wrapped paragraph.
     pub fn measure(&self, text: &str, size: f32, weight: u16, wrap: Option<f32>) -> (f32, f32) {
         let key = (text.to_string(), (size * 100.0) as u32, weight);

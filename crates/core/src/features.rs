@@ -473,8 +473,7 @@ pub static ALL: &[Feature] = &[
         .switch(true)
         .io(b!(general.preview))
         .feature()
-        .parity(&["G10"])
-        .planned(),
+        .parity(&["G10"]),
     f("general.profiles", General, "Settings", "Profiles", "Keep all settings under a name and switch between them. Your to-dos, notes, pins, clipboard and accounts stay as they are.")
         .parity(&["G7"])
         .words("preset save switch"),
@@ -1020,6 +1019,16 @@ pub fn apply_tier(c: &mut Config, t: Tier) {
     c.repair();
 }
 
+/// The level to suggest at the first start: Lite with 8 GB of memory or less.
+pub fn suggested_tier(ram: u64) -> Tier {
+    // Windows reports a little less than what is built in.
+    if ram != 0 && ram <= 8 * 1024 * 1024 * 1024 + 512 * 1024 * 1024 {
+        Tier::Lite
+    } else {
+        Tier::Balanced
+    }
+}
+
 /// The ids whose values differ.
 pub fn changes(a: &Config, b: &Config) -> Vec<&'static str> {
     ALL.iter().filter(|f| f.kind != Kind::Action && f.get(a) != f.get(b)).map(|f| f.id).collect()
@@ -1066,6 +1075,16 @@ pub fn page(p: Page) -> impl Iterator<Item = &'static Feature> {
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    #[test]
+    fn small_pcs_are_offered_lite() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(suggested_tier(4 * GB), Tier::Lite);
+        assert_eq!(suggested_tier(8 * GB - 300 * 1024 * 1024), Tier::Lite);
+        assert_eq!(suggested_tier(16 * GB), Tier::Balanced);
+        // Not known: nothing special.
+        assert_eq!(suggested_tier(0), Tier::Balanced);
+    }
 
     #[test]
     fn ids_are_unique_and_texts_fit() {

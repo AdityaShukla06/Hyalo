@@ -35,6 +35,9 @@ pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+/// Shortcuts left to Windows although their group is on, because they were cleared or moved: in the
+/// order of `smooth_core::shortcuts::HOOKED`.
+pub static OFF: AtomicU32 = AtomicU32::new(0);
 /// Set by the shell while the window switcher is open.
 pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
@@ -80,6 +83,12 @@ struct On {
     volume: bool,
     clips: bool,
     switching: bool,
+    off: u32,
+}
+impl On {
+    fn has(&self, bit: u32) -> bool {
+        self.off & 1 << bit == 0
+    }
 }
 
 /// The modifiers as Windows sees them.
@@ -137,7 +146,7 @@ impl Machine {
                     }
                 } else {
                     self.win = false;
-                    if !self.used && (on.win || self.kept) {
+                    if !self.used && (on.win && on.has(0) || self.kept) {
                         out.mask = true;
                         if !self.kept {
                             out.key = Some(Key::Win);
@@ -180,7 +189,7 @@ impl Machine {
                 return Verdict { swallow: true, mask: false, key: (down && !(was && k == Key::Mute)).then_some(k) };
             }
         }
-        if v == VK_TAB && self.alt && !self.win && on.alt_tab {
+        if v == VK_TAB && self.alt && !self.win && on.alt_tab && on.has(7) {
             self.alt_kept = true;
             return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
         }
@@ -191,13 +200,13 @@ impl Machine {
         if self.win {
             if !self.alt && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
                 let k = match vk {
-                    0x56 if on.clips && !self.shift => Some(Key::Clips),
+                    0x56 if on.clips && on.has(6) && !self.shift => Some(Key::Clips),
                     _ if !on.win => None,
-                    0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
-                    0x41 if !self.shift => Some(Key::Quick),
-                    0x42 if !self.shift => Some(Key::Tray),
+                    0x31..=0x39 if on.has(if self.shift { 2 } else { 1 }) => Some(Key::App(vk as usize - 0x31, self.shift)),
+                    0x41 if !self.shift && on.has(3) => Some(Key::Quick),
+                    0x42 if !self.shift && on.has(4) => Some(Key::Tray),
                     // Win+Shift+S is a screenshot and stays with Windows.
-                    0x53 | 0x51 if !self.shift => Some(Key::Search),
+                    0x53 | 0x51 if !self.shift && on.has(5) => Some(Key::Search),
                     _ => None,
                 };
                 if let Some(k) = k {
@@ -246,7 +255,8 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                let on =
+                    On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed), off: OFF.load(Relaxed) };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -328,7 +338,24 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false };
+    const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false, off: 0 };
+
+    #[test]
+    fn cleared_shortcuts_go_to_windows() {
+        // Win alone cleared: Windows opens its own Start, and Win+3 still opens our third app.
+        let on = On { off: 1, ..ALL };
+        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (LWIN, false)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
+        let v = run(&mut Machine::default(), &on, &[(LWIN, true), (0x33, true), (0x33, false), (LWIN, false)]);
+        assert_eq!(v[1].key, Some(Key::App(2, false)));
+        assert_eq!(v[3], Verdict { swallow: false, mask: true, key: None });
+        // Win+A moved elsewhere: Windows gets it.
+        let v = run(&mut Machine::default(), &On { off: 1 << 3, ..ALL }, &[(LWIN, true), (0x41, true), (0x41, false), (LWIN, false)]);
+        assert!(v.iter().all(|v| v.key.is_none() && !v.swallow));
+        // Alt+Tab cleared.
+        let v = run(&mut Machine::default(), &On { off: 1 << 7, ..ALL }, &[(ALT, true), (TAB, true)]);
+        assert!(v.iter().all(|v| *v == Verdict::default()));
+    }
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -412,7 +439,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false };
+        let off = On { win: false, alt_tab: false, volume: false, clips: false, switching: false, off: 0 };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }

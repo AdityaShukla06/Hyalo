@@ -1,34 +1,25 @@
-# Handoff: prompt 02 (the control centre), part 1 of 2
+# Handoff: prompt 02 (the control centre), leftovers
 
-Delete this file when prompt 02 is finished.
+Prompt 02 is done except for the items below. Delete this file when they are done or moved to a later prompt.
 
-## Done
-- Step 0: rules 10–12 and the "Long sessions" note are in CLAUDE.md. Prompt 01's gate was checked: tests pass, `UPDATES` is false, the baseline file is there.
-- **Registry** (`crates/core/src/features.rs`): every Smooth setting plus every PARITY row; planned rows keep their values in `Config::more`. It has tests for unique ids, descriptions of 20–240 characters, needs that exist and have no circles, set-then-get for every entry (also after saving), every PARITY row covered, defaults equal `Config::default()`, everything off and back to defaults, levels, search ("blur", "mute", "startup"), and old config files loading.
-- **Shortcuts table** (`core/src/shortcuts.rs`): record, clear, reset, clashes with each other, and a list of known Windows keys. Tested.
-- **Profiles and backup** (`core/src/profiles.rs`): profiles leave data alone. Neither a profile nor a copy holds secrets (calendar addresses, https limit sources). Restore refuses foreign files and files from newer versions. Tested.
-- **Settings view**: all rows come from the registry. It has search with "Show" (jumps and lights up the row), the All features page (Turn everything off / Back to defaults, with Undo), profiles (save, use, copy, rename, delete, with Undo), Save a copy (to Documents) and Restore (asks first, keeps `config.before-restore.toml`). The Keys page records, clears and resets. Tags show "Uses internet", "Costs more" and "Coming"; a setting greys out with "Needs …" when what it needs is off. The page used last is remembered.
-- **Accessibility**: text size (settings window only, see below), higher contrast (`Palette::contrast`, follows Windows contrast themes), reduce motion (follows Windows, on or off), keep notices longer (doubles every notice).
-- **Off means off**: the notifications thread (it polled every 1.5 s), music, the clipboard thread and listener, and the stats thread now start and stop with their settings. The 2-second window look runs only while something can hide the bar. Limits are read only when they are shown or warned about. The update clean-up timer runs only when an update left files.
-- `--try --probe-idle [off]` writes `probe.txt` in `HYALO_HOME`.
+## Done in part 2
+- **Settings window** (`crates/shell/src/window.rs`, `win.rs::page_window`): an ordinary window with title, icon, minimise, maximise, resize and Alt+Tab. Only one is open at a time. It opens on a second start, with `--settings` (from the running copy, or a new one), from the bar menu and from the gear in the open island, on the page used last. Input goes through `App::window_event`. The screen reader tree is published for it too (`uia::publish`). Closing drops the window, its target and its surface, then trims.
+- **First start** (`views/welcome.rs`): three steps. 1: Lite, Balanced or Full; with 8 GB of RAM or less, Lite is marked "Suggested for this PC" (`features::suggested_tier`, tested). 2: replace the taskbar or keep it. 3: done, with Start with Windows.
+- **Shortcuts at runtime (K1)**: `keys::OFF` tells the hook which of its shortcuts were cleared or moved (`shortcuts::hook_off`). Recorded keys and island actions are registered with `RegisterHotKey` on the host window (`shortcuts::hotkeys`, `App::register_keys`). Keys Windows refuses are shown on the Keys page as taken. Alt combinations can be recorded.
+- **Live preview (G10)** (`views/preview.rs`): on the Accessibility, Look and Island pages. It draws the real pill and the real open island from a made-up state, with three made-up songs and a cover painted from the accent. Resting and Open buttons switch between the two; play, next, previous and scrub act only on the preview. It advances once a second, only while it is playing, on one of those pages and with the window in front.
 
-## Next (part 2)
-1. **The settings window** (step 3): an ordinary top-level window (title, icon, minimise, resize, Alt+Tab), one at a time. It opens on a second start, `--settings`, the bar menu and a gear in the open island. Plan: a new window class in `win.rs` with WS_OVERLAPPEDWINDOW, a `DesktopWindowTarget` on it, and one `Surface` with `Backdrop::Solid` drawing `What::Settings`. Route its `Ev::Move/Press/Key` to that surface (input.rs is keyed by the overlay's input windows today). Closing must free its surfaces (within 2 MB of before). Today the settings are still the sheet in the middle of the bar's overlay.
-2. **Live preview (G10)**: `general.preview` is planned until this exists. Use the same view code with made-up data (`render.rs::demo` has the data), our own cover, and resting/open buttons.
-3. **First start** (step 8): three steps (Lite/Balanced/Full with one line each, replace the taskbar or not, done); suggest Lite at 8 GB of RAM or less. `views/welcome.rs` is the place; apply with `features::apply_tier`.
-4. **Shortcuts at runtime (K1)**: the page and the config work, but the hook still uses its fixed keys. To do: one flag per hook shortcut in `platform/keys.rs` (Win+A/B/S/V can then be cleared one by one), and `RegisterHotKey` on the host window for recorded keys and island actions. A failed registration is the clash "Windows tells us" about.
-5. **Text size everywhere (C1)**: only the settings view scales its text now. The panels and islands use fixed sizes.
-6. **Translations**: the new `tr("…")` texts in the shell have Polish lines. The registry's titles and descriptions (about 400 texts) have none yet, so they show in English when Polish is chosen. Add them, and a test that every registry text is known.
-7. Renders still to make: General, Look and All features in dark and light, at 200% and with higher contrast. Made so far: general (dark, 200%), look (dark, light with contrast), all (light), keys, accessibility.
-8. PARITY rows still open from this prompt: G10, C1, K1.
-
-## Open problems
-- After switching everything off at runtime, the process keeps 2 more unnamed threads than an empty start (23 against 21). These are Windows pool threads left by the WinRT media and notification APIs, which our code does not own. The named threads and the timers match exactly.
-- The privacy thread (microphone and camera dot) always runs. It waits on a registry notification and never polls. Its switch `mic.dot` is planned for prompt 06.
+## Left
+1. **Text size everywhere (C1)**: only the settings window and the first start scale their text (up to 200%). The bar and the panels use fixed sizes. PARITY says "partly".
+2. **Polish for the registry**: about 400 titles and descriptions show in English when Polish is chosen. Add them, plus a test that every registry text has a translation.
+3. **Memory after closing the settings window**: in the release build, three open-and-close cycles leave it 2.5 MB above a fresh start (30.7 to 33.2 MB private). The target is 2 MB. In the fast build the first close came back within 0.2 MB, and ten cycles showed no growth. What remains is probably DirectWrite and Direct3D caches.
+4. Not checked: a recorded key that another program already holds (should show "already uses these keys"), screen reader use of the window, and a second monitor with a different DPI.
 
 ## Numbers (release, `--try`, idle, this machine)
 | | PWS med MB | Private med MB | CPU med % |
 |---|---|---|---|
 | Baseline (prompt 01) | 21.6 | 31.4 | 1.55 |
-| Prompt 02, defaults | 20.5 | 29.7 | 1.54 |
-| Prompt 02, everything off | 17.5 | 26.6 | 0 |
+| Prompt 02 part 1, defaults | 20.5 | 29.7 | 1.54 |
+| Prompt 02 part 2, defaults | 20.5–20.6 | 30.6–30.7 | 1.48 |
+| Part 2, after three opens of the settings window | 22.4 | 33.2 | 1.53 |
+| Settings window open | | about 50 | |
+| Prompt 02 part 1, everything off | 17.5 | 26.6 | 0 |

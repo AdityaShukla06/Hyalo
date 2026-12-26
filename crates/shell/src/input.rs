@@ -486,6 +486,8 @@ impl App {
                 if let Some(n) = self.index(win) {
                     self.squeeze(n, slot, false);
                     self.feel(n, slot, place, None);
+                } else if self.settings_window() == Some(win) {
+                    self.unpress(place);
                 }
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
@@ -506,7 +508,7 @@ impl App {
         }
     }
 
-    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
+    pub fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
         let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
         self.slide_to(s, v.clamp(0.0, 1.0));
     }
@@ -541,9 +543,14 @@ impl App {
                 }
             }
             Slide::Feature(id) => self.slide_feature(id, v),
+            Slide::Preview => {
+                let p = &mut self.st.preview;
+                (p.position, p.at) = (SONGS[p.song % SONGS.len()].2 * v as f64, Instant::now());
+                self.dirty |= topic::VIEW;
+            }
         }
     }
-    fn slide_end(&mut self, s: &Slide) {
+    pub fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             if let Some(m) = &self.to.media {
@@ -662,7 +669,7 @@ impl App {
         self.dirty |= topic::EDIT;
     }
     /// Typing into a field; `true` when it changed the text.
-    fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
+    pub fn edit_key(&mut self, f: Field, k: VIRTUAL_KEY, ctrl: bool, shift: bool) -> bool {
         let host = self.link_host();
         let t = self.st.drafts.entry(f).or_default();
         let before = t.text.clone();
@@ -1154,6 +1161,9 @@ impl App {
     /// Asked for by a screen reader.
     pub fn asked(&mut self, h: isize, id: usize, what: Ask) {
         let Some((slot, place)) = crate::uia::decode(id) else { return };
+        if self.settings_window() == Some(h) {
+            return self.window_asked(place, what);
+        }
         let Some(n) = self.index(h) else { return };
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         match (what, &s.act) {

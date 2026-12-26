@@ -44,6 +44,7 @@ impl App {
             | Act::Record(_)
             | Act::ClearKey(_)
             | Act::ResetKey(_)) => self.prefs(a),
+            Act::Preview(p) => self.preview(p),
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {

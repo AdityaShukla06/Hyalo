@@ -199,9 +199,94 @@ pub fn windows_owns(keys: &str) -> bool {
     WINDOWS.iter().filter_map(|w| Combo::parse(w)).any(|w| w == c)
 }
 
+/// The shortcuts the keyboard hook catches with their default keys, in the order of its switches.
+pub const HOOKED: [&str; 8] = ["start", "apps", "new_window", "quick", "background", "search", "clips", "switcher"];
+
+/// Which of those the hook leaves alone now, because they were cleared or moved: bit `i` for `HOOKED[i]`.
+pub fn hook_off(c: &Config) -> u32 {
+    HOOKED.iter().enumerate().filter(|(_, id)| find(id).is_some_and(|s| current(c, id).as_deref() != Some(s.default))).fold(0, |bits, (i, _)| bits | 1 << i)
+}
+
+/// The shortcuts that need keys registered with Windows, by their place in `ALL`: those recorded on
+/// other keys than the hook catches, and those that only exist once keys are recorded.
+pub fn hotkeys(c: &Config) -> Vec<(usize, Combo)> {
+    ALL.iter()
+        .enumerate()
+        .filter(|(_, s)| !s.family && !s.local)
+        .filter(|(_, s)| s.needs.is_empty() || crate::features::effective(c, s.needs))
+        .filter_map(|(i, s)| {
+            let k = current(c, s.id)?;
+            if HOOKED.contains(&s.id) && k == s.default {
+                return None;
+            }
+            Some((i, Combo::parse(&k)?))
+        })
+        .collect()
+}
+
+/// The modifiers and the virtual key Windows wants for a combination.
+pub fn hotkey(c: &Combo) -> Option<(u32, u32)> {
+    const ALT: u32 = 1;
+    const CTRL: u32 = 2;
+    const SHIFT: u32 = 4;
+    const WIN: u32 = 8;
+    /// Holding the keys does not repeat.
+    const NO_REPEAT: u32 = 0x4000;
+    let lower = c.key.to_ascii_lowercase();
+    let k = c.key.as_str();
+    let vk = match lower.as_str() {
+        _ if k.len() == 1 && k.as_bytes()[0].is_ascii_alphanumeric() => k.as_bytes()[0].to_ascii_uppercase() as u32,
+        _ if k.starts_with('F') && k.len() > 1 && k[1..].bytes().all(|b| b.is_ascii_digit()) => match k[1..].parse::<u32>() {
+            Ok(n @ 1..=24) => 0x6F + n,
+            _ => return None,
+        },
+        "space" => 0x20,
+        "enter" => 0x0D,
+        "home" => 0x24,
+        "end" => 0x23,
+        "insert" => 0x2D,
+        "delete" => 0x2E,
+        "pageup" => 0x21,
+        "pagedown" => 0x22,
+        "up" => 0x26,
+        "down" => 0x28,
+        "left" => 0x25,
+        "right" => 0x27,
+        _ => return None,
+    };
+    let mods = [(c.alt, ALT), (c.ctrl, CTRL), (c.shift, SHIFT), (c.win, WIN)].iter().filter(|m| m.0).fold(NO_REPEAT, |a, m| a | m.1);
+    Some((mods, vk))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hook_lets_go_of_what_was_moved_or_cleared() {
+        let mut c = Config::default();
+        assert_eq!(hook_off(&c), 0);
+        assert!(hotkeys(&c).is_empty(), "nothing is registered by default");
+        clear(&mut c, "start");
+        assert!(record(&mut c, "quick", "Ctrl+Alt+Q"));
+        assert_eq!(hook_off(&c), 1 | 1 << 3);
+        let keys = hotkeys(&c);
+        assert_eq!(keys.len(), 1);
+        assert_eq!(ALL[keys[0].0].id, "quick");
+        assert_eq!(hotkey(&keys[0].1), Some((0x4000 | 1 | 2, 0x51)));
+        // Island actions need keys of their own.
+        assert!(record(&mut c, "island.play", "Ctrl+Alt+F9"));
+        assert!(hotkeys(&c).iter().any(|(i, k)| ALL[*i].id == "island.play" && hotkey(k) == Some((0x4003, 0x78))));
+        // With the Windows key switched off, what depends on it is not registered either.
+        c.general.win_key = false;
+        assert!(!hotkeys(&c).iter().any(|(i, _)| ALL[*i].id == "quick"));
+    }
+    #[test]
+    fn recorded_names_become_keys() {
+        for (k, vk) in [("Win+Shift+7", 0x37), ("Ctrl+Space", 0x20), ("F5", 0x74), ("Alt+PageDown", 0x22), ("Ctrl+Alt+Right", 0x27)] {
+            assert_eq!(hotkey(&Combo::parse(k).unwrap()).map(|h| h.1), Some(vk), "{k}");
+        }
+    }
     #[test]
     fn keys_are_written_one_way() {
         assert_eq!(Combo::parse("shift+win+s").unwrap().to_string(), "Win+Shift+S");
