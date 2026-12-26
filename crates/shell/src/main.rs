@@ -31,6 +31,8 @@ use windows::Win32::UI::HiDpi::*;
 const HELP: &str = "hyalo [option]
   (nothing)     start, or open the settings of the running copy
   --try         start beside the Windows taskbar: nothing is hidden, no keys are taken
+  --probe-idle [off]  with --try: after a few seconds write what still runs to probe.txt and end;
+                with off, every feature is switched off first
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -44,7 +46,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
-    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") {
+    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") || args.iter().any(|a| a == "--probe-idle") {
         // A program without a console can still write to the one it was started from.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
@@ -57,7 +59,7 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     smooth_core::i18n::set_polish(util::system_look().polish);
     match first {
-        "" | "--try" => run(first == "--try"),
+        "" | "--try" => run(first == "--try", if args.iter().any(|a| a == "--probe-idle") { 1 + args.iter().any(|a| a == "off") as u8 } else { 0 }),
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
                 eprintln!("{e}");
@@ -87,7 +89,7 @@ fn main() {
     }
 }
 
-fn run(trial: bool) {
+fn run(trial: bool, probe: u8) {
     let since = Instant::now();
     while !guard::alone() {
         // The other copy may be about to end. Then this one takes its place.
@@ -99,7 +101,7 @@ fn run(trial: bool) {
     }
     let var = |k: &str| std::env::var(k).ok();
     let screens = var("HYALO_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
-    let how = app::Run { trial, hands_off: var("HYALO_TEST").is_some(), screens };
+    let how = app::Run { trial, hands_off: var("HYALO_TEST").is_some() || probe > 0, screens, probe };
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);

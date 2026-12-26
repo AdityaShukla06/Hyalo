@@ -540,6 +540,18 @@ impl State {
             said: None,
         }
     }
+    /// How long a notice stays: twice as long when the settings ask for it.
+    pub fn notice(&self, d: Duration) -> Duration {
+        if self.cfg.access.longer {
+            d * 2
+        } else {
+            d
+        }
+    }
+    /// How long a notification stays.
+    pub fn note_time(&self) -> Duration {
+        self.notice(Duration::from_secs(self.cfg.alerts.seconds as u64))
+    }
     /// The settings page used last.
     pub fn last_page(&self) -> Page {
         Page::from_key(&self.cfg.general.last_page).unwrap_or(Page::General)
@@ -711,6 +723,13 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn longer_notices_stay_twice_as_long() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false });
+        assert_eq!(st.note_time(), Duration::from_secs(5));
+        st.cfg.access.longer = true;
+        assert_eq!((st.note_time(), st.notice(Duration::from_millis(1500))), (Duration::from_secs(10), Duration::from_secs(3)));
     }
     #[test]
     fn a_holiday_lasts_all_day() {

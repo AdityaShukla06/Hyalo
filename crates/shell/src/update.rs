@@ -37,6 +37,10 @@ fn old(exe: &Path) -> PathBuf {
     exe.with_extension("old.exe")
 }
 /// Once nobody needs them any more.
+/// Whether an update left a copy next to the program.
+pub fn leftovers() -> bool {
+    [new(&exe()), old(&exe())].iter().any(|f| f.exists())
+}
 pub fn clean() {
     for f in [new(&exe()), old(&exe())] {
         let _ = std::fs::remove_file(f);

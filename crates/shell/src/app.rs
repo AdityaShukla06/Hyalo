@@ -79,6 +79,8 @@ pub enum Tick {
     Restyle,
     Display,
     Trim,
+    /// `--probe-idle`: switch everything off if asked, then report what still runs.
+    Probe,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
@@ -122,12 +124,13 @@ struct Passing {
 
 pub struct Services {
     pub audio: Sender<audio::Cmd>,
-    pub media: Sender<media::Cmd>,
+    /// The threads below run only while something needs them.
+    pub media: Option<Sender<media::Cmd>>,
     pub net: Sender<net::Cmd>,
-    pub notes: Sender<notify::Cmd>,
+    pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
-    pub stats: Sender<Option<bool>>,
-    pub clips: Sender<()>,
+    pub stats: Option<Sender<Option<bool>>>,
+    pub clips: Option<Sender<()>>,
     pub loader: Loader,
 }
 
@@ -140,6 +143,8 @@ pub struct Run {
     pub hands_off: bool,
     /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
     pub screens: u32,
+    /// `--probe-idle`: 1 reports what runs, 2 switches every feature off first.
+    pub probe: u8,
 }
 
 pub struct App {
@@ -264,12 +269,12 @@ impl App {
         st.cfg.general.autostart = st.autostart;
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
-            media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
+            media: None,
             net: net::start(link.post(Msg::Net)),
-            notes: notify::start(link.post(Msg::Notes)),
+            notes: None,
             light: power::brightness(link.post(Msg::Screens)),
-            stats: jobs::stats(&link),
-            clips: jobs::clips(&link),
+            stats: None,
+            clips: None,
             loader: Loader::new(&link),
         };
         let mut a = App {
@@ -330,6 +335,7 @@ impl App {
         };
         a.tidy();
         a.load_profiles();
+        a.services();
         a.look();
         a.windows();
         a.build()?;
@@ -346,6 +352,9 @@ impl App {
             a.at(t, now);
         }
         a.arrived();
+        if run.probe > 0 {
+            a.after(Tick::Probe, 4000);
+        }
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
@@ -481,6 +490,12 @@ impl App {
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
+        if stats && self.to.stats.is_none() {
+            self.to.stats = Some(jobs::stats(&self.link));
+        } else if !stats {
+            // Its thread ends with the last way to reach it.
+            self.to.stats = None;
+        }
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
             self.after(
@@ -548,7 +563,9 @@ impl App {
                     Some(What::Widget(Island::Cpu)) => Some(false),
                     _ => None,
                 };
-                let _ = self.to.stats.send(top);
+                if let Some(s) = &self.to.stats {
+                    let _ = s.send(top);
+                }
             }
             Tick::Pill => {
                 let now = Instant::now();
@@ -582,7 +599,11 @@ impl App {
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
-                self.after(Tick::Look, 2000);
+                // Only what can hide the bar needs the regular look; full screen is also told by window events.
+                let c = &self.st.cfg;
+                if c.bar.hide != Hide::Never || smooth_core::features::effective(c, "games.step_aside") {
+                    self.after(Tick::Look, 2000);
+                }
             }
             Tick::Cover => taskbar::cover(),
             Tick::Tip => self.show_tip(),
@@ -644,9 +665,16 @@ impl App {
                 }
             }
             Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                use smooth_core::features::effective;
+                let c = &self.st.cfg;
+                let sources = effective(c, "ai.t3") || effective(c, "ai.codex") || !c.ai.sources.is_empty() || self.st.claude_ready;
+                let shown = c.bar.order.contains(&Island::Ai) || self.panel() == Some(&What::Widget(Island::Ai));
+                if sources && (shown || effective(c, "ai.warn")) {
+                    jobs::limits(&self.link, &self.st.cfg.ai);
+                    self.after(Tick::Limits, if shown { 60_000 } else { 600_000 });
+                }
             }
+            Tick::Probe => self.probe(),
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {
@@ -704,8 +732,8 @@ impl App {
             }
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
-                if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                if let Some(c) = &self.to.clips {
+                    let _ = c.send(());
                 }
             }
             Ev::Settings(what) => {
@@ -1414,9 +1442,9 @@ impl App {
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
-        let secs = Duration::from_secs(st.cfg.alerts.seconds as u64);
+        let secs = st.note_time();
         // A code is offered for longer than anyone wants the pill in the way.
-        let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > CODE));
+        let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > st.notice(CODE)));
         let shot = st.shot.is_some_and(|s| s.until > now);
         st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
     }
@@ -1702,12 +1730,12 @@ impl App {
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
-        let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+        let secs = self.st.note_time();
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
-                self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
+                self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + self.st.notice(CODE) });
                 self.dirty |= topic::PILL;
                 return;
             }
@@ -1720,7 +1748,7 @@ impl App {
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+        self.st.toast = Some(Toast { note: n, until: Instant::now() + self.st.note_time(), to: To::Sender });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -1877,8 +1905,10 @@ impl App {
         if UPDATES {
             self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
         }
-        // By then the old copy has seen that this one is well.
-        self.after(Tick::Clean, 40_000);
+        // By then the old copy has seen that this one is well. Only if an update left something behind.
+        if crate::update::leftovers() {
+            self.after(Tick::Clean, 40_000);
+        }
         let own = own.to_string();
         match news {
             Some(News::Updated) => self.say_update(&tr("Hyalo is now {}").replace("{}", &own), tr("Click to see what is new")),
@@ -1983,10 +2013,14 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
         };
+        if was.bar.hide != now.bar.hide || was.games.step_aside != now.games.step_aside {
+            self.after(Tick::Look, 0);
+        }
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
         }
+        self.services();
         if !now.alerts.shots || !now.feeds.clipboard {
             self.drop_shot();
         }
@@ -2002,7 +2036,7 @@ impl App {
         if was.alerts.agents != now.alerts.agents {
             self.after(Tick::Agents, 0);
         }
-        if was.ai != now.ai {
+        if was.ai != now.ai || was.bar.order.contains(&Island::Ai) != now.bar.order.contains(&Island::Ai) {
             self.after(Tick::Limits, 0);
         }
         if now.general.updates && !was.general.updates {
@@ -2022,6 +2056,76 @@ impl App {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;
+    }
+
+    /// Start the threads that switched-on features need, and end those of features that are off.
+    pub fn services(&mut self) {
+        use smooth_core::features::effective;
+        let c = &self.st.cfg;
+        let notes = ["alerts.in_pill", "home.notifications", "alerts.codes"].iter().any(|id| effective(c, id));
+        let music = effective(c, "home.media");
+        let clips = effective(c, "feeds.clipboard");
+        if notes != self.to.notes.is_some() {
+            self.to.notes = notes.then(|| notify::start(self.link.post(Msg::Notes)));
+            if !notes {
+                (self.st.notes, self.st.toast, self.st.code) = (vec![], None, None);
+                self.dirty |= topic::NOTES | topic::PILL;
+            }
+        }
+        if music != self.to.media.is_some() {
+            if let Some(m) = self.to.media.take() {
+                let _ = m.send(media::Cmd::Stop);
+                (self.st.track, self.st.cover) = (None, None);
+                self.st.players.clear();
+                self.dirty |= topic::MEDIA | topic::PLAYERS | topic::PILL;
+            } else {
+                self.to.media = Some(media::start(self.link.post(Msg::Track), self.link.post(Msg::Players)));
+            }
+        }
+        if clips != self.to.clips.is_some() {
+            if clips {
+                self.to.clips = Some(jobs::clips(&self.link));
+                os::clipboard::watch(self.host);
+            } else {
+                self.to.clips = None;
+                os::clipboard::unwatch(self.host);
+            }
+        }
+    }
+
+    /// What runs now: threads by name, timers, and which services are up. Written to `probe.txt`.
+    fn probe(&mut self) {
+        if self.run.probe == 2 {
+            self.run.probe = 3;
+            self.set(smooth_core::features::all_off);
+            // Give threads that were told to end a moment to do so.
+            self.after(Tick::Probe, 30_000);
+            return;
+        }
+        let mut threads = util::threads();
+        threads.sort();
+        let timers: Vec<String> = self.timers.iter().map(|(t, at)| format!("{t:?} in {} ms", at.saturating_duration_since(Instant::now()).as_millis())).collect();
+        let up = |b: bool| if b { "on" } else { "off" };
+        let s = &self.to;
+        let text = format!(
+            "{} {}, {}\nthreads: {}\n  {}\ntimers: {}\n  {}\nservices: notifications {}, music {}, clipboard {}, stats {}, keys {}, tray {}\n",
+            smooth_core::APP,
+            env!("CARGO_PKG_VERSION"),
+            if self.run.probe == 3 { "after switching everything off" } else { "as started" },
+            threads.len(),
+            threads.join("\n  "),
+            timers.len(),
+            timers.join("\n  "),
+            up(s.notes.is_some()),
+            up(s.media.is_some()),
+            up(s.clips.is_some()),
+            up(s.stats.is_some()),
+            up(keys::running()),
+            up(tray::running()),
+        );
+        let _ = std::fs::write(file("probe.txt"), &text);
+        println!("{text}");
+        self.quit();
     }
 
     pub fn save(&mut self) {

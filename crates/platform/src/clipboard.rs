@@ -49,8 +49,16 @@ pub fn owner_program() -> Option<String> {
 }
 /// Ask to be told, through `WM_CLIPBOARDUPDATE`, when the clipboard changes.
 pub fn watch(h: isize) {
+    // SAFETY: the window is ours and alive; Windows only keeps its handle.
     unsafe {
         let _ = AddClipboardFormatListener(crate::util::hwnd(h));
+    }
+}
+/// Stop being told.
+pub fn unwatch(h: isize) {
+    // SAFETY: as above; removing a listener that is not there does nothing.
+    unsafe {
+        let _ = RemoveClipboardFormatListener(crate::util::hwnd(h));
     }
 }
 

@@ -259,6 +259,38 @@ pub fn earn_foreground() {
     }
 }
 
+/// The threads of this process, by name; those without one by their number. For `--probe-idle`.
+pub fn threads() -> Vec<String> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let me = std::process::id();
+    let mut out = vec![];
+    // SAFETY: the snapshot and each thread handle are closed here; the entry is ours, with its size set.
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) else { return out };
+        let mut e = THREADENTRY32 { dwSize: size_of::<THREADENTRY32>() as u32, ..Default::default() };
+        let mut more = Thread32First(snap, &mut e).is_ok();
+        while more {
+            if e.th32OwnerProcessID == me {
+                let mut name = format!("#{}", e.th32ThreadID);
+                if let Ok(t) = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, e.th32ThreadID) {
+                    if let Ok(d) = GetThreadDescription(t) {
+                        let s = d.to_string().unwrap_or_default();
+                        if !s.is_empty() {
+                            name = s;
+                        }
+                        let _ = windows::Win32::Foundation::LocalFree(Some(windows::Win32::Foundation::HLOCAL(d.0 as _)));
+                    }
+                    let _ = CloseHandle(t);
+                }
+                out.push(name);
+            }
+            more = Thread32Next(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    out
+}
+
 pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     let r = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

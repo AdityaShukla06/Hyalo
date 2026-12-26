@@ -146,7 +146,9 @@ impl App {
                         self.dirty |= topic::MEDIA;
                     }
                 }
-                let _ = self.to.media.send(c);
+                if let Some(m) = &self.to.media {
+                    let _ = m.send(c);
+                }
             }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
@@ -221,7 +223,9 @@ impl App {
             }
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::NotesClear => {
-                let _ = self.to.notes.send(notify::Cmd::Clear);
+                if let Some(n) = &self.to.notes {
+                    let _ = n.send(notify::Cmd::Clear);
+                }
                 self.st.notes.clear();
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
@@ -229,7 +233,7 @@ impl App {
             Act::CopyCode => {
                 if let Some(c) = self.st.code.clone() {
                     if self.copy(&c.digits) {
-                        self.st.code = Some(Code { copied: true, until: Instant::now() + Duration::from_millis(1800), ..c });
+                        self.st.code = Some(Code { copied: true, until: Instant::now() + self.st.notice(Duration::from_millis(1800)), ..c });
                         self.dirty |= topic::PILL;
                     }
                 }
@@ -469,7 +473,9 @@ impl App {
     }
     fn dismiss(&mut self, id: u32) {
         if id != 0 {
-            let _ = self.to.notes.send(notify::Cmd::Remove(id));
+            if let Some(n) = &self.to.notes {
+                let _ = n.send(notify::Cmd::Remove(id));
+            }
             self.st.notes.retain(|n| n.id != id);
         }
         if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {

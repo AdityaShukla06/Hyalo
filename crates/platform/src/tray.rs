@@ -288,6 +288,10 @@ pub fn start(post: Post<Event>) {
         let _ = UnregisterClassW(w!("Shell_TrayWnd"), Some(hi.into()));
     });
 }
+/// Whether the icons are being collected.
+pub fn running() -> bool {
+    WINDOW.load(Relaxed) != 0
+}
 pub fn stop() {
     let h = WINDOW.load(Relaxed);
     if h != 0 {

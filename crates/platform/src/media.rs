@@ -68,6 +68,8 @@ pub enum Cmd {
     Other,
     Players,
     Preview(u64, Button),
+    /// End the thread.
+    Stop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -314,8 +316,8 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 post(now);
             }
             cmd = match rx.recv() {
+                Ok(Cmd::Stop) | Err(_) => break,
                 Ok(c) => c,
-                Err(_) => break,
             };
             // Players announce every change several times over.
             while cmd == Cmd::Changed {

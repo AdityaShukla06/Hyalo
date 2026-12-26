@@ -10,15 +10,15 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| G1 | Language: same as Windows or chosen, applies at once | partly | Windows | todo |
-| G2 | Start with Windows | has | off | todo |
+| G1 | Language: same as Windows or chosen, applies at once | partly | Windows | done (general.language) |
+| G2 | Start with Windows | has | off | done (general.autostart) |
 | G3 | Over a maximised window the island shrinks to a thin line and opens on touch | new | on | todo |
 | G4 | Rules for one app: hide the island, keep it, or thin line | new | none | todo |
 | G5 | Island opens on the last tab, or always on music | new | last tab | todo |
-| G6 | Draw with the processor, for broken graphics drivers | has, it is the normal way here | on | todo |
-| G7 | Save all settings as a named profile, switch, rename, delete | new | | todo |
-| G8 | Save a copy of all settings to a file and restore it | new | | todo |
-| G9 | Search in the settings | new | | todo |
+| G6 | Draw with the processor, for broken graphics drivers | has, it is the normal way here | on | done (general.software) |
+| G7 | Save all settings as a named profile, switch, rename, delete | new | | done (general.profiles) |
+| G8 | Save a copy of all settings to a file and restore it | new | | done (general.backup, general.restore) |
+| G9 | Search in the settings | new | | done (general.search) |
 | G10 | Live preview of the island in the settings, resting and open, usable | new | | todo |
 
 ## Accessibility (prompt 02)
@@ -26,9 +26,9 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | id | function | start | default | status |
 |---|---|---|---|---|
 | C1 | Text size: same as Windows or chosen | partly | Windows | todo |
-| C2 | Higher contrast text | new | Windows | todo |
-| C3 | Reduce motion | has | Windows | todo |
-| C4 | Keep notices twice as long | partly | off | todo |
+| C2 | Higher contrast text | new | Windows | done (access.contrast) |
+| C3 | Reduce motion | has | Windows | done (access.motion) |
+| C4 | Keep notices twice as long | partly | off | done (access.longer) |
 
 ## Appearance (prompts 04, 05, 07)
 
