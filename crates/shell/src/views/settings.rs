@@ -285,7 +285,10 @@ impl List<'_, '_, '_> {
 /// The parts of a registry row that do not depend on its control.
 fn extra(st: &State, f: &Feature) -> Extra<'static> {
     let mut x = Extra { lit: st.mark == Some(f.id), ..Default::default() };
-    if f.planned {
+    if f.id == "island.hide_popups" {
+        // Looked for on Windows 11 build 26300: no window of its own to hide (I10).
+        x.why_not = Some(tr("This version of Windows draws them inside its own shell. They cannot be hidden without changing Windows, so they show along with the island.").into());
+    } else if f.planned {
         x.tags.push(tr("Coming"));
         x.why_not = Some(tr("Not built yet.").into());
     } else if let Some(n) = reg::blocked_by(&st.cfg, f.id) {
@@ -580,6 +583,21 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
                     &Extra::default(),
                 );
             }
+        }
+        "mic.ignore" => {
+            for id in &cfg.notices.dot_ignore {
+                let k = id.clone();
+                l.button(&st.app_name(id), tr("Never lights the dot"), tr("Remove"), Act::Set(Rc::new(move |c| c.notices.dot_ignore.retain(|x| *x != k))), &Extra::default());
+            }
+            // Those using something now, to add with one click.
+            let u = &st.in_use;
+            let mut seen: Vec<&String> = u.microphone.iter().chain(&u.camera).chain(&u.screen).filter(|p| cfg.notices.lights_dot(p)).collect();
+            seen.dedup();
+            for p in seen {
+                let file = p.rsplit(['\\', '/']).next().unwrap_or(p).to_lowercase();
+                l.button(&st.app_name(p), tr("Using it now"), tr("Never light the dot"), Act::Set(Rc::new(move |c| c.notices.dot_ignore.push(file.clone()))), &Extra::default());
+            }
+            l.button(tr("Another program"), tr("Pick its program file."), tr("Choose a file"), Act::DotIgnoreFromFile, &x);
         }
         "alerts.reveal_apps" => {
             use smooth_core::config::Reveal;

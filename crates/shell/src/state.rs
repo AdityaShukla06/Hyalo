@@ -275,6 +275,8 @@ pub enum Act {
     Pet,
     /// Choose a program file for a rule of the island (G4).
     RuleFromFile,
+    /// Pick a program that never lights the privacy dot.
+    DotIgnoreFromFile,
     /// Yes or no to the restore that was read.
     Restoring(bool),
     /// Wait for keys for a shortcut; `None` stops waiting.

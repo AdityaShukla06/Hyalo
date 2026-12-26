@@ -147,6 +147,8 @@ pub struct Services {
     pub light_events: Option<Sender<()>>,
     /// The Downloads folder, watched while the island tells of downloads.
     pub downloads: Option<os::downloads::Watch>,
+    /// Paired Bluetooth devices, watched while the island tells of them.
+    pub bluetooth: Option<net::BluetoothWatch>,
     pub stats: Option<Sender<Option<bool>>>,
     pub clips: Option<Sender<()>>,
     pub loader: Loader,
@@ -356,6 +358,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             light_events: None,
             downloads: None,
+            bluetooth: None,
             stats: None,
             clips: None,
             loader: Loader::new(&link),
@@ -1070,6 +1073,16 @@ impl App {
                 }
             }
             Msg::Downloads(v) => self.downloads(v),
+            Msg::Bluetooth(b) => {
+                // A device that comes or goes; the "+" in the key lights its picture (I13).
+                let text = format!("{} {}", b.name, if b.connected { tr("connected") } else { tr("disconnected") });
+                let key = format!("{}{}", b.name, if b.connected { "+" } else { "-" });
+                let value = b.battery.map(|v| v as f32 / 100.0);
+                crate::uia::announce(self, &text);
+                self.st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Bluetooth, &key, &text, value, Said::Plain));
+                let _ = self.to.net.send(net::Cmd::Scan);
+                self.dirty |= topic::PILL;
+            }
             Msg::Light(v) => {
                 // The slider of the island knows already; anything else is news (I11).
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
@@ -1259,6 +1272,17 @@ impl App {
             Msg::Live(pid, a) => self.live_answer(pid, a),
             Msg::LiveEnded(pid) => self.live_ended(pid),
             Msg::AddVideos(v) => self.add_videos(v),
+            Msg::DotIgnore(p) => {
+                let name = p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+                if !name.is_empty() {
+                    self.set(move |c| {
+                        if !c.notices.dot_ignore.contains(&name) {
+                            c.notices.dot_ignore.push(name);
+                        }
+                    });
+                    self.dirty |= topic::VIEW;
+                }
+            }
             Msg::RuleApp(p) => {
                 let name = p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
                 if !name.is_empty() {
@@ -2601,6 +2625,10 @@ impl App {
         let music = effective(c, "home.media");
         let clips = effective(c, "feeds.clipboard");
         let copied = c.notices.copied;
+        let bt = c.notices.bluetooth;
+        if bt != self.to.bluetooth.is_some() {
+            self.to.bluetooth = if bt { net::watch_bluetooth(self.link.post(Msg::Bluetooth)) } else { None };
+        }
         let downloads = c.notices.downloads;
         if downloads != self.to.downloads.is_some() {
             self.to.downloads = if downloads { os::downloads::watch(self.link.post(Msg::Downloads)) } else { None };

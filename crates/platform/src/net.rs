@@ -239,6 +239,97 @@ fn paired() -> Vec<Bluetooth> {
     out
 }
 
+/// A Bluetooth device came or went, with its battery when it says.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BluetoothChange {
+    pub name: String,
+    pub connected: bool,
+    pub battery: Option<u8>,
+}
+
+/// While it lives, Windows tells of paired devices that connect or disconnect; nothing is scanned again and again.
+pub struct BluetoothWatch(Vec<DeviceWatcher>);
+impl Drop for BluetoothWatch {
+    fn drop(&mut self) {
+        for w in &self.0 {
+            let _ = w.Stop();
+        }
+    }
+}
+
+/// Watch the paired devices, classic and low energy. What is there at the start says nothing.
+pub fn watch_bluetooth(post: Post<BluetoothChange>) -> Option<BluetoothWatch> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
+    let connected =
+        |p: &windows_collections::IMapView<HSTRING, windows_core::IInspectable>| -> Option<bool> { p.Lookup(CONNECTED).ok()?.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok() };
+    let mut all = vec![];
+    for selector in [BluetoothDevice::GetDeviceSelectorFromPairingState(true), BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)] {
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
+        let w = DeviceInformation::CreateWatcherAqsFilterAndAdditionalProperties(&selector.ok()?, &props).ok()?;
+        // Id → (name, connected); and whether the first list is complete.
+        let known = Arc::new(Mutex::new((HashMap::<String, (String, bool)>::new(), false)));
+        let k = known.clone();
+        w.Added(&windows::Foundation::TypedEventHandler::new(move |_, d: windows_core::Ref<DeviceInformation>| {
+            if let Some(d) = d.as_ref() {
+                let on = d.Properties().ok().as_ref().and_then(connected).unwrap_or(false);
+                if let (Ok(id), Ok(name)) = (d.Id(), d.Name()) {
+                    k.lock().unwrap().0.insert(id.to_string(), (name.to_string(), on));
+                }
+            }
+            Ok(())
+        }))
+        .ok()?;
+        let k = known.clone();
+        w.EnumerationCompleted(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+            k.lock().unwrap().1 = true;
+            Ok(())
+        }))
+        .ok()?;
+        let p = post.clone();
+        w.Updated(&windows::Foundation::TypedEventHandler::new(move |_, u: windows_core::Ref<DeviceInformationUpdate>| {
+            let Some(u) = u.as_ref() else { return Ok(()) };
+            let Some(on) = u.Properties().ok().as_ref().and_then(connected) else { return Ok(()) };
+            let id = u.Id()?.to_string();
+            let news = {
+                let mut k = known.lock().unwrap();
+                let ready = k.1;
+                match k.0.get_mut(&id) {
+                    Some(d) if d.1 != on => {
+                        d.1 = on;
+                        ready.then(|| d.0.clone())
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(name) = news.filter(|n| !n.is_empty()) {
+                let battery = if on { battery_of(&name) } else { None };
+                p(BluetoothChange { name, connected: on, battery });
+            }
+            Ok(())
+        }))
+        .ok()?;
+        w.Start().ok()?;
+        all.push(w);
+    }
+    Some(BluetoothWatch(all))
+}
+
+/// The battery of a connected device, from the driver-level device with a similar name.
+fn battery_of(name: &str) -> Option<u8> {
+    const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
+    let props: windows_collections::IIterable<HSTRING> = vec![BATTERY.clone()].into();
+    let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(h!("System.Devices.DeviceInstanceId:~<\"BTH\""), &props, DeviceInformationKind::Device).ok()?.join().ok()?;
+    all.into_iter().find_map(|d| {
+        let n = d.Name().ok()?.to_string();
+        if !n.starts_with(name) {
+            return None;
+        }
+        Some(d.Properties().ok()?.Lookup(BATTERY).ok()?.cast::<windows::Foundation::IReference<u8>>().ok()?.Value().ok()?.min(100))
+    })
+}
+
 pub fn start(post: Post<Net>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();

@@ -66,6 +66,7 @@ impl App {
             | Act::Restore
             | Act::AddVideo
             | Act::RuleFromFile
+            | Act::DotIgnoreFromFile
             | Act::Restoring(_)
             | Act::Record(_)
             | Act::ClearKey(_)

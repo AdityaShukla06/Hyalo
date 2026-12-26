@@ -29,6 +29,8 @@ pub enum Msg {
     Sound(os::audio::Sound),
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
+    /// A Bluetooth device came or went.
+    Bluetooth(os::net::BluetoothChange),
     /// Names in the Downloads folder came, grew, were renamed or went.
     Downloads(Vec<smooth_core::notices::Change>),
     /// Windows changed the brightness of the laptop panel, 0–1.
@@ -82,6 +84,8 @@ pub enum Msg {
     AddVideos(Vec<String>),
     /// A program chosen for a rule of the island.
     RuleApp(String),
+    /// A program file that never lights the privacy dot.
+    DotIgnore(String),
 }
 
 /// A way back to the interface's thread, which it wakes up.

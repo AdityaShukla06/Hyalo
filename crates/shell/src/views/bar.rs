@@ -836,7 +836,7 @@ fn notice(f: &mut Flow, st: &State) {
     // A value that is a level shows as a bar; a lock key's on or off is said in words.
     let bar = n.value.filter(|_| !matches!(n.kind, K::Lock));
     if !n.text.is_empty() {
-        let w = f.sh.measure(&n.text, 13.0, 600, None).0.min(if bar.is_some() { 150.0 } else { 260.0 }).ceil() + 1.0;
+        let w = f.sh.measure(&n.text, 13.0, 600, None).0.min(if bar.is_some() { 210.0 } else { 260.0 }).ceil() + 1.0;
         f.add(w, |ui, r| ui.text(&n.text, r, 13.0, 600, c.text));
         f.gap(12.0);
     }
@@ -963,14 +963,56 @@ fn resting(f: &mut Flow, st: &State) {
         chip(f, st, *s);
         any = true;
     }
-    if !any {
+    let lit = dots(st);
+    if !any && lit.is_empty() {
         // Never an empty shape: a small light where it is.
         f.gap(6.0);
         f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
         f.gap(6.0);
     }
+    // Who uses the microphone, the camera or the screen: each its own colour and shape (I16).
+    for (what, apps, color, square) in lit {
+        f.gap(10.0);
+        let col = match color {
+            0 => c.warn,
+            1 => c.good,
+            _ => c.bad,
+        };
+        let label = format!("{}: {}", tr(what), apps.join(", "));
+        f.add(10.0, move |ui, r| {
+            if square {
+                ui.p.fill(r.center(8.0, 8.0), 2.0, col);
+            } else {
+                ui.p.circle(r.cx(), r.cy(), 4.0, col);
+            }
+            let s = ui.spot(r.inset(-5.0, -8.0), &label, 6.0, Act::None);
+            s.tip = Some(label.clone());
+        });
+    }
     f.gap(16.0);
     let _ = from;
+}
+
+/// The lit dots: what is used, by whom and since when, its colour (0 microphone, 1 camera, 2 screen) and whether it
+/// is a square. Programs the user trusts never light one (I17).
+pub fn dots(st: &State) -> Vec<(&'static str, Vec<String>, u8, bool)> {
+    let n = &st.cfg.notices;
+    if !n.dot {
+        return vec![];
+    }
+    let u = &st.in_use;
+    let offset = st.now - utc(st);
+    let who = |v: &[String]| -> Vec<String> {
+        v.iter()
+            .filter(|p| n.lights_dot(p))
+            .map(|p| {
+                let since = u.since.iter().find(|s| s.0 == *p).map(|s| st.clock((s.1 + offset).rem_euclid(86400) / 60));
+                let name = st.app_name(p);
+                since.map_or(name.clone(), |t| format!("{name} {} {t}", tr("since")))
+            })
+            .collect()
+    };
+    [("Microphone", who(&u.microphone), 0, false), ("Camera", who(&u.camera), 1, false), ("Screen capture", who(&u.screen), 2, true)].into_iter().filter(|d| !d.1.is_empty()).collect()
 }
 
 /// What the upright island on a side shows, top to bottom. Text is never turned: icons, cover, bars and short numbers.
@@ -983,12 +1025,17 @@ enum Up {
     Bell,
     Stat(Stat),
     Dot,
+    /// The picture of a notice from the queue, and below it its value as a ring.
+    Notice,
+    Level,
 }
 fn upright_items(st: &State) -> Vec<Up> {
     let mut v = match st.pill() {
         Pill::Media => vec![Up::Cover, Up::Bars],
         Pill::Timer => vec![Up::Timer],
-        Pill::Toast => vec![Up::Bell],
+        // Two items at least, so the island stays upright and nothing is drawn across it.
+        Pill::Toast => vec![Up::Bell, Up::Dot],
+        Pill::Notice | Pill::Volume => vec![Up::Notice, Up::Level],
         Pill::Idle if st.cfg.island.resting == Resting::Clock => vec![Up::Clock],
         Pill::Idle => vec![],
         _ => vec![Up::Dot],
@@ -1046,6 +1093,34 @@ fn upright(ui: &mut Ui) {
                 }
             }
             Up::Dot => ui.p.circle(r.cx(), r.cy(), 3.5, c.accent),
+            Up::Notice => match st.notices.showing.as_ref() {
+                Some(n) if n.kind != smooth_core::notices::Kind::Volume => {
+                    let (glyph, tint) = notice_look(&c, n);
+                    ui.p.icon(glyph, r, 16.0, tint);
+                }
+                _ => ui.p.icon(volume_glyph(st), r, 16.0, c.text),
+            },
+            Up::Level => {
+                let n = st.notices.showing.as_ref();
+                let v = match n.map(|n| n.kind) {
+                    Some(smooth_core::notices::Kind::Volume) => Some(if st.sound.muted { 0.0 } else { st.sound.volume }),
+                    // On or off: a lit or a dim light.
+                    Some(smooth_core::notices::Kind::Lock) => {
+                        let on = n.and_then(|n| n.value) == Some(1.0);
+                        ui.p.circle(r.cx(), r.cy(), 4.0, if on { c.accent } else { c.faint });
+                        None
+                    }
+                    _ => n.and_then(|n| n.value),
+                };
+                match v {
+                    Some(v) => {
+                        ui.p.ring(r.cx(), r.cy(), 13.0, 2.6, v, c.accent, c.track);
+                        ui.p.text(&format!("{}", (v * 100.0).round() as i64), r.center(26.0, 14.0), Ui::style(10.0, 600, c.text, Align::Center));
+                    }
+                    None if n.is_some_and(|n| n.kind == smooth_core::notices::Kind::Lock) => {}
+                    None => ui.p.circle(r.cx(), r.cy(), 3.5, c.accent),
+                }
+            }
         }
         y += UPRIGHT_ITEM;
     }

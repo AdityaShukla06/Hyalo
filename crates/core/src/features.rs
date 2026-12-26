@@ -822,30 +822,20 @@ pub static ALL: &[Feature] = &[
         .switch(false)
         .io(b!(island.reverse_wheel))
         .parity(&["I7"]),
-    f(
-        "island.hide_popups",
-        Island,
-        "Notices",
-        "Hide the Windows pop-ups",
-        "Hides the volume and brightness pop-ups of Windows while the island shows its own. They come back when this is off and when Hyalo ends.",
-    )
-    .switch(true)
-    .io(b!(notices.hide_popups))
-    .feature()
-    .parity(&["I10"])
-    .planned(),
+    f("island.hide_popups", Island, "Notices", "Hide the Windows pop-ups", "Hides the volume and brightness pop-ups of Windows while the island shows its own.")
+        .switch(false)
+        .io(b!(notices.hide_popups))
+        .parity(&["I10"]),
     f("island.brightness", Island, "Notices", "Brightness", "The island shows the brightness when it changes, by key or by another program.")
         .switch(true)
         .io(b!(notices.brightness))
         .feature()
-        .parity(&["I11"])
-        .planned(),
+        .parity(&["I11"]),
     f("island.battery", Island, "Notices", "Battery", "The island says when charging starts, when the charger is pulled and when the battery runs low.")
         .switch(true)
         .io(b!(notices.battery))
         .feature()
-        .parity(&["I12"])
-        .planned(),
+        .parity(&["I12"]),
     f("island.battery_low", Island, "Notices", "Low battery", "The first warning that the battery runs low, in percent.")
         .choice(&[("10", "10%"), ("15", "15%"), ("20", "20%"), ("25", "25%"), ("30", "30%")], "20")
         .io(n!(notices.low))
@@ -860,20 +850,17 @@ pub static ALL: &[Feature] = &[
         .switch(true)
         .io(b!(notices.bluetooth))
         .feature()
-        .parity(&["I13"])
-        .planned(),
+        .parity(&["I13"]),
     f("island.locks", Island, "Notices", "Caps Lock and Num Lock", "The island shows Caps Lock, Num Lock and Scroll Lock when they change.")
         .switch(true)
         .io(b!(notices.locks))
         .feature()
-        .parity(&["I14"])
-        .planned(),
+        .parity(&["I14"]),
     f("island.downloads", Island, "Live", "Downloads", "Shows files arriving in your Downloads folder while they come in. Only names and sizes are read, never what is in them.")
         .switch(true)
         .io(b!(notices.downloads))
         .feature()
-        .parity(&["I15"])
-        .planned(),
+        .parity(&["I15"]),
     f("island.lyrics", Island, "Music", "Lyrics", "Shows the line being sung. The song's title and artist are sent to a lyrics service.")
         .switch(false)
         .feature()
@@ -903,8 +890,7 @@ pub static ALL: &[Feature] = &[
         .io(b!(notices.battery_time))
         .feature()
         .needs(&["island.battery"])
-        .parity(&["I22"])
-        .planned(),
+        .parity(&["I22"]),
     f("island.no_capture", Island, "Privacy", "Hide from screenshots", "The island does not appear in screenshots and screen recordings.").switch(false).parity(&["I23"]).planned(),
     f("island.glass_capture", Island, "Privacy", "Liquid glass in recordings", "Recordings show the liquid glass as it looks, which costs a little more while recording.")
         .switch(false)
@@ -1090,11 +1076,7 @@ pub static ALL: &[Feature] = &[
         .feature()
         .parity(&["P10"])
         .words("history clipboard"),
-    f("panels.clock_times", Panels, "Notifications", "Show the time", "Shows the time a notification came instead of how long ago.")
-        .switch(false)
-        .io(b!(notices.clock_times))
-        .parity(&["P5"])
-        .planned(),
+    f("panels.clock_times", Panels, "Notifications", "Show the time", "Shows the time a notification came instead of how long ago.").switch(false).io(b!(notices.clock_times)).parity(&["P5"]),
     f("alerts.reveal", Panels, "Notifications", "What a notification shows", "Who sent it and what it says, only who sent it, or only that a message came. You can choose this for each app too.")
         .choice(&[("all", "Sender and message"), ("sender", "Sender only"), ("nothing", "Just \"New message\"")], "all")
         .io(e!(notices.reveal))
@@ -1111,8 +1093,7 @@ pub static ALL: &[Feature] = &[
     f("panels.copied", Panels, "Clipboard", "Say Copied", "The island says Copied for a moment when you copy something. What you copied is not shown.")
         .switch(false)
         .io(b!(notices.copied))
-        .parity(&["P11"])
-        .planned(),
+        .parity(&["P11"]),
     // Widgets.
     f("weather.town", Widgets, "Weather", "Town", "Weather comes from Open-Meteo for the town you choose, every half hour. Only the town's position is sent.")
         .place()
@@ -1228,8 +1209,27 @@ pub static ALL: &[Feature] = &[
         .io(b!(live.software))
         .needs(&["wallpaper.video"]),
     // Microphone.
-    f("mic.dot", Microphone, "Privacy dot", "Privacy dot", "A dot in the island while an app uses the microphone, the camera or records the screen.").switch(true).feature().parity(&["I16"]).planned(),
-    f("mic.ignore", Microphone, "Privacy dot", "Apps that never light the dot", "Apps you trust with the microphone and camera.").list().needs(&["mic.dot"]).parity(&["I17"]).planned(),
+    f(
+        "mic.dot",
+        Microphone,
+        "Privacy dot",
+        "Privacy dot",
+        "A dot in the island while an app uses the microphone (orange), the camera (green) or captures the screen (red square). Resting on it says which app and since when.",
+    )
+    .switch(true)
+    .io(b!(notices.dot))
+    .parity(&["I16"]),
+    f(
+        "mic.ignore",
+        Microphone,
+        "Privacy dot",
+        "Apps that never light the dot",
+        "Apps you trust with the microphone, the camera and the screen. Add one that is using them now, or pick its program file.",
+    )
+    .list()
+    .io(l!(notices.dot_ignore))
+    .needs(&["mic.dot"])
+    .parity(&["I17"]),
     f("mic.mute", Microphone, "Mute", "Microphone mute", "A key to mute the microphone, and its state in the island.").switch(true).feature().parity(&["I25"]).planned(),
     // Agents.
     f("alerts.agents", Agents, "Agents", "Agents in the island", "Says what your AI agents are doing: only when one needs you, or also when one is done.")

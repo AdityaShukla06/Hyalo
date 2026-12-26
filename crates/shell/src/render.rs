@@ -226,8 +226,71 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Todo;
             What::Home
         }
+        n if n.starts_with("notice-") || n.starts_with("island-dot") => {
+            // One notice of each kind, as the queue shows it: in the top island, on a side, or in the bar.
+            on_its_own(st);
+            (st.track, st.agents) = (None, None);
+            st.events.clear();
+            use smooth_core::notices::{Kind, Notice};
+            let kind = n.trim_start_matches("notice-").trim_end_matches("-side").trim_end_matches("-bar");
+            let tell = |st: &mut State, k: Kind, key: &str, text: &str, v: Option<f32>, d: Said| {
+                st.tell(Notice::with(k, key, text, v, d));
+            };
+            match kind {
+                "volume" => tell(st, Kind::Volume, "", "", Some(0.42), Said::Plain),
+                "brightness" => tell(st, Kind::Brightness, "panel", "", Some(0.6), Said::Plain),
+                "caps" => tell(st, Kind::Lock, "", tr("Caps Lock on"), Some(1.0), Said::Plain),
+                "charging" => tell(st, Kind::Power, "in", tr("Charging"), Some(0.54), Said::Plain),
+                "unplugged" => tell(st, Kind::Power, "out", &format!("{} · 3 h 20 min {}", tr("On battery"), tr("left")), Some(0.8), Said::Plain),
+                "low" => tell(st, Kind::BatteryLow, "low", &format!("{} · 35 min {}", tr("Battery low"), tr("left")), Some(0.18), Said::Plain),
+                "bluetooth" => tell(st, Kind::Bluetooth, "Buds+", &format!("Buds {}", tr("connected")), Some(0.7), Said::Plain),
+                "copied" => tell(st, Kind::Copied, "", tr("Copied"), None, Said::Plain),
+                "download" => tell(st, Kind::Download, "live", "setup.exe · 45 MB", None, Said::Plain),
+                "downloaded" => tell(st, Kind::Download, "done/setup.exe", "setup.exe", None, Said::File(r"C:\Users\Downloads\setup.exe".into())),
+                "message" => {
+                    toast(st);
+                    toast(st);
+                    toast(st);
+                }
+                _ => {}
+            }
+            if n.starts_with("island-dot") {
+                st.in_use.microphone = vec![r"C:\Program Files\Talk\talk.exe".into()];
+                st.in_use.screen = vec![r"C:\Program Files\Rec\rec.exe".into()];
+                st.in_use.since = vec![(st.in_use.microphone[0].clone(), super::views::bar::utc(st) - 600)];
+                st.cfg.island.stats.clear();
+                st.cfg.island.resting = smooth_core::config::Resting::Clock;
+            }
+            if n.ends_with("-side") {
+                st.cfg.island.position = smooth_core::config::Spot::SideLeft;
+                SCENE.store(3, std::sync::atomic::Ordering::Relaxed);
+            }
+            if n.ends_with("-bar") {
+                st.cfg.island.alone = false;
+            }
+            What::Island(Island::Pill)
+        }
         "notes" => {
+            // What the island said: three apps, one chat counted.
+            for (app, title, text, ago, count) in [
+                ("Chat", "Ola", "See you at six", 120, 3),
+                ("Mail", "Invoice 2026-114", "Your invoice is ready", 1500, 1),
+                ("Chat", "Team", "Done for today", 3000, 1),
+                (smooth_core::APP, "Battery low", "18%", 4000, 1),
+            ] {
+                let h = smooth_core::notices::Heard {
+                    app: if app == smooth_core::APP { String::new() } else { app.into() },
+                    name: app.into(),
+                    title: title.into(),
+                    text: text.into(),
+                    at: super::views::bar::utc(st) - ago,
+                    count,
+                    ..Default::default()
+                };
+                st.history.add(h, 0);
+            }
             st.tab = Tab::Notes;
+            st.cfg.island.last_tab = smooth_core::config::CardTab::Notes;
             What::Home
         }
         "start" => What::Start,

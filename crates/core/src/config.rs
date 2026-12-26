@@ -225,6 +225,10 @@ pub struct Notices {
     pub keep_history: bool,
     /// Clock times instead of "22 min ago" (P5).
     pub clock_times: bool,
+    /// A dot in the island while a program uses the microphone, the camera or captures the screen (I16).
+    pub dot: bool,
+    /// Programs that never light it: file names such as `zoom.exe`, or app ids (I17).
+    pub dot_ignore: Vec<String>,
 }
 impl Default for Notices {
     fn default() -> Self {
@@ -238,11 +242,13 @@ impl Default for Notices {
             locks: true,
             copied: false,
             downloads: true,
-            hide_popups: true,
+            hide_popups: false,
             reveal: Reveal::All,
             reveal_by_app: BTreeMap::new(),
             keep_history: false,
             clock_times: false,
+            dot: true,
+            dot_ignore: vec![],
         }
     }
 }
@@ -250,6 +256,15 @@ impl Notices {
     /// How much a notification of that app shows.
     pub fn reveal_for(&self, app: &str) -> Reveal {
         self.reveal_by_app.get(app).copied().unwrap_or(self.reveal)
+    }
+    /// Whether a program (a path or an app id) may light the dot.
+    pub fn lights_dot(&self, program: &str) -> bool {
+        let p = program.to_lowercase();
+        let file = p.rsplit(['\\', '/']).next().unwrap_or(&p);
+        !self.dot_ignore.iter().any(|i| {
+            let i = i.to_lowercase();
+            i == p || i == file
+        })
     }
 }
 
