@@ -1,0 +1,191 @@
+# Hyalo parity list
+
+Meaning of "start": "has" = the forked code already does it, check it and connect it to the new settings. "partly" = extend it. "new" = build it.
+
+Defaults are for Balanced. When a row works and is tested, change `todo` to `done` and add the setting's id.
+
+This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
+
+## General (prompt 02, G3 to G5 in prompt 05)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| G1 | Language: same as Windows or chosen, applies at once | partly | Windows | todo |
+| G2 | Start with Windows | has | off | todo |
+| G3 | Over a maximised window the island shrinks to a thin line and opens on touch | new | on | todo |
+| G4 | Rules for one app: hide the island, keep it, or thin line | new | none | todo |
+| G5 | Island opens on the last tab, or always on music | new | last tab | todo |
+| G6 | Draw with the processor, for broken graphics drivers | has, it is the normal way here | on | todo |
+| G7 | Save all settings as a named profile, switch, rename, delete | new | | todo |
+| G8 | Save a copy of all settings to a file and restore it | new | | todo |
+| G9 | Search in the settings | new | | todo |
+| G10 | Live preview of the island in the settings, resting and open, usable | new | | todo |
+
+## Accessibility (prompt 02)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| C1 | Text size: same as Windows or chosen | partly | Windows | todo |
+| C2 | Higher contrast text | new | Windows | todo |
+| C3 | Reduce motion | has | Windows | todo |
+| C4 | Keep notices twice as long | partly | off | todo |
+
+## Appearance (prompts 04, 05, 07)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| A1 | Shape: floating island, or notch attached to the edge | new | island | todo |
+| A2 | Distance from the edge | new | 6 px | todo |
+| A3 | Resting island shows: nothing, clock, date, weather, battery, a stat or a pet | partly | clock | todo |
+| A4 | Pet: three original animals that walk, sit, blink and nap | new | off | todo |
+| A5 | Size of the whole island | partly | 100% | todo |
+| A6 | Size of the open island | new | 100% | todo |
+| A7 | Motion: full refresh rate, balanced, battery saver | partly | balanced | todo |
+| A8 | Visualizer beside the cover: square pixels or round bars | partly | bars | todo |
+| A9 | Font: Segoe UI Variable, Geist, Inter, Roboto, Noto Sans, Manrope, Nunito, or any installed one | partly | Segoe UI Variable | todo |
+| A10 | Corners from square to fully round | new | 100% | todo |
+| A11 | Surfaces: black, pure black, white, graphite, clear, frosted, wallpaper glass, liquid glass, metal dark, metal light, four soft colour themes, one tinted glass, one seasonal theme with snow | partly | frosted | todo |
+| A12 | Accent: from wallpaper, from Windows, at least 12 colours, or any colour | partly | wallpaper | todo |
+| A13 | Music card background: cover colours or plain | partly | cover colours | todo |
+| A14 | Progress bar: wave, pixels, comet, song shape, simple, hearts | partly | wave | todo |
+
+## Island (prompts 04, 05, 06, 07)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| I1 | Position: top left, centre, right, or upright on the left or right side | new | centre | todo |
+| I2 | Distance from the corner for left and right | new | 24 px | todo |
+| I3 | Height on the side | new | 50% | todo |
+| I4 | Screen: main, all or a chosen one, with fallback when unplugged | partly | main | todo |
+| I5 | Hidden until the pointer rests on the edge | partly | off | todo |
+| I6 | Open delay | new | 150 ms | todo |
+| I7 | Reverse the wheel on the island | new | off | todo |
+| I8 | Animation speed: relaxed, normal, quick | has | normal | todo |
+| I9 | Notice: volume | has | on | todo |
+| I10 | Hide the Windows volume and brightness pop-ups | partly | on | todo |
+| I11 | Notice: brightness | partly | on | todo |
+| I12 | Notice: battery charging, unplugged, low | partly | on | todo |
+| I13 | Notice: Bluetooth devices with battery level | partly | on | todo |
+| I14 | Notice: Caps Lock, Num Lock, Scroll Lock | new | on | todo |
+| I15 | Live: downloads arriving in the Downloads folder | new | on | todo |
+| I16 | Live: dot for microphone, camera and screen capture | partly | on | todo |
+| I17 | Apps that never light the dot | new | none | todo |
+| I18 | Lyrics: the line being sung | new | off, goes online | todo |
+| I19 | Song title in the closed island | partly | off | todo |
+| I20 | Lyrics window, with the cover or the island's surface behind it | new | cover | todo |
+| I21 | Music from: every app, only these, or all but these | new | every app | todo |
+| I22 | Battery time left | partly | on | todo |
+| I23 | Hide the island from screenshots and recordings | new | off | todo |
+| I24 | Show liquid glass in recordings | new | off | todo |
+| I25 | Microphone mute key and state | new | on | todo |
+
+## Taskbar (prompts 09, 10, T24 in prompt 04)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| T1 | Our taskbar in place of the Windows one | has | on | todo |
+| T2 | Style: attached to the edge or floating | partly | floating | todo |
+| T3 | Position: bottom, top, left, right | partly | bottom | todo |
+| T4 | On every screen | has | on | todo |
+| T5 | Apps on each: own screen, as Windows, all | partly | as Windows | todo |
+| T6 | Hide when not in use | has | off | todo |
+| T7 | Hide over maximised windows | has | off | todo |
+| T8 | Speed of showing and hiding, or off | partly | normal | todo |
+| T9 | Battery percentage | partly | off | todo |
+| T10 | Start, menus and hidden icons rise out of the bar like a drop | partly | on | todo |
+| T11 | Minimised windows pour into their button | new | off, experimental | todo |
+| T12 | Minimal: only Start and apps | new | off | todo |
+| T13 | Parts with a switch each: song, timer, quick settings, clock, notifications | partly | on | todo |
+| T14 | Live window previews | has | on | todo |
+| T15 | Our Start with the Windows key | has | on | todo |
+| T16 | Windows key + 1 to 9 and 0 | partly, no 0 yet | on | todo |
+| T17 | Keyboard language, click for the next | new | on with 2 or more | todo |
+| T18 | Growing icons and how much they grow | partly | on, 140% | todo |
+| T19 | Up to three widgets on the bar: song with controls, AI use, GitHub, device batteries, GIF, followers, views, microphone, storage, Recycle Bin | partly | none | todo |
+| T20 | Alt+Tab styles: grid, ring, fan, flip | partly, grid exists | grid | todo |
+| T21 | Show every tray icon or choose which | partly | choose | todo |
+| T22 | Only hide the Windows taskbar, without ours | new | off | todo |
+| T23 | Hide the taskbar while the island is on a side | new | off | todo |
+| T24 | Bar turns solid when a window is maximised | new | on | todo |
+
+## Panels (P1 to P5 and P11 in prompt 06, P6 to P10 in prompt 11)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| P1 | Notifications appear in the island, click opens the app | has | on | todo |
+| P2 | How long they stay | has | 5 s | todo |
+| P3 | Help to switch off the Windows banners | has | | todo |
+| P4 | Notifications tab with the last 24 things | partly | on | todo |
+| P5 | Show the time instead of "22 min ago" | new | off | todo |
+| P6 | Files tab: drop files, drag them out | partly | on | todo |
+| P7 | Screenshots and recordings go onto the shelf | partly | on | todo |
+| P8 | Send files to the phone and back with a QR code | new | off | todo |
+| P9 | Last copied texts on the phone page | new | off | todo |
+| P10 | Clipboard history, encrypted, with pins | partly, not encrypted yet | on | todo |
+| P11 | Say "Copied" for a moment | new | off | todo |
+
+## Widgets (prompt 08), each for the open island (up to four) and the desktop
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| W1 | Day clock on the desktop, five styles, size, any colour | new | | todo |
+| W2 | Today: date, week, next events | partly | | todo |
+| W3 | Focus timer | partly | | todo |
+| W4 | Weather, card and plain text | partly, online | | todo |
+| W5 | System stats | partly | | todo |
+| W6 | Clock with a second city | new | | todo |
+| W7 | To-do | partly | | todo |
+| W8 | Photo | new | | todo |
+| W9 | Analogue clock | new | | todo |
+| W10 | Own text in decorative letters | new | | todo |
+| W11 | Note | new | | todo |
+| W12 | Countdown to a date | new | | todo |
+| W13 | Calculator with percentages and units | partly | | todo |
+| W14 | Currency rates | new, online | | todo |
+| W15 | Website check | new, online | | todo |
+| W16 | Ping: delay, jitter, loss | new, online | | todo |
+| W17 | Play time today | new | | todo |
+| W18 | Screen time today | partly | | todo |
+| W19 | Air quality | new, online | | todo |
+| W20 | Sun and moon | new | | todo |
+| W21 | Progress of day, week, month, year | new | | todo |
+| W22 | Music as a big cover | new | | todo |
+| W23 | Music as a spinning record | new | | todo |
+| W24 | Desktop music visualizer | new | | todo |
+| W25 | Screens: name, size, refresh rate | new | | todo |
+
+## Live wallpaper (prompt 03)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| L1 | A video behind the icons, paused when unseen, memory freed after a minute | new | off | todo |
+| L2 | MP4, MOV, MKV, WebM, WMV, AVI | new | | todo |
+| L3 | Hue, saturation, brightness, contrast, reset | new | | todo |
+
+## Agents and tiles (prompt 12)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| D1 | Show what AI agents are doing and when one needs me | partly | on | todo |
+| D2 | Say when one finishes | partly | on | todo |
+| D3 | Connect button for Claude Code, Codex, Antigravity and Hermes, with backup and clean removal | new | | todo |
+| D4 | Own agents by name | new | | todo |
+| D5 | Live tiles for any script or build | new | on | todo |
+| D6 | Agents tab, click brings the terminal forward | new | on | todo |
+
+## Keys (prompt 02, every prompt adds to it)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| K1 | A page with every shortcut, each can be changed, cleared or reset, conflicts shown | partly | | todo |
+
+## Performance (prompt 13)
+
+| id | function | start | default | status |
+|---|---|---|---|---|
+| E1 | Lite, Balanced, Full | new | | todo |
+| E2 | Resource page | new | | todo |
+
+## Left out by choice
+
+FPS strip and in-game overlays, phone as trackpad or remote, streaming tools (Twitch, YouTube chat, OBS), web browser drawer.
