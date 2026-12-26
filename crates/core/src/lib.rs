@@ -12,6 +12,7 @@ pub mod ics;
 pub mod island;
 pub mod layout;
 pub mod live;
+pub mod notices;
 pub mod pet;
 pub mod playback;
 pub mod profiles;

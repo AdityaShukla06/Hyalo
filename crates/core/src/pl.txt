@@ -623,3 +623,5 @@ Pet = Zwierzak
 Hedgehog = Jeż
 Bird = Ptaszek
 Cat = Kot
+min ago = min temu
+h ago = godz. temu
