@@ -224,6 +224,10 @@ pub enum Act {
     Agent(String),
     NoteDismiss(u32),
     NotesClear,
+    /// A line of what the island said: open it, dismiss it, or mute its app (by index into the history).
+    HeardOpen(usize),
+    HeardDismiss(usize),
+    HeardMute(usize),
     CopyCode,
     Day(Date),
     Month,
@@ -470,6 +474,8 @@ pub struct State {
     pub notes_denied: bool,
     /// What the island says for a moment, and what waits its turn.
     pub notices: notices::Queue<Said>,
+    /// What the island said lately, also what came in quietly (P4).
+    pub history: notices::History,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
@@ -615,6 +621,7 @@ impl State {
             notes: vec![],
             notes_denied: false,
             notices: Default::default(),
+            history: Default::default(),
             code: None,
             shot: None,
             tray: vec![],
@@ -853,7 +860,7 @@ impl State {
         v
     }
     pub fn unread(&self) -> usize {
-        self.notes.len()
+        self.history.items.len()
     }
 }
 

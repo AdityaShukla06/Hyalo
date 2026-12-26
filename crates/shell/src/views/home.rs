@@ -468,7 +468,7 @@ fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
         Tab::Todo => st.todos.len(),
-        Tab::Notes => st.notes.len(),
+        Tab::Notes => st.history.items.len(),
     }
 }
 fn row_height(t: Tab) -> f32 {
@@ -476,6 +476,15 @@ fn row_height(t: Tab) -> f32 {
         Tab::Stash => 46.0,
         Tab::Todo => 36.0,
         Tab::Notes => 62.0,
+    }
+}
+/// When a notification came: the clock time, or how long ago (P5). Repainted with the minute, and only when seen.
+pub fn when(st: &State, utc: i64) -> String {
+    if st.cfg.notices.clock_times {
+        let local = utc + (st.now - super::bar::utc(st));
+        st.clock(local.rem_euclid(86400) / 60)
+    } else {
+        smooth_core::notices::ago(super::bar::utc(st) - utc)
     }
 }
 pub fn ago(st: &State, utc: i64) -> String {
@@ -544,17 +553,34 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::Notes => {
-            for n in &st.notes {
+            // What the island said, grouped by app (P4).
+            for i in st.history.grouped() {
+                let n = &st.history.items[i];
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
+                ui.spot(hit, &format!("{}: {}. {}", n.name, n.title, n.text), 12.0, Act::HeardOpen(i));
                 r.cut_left(8.0);
-                ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
+                let face = st.notes.iter().find(|w| w.id == n.id && n.id != 0).cloned();
+                let note = face.unwrap_or_else(|| smooth_platform::notify::Note {
+                    id: n.id,
+                    app: n.name.clone(),
+                    aumid: n.app.clone(),
+                    title: n.title.clone(),
+                    body: n.text.clone(),
+                    at: n.at,
+                    face: None,
+                    link: None,
+                });
+                ui.sender(&note, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-                ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
-                ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0, 600, c.text);
-                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
+                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::HeardDismiss(i));
+                if !n.app.is_empty() {
+                    ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::MUTE, tr("Mute this app"), Act::HeardMute(i));
+                }
+                ui.right(&when(st, n.at), rect(r.right() - 70.0, r.y + 8.0, 66.0, 16.0), 11.5, 400, c.faint);
+                let title = if n.count > 1 { format!("{} ({})", n.title, n.count) } else { n.title.clone() };
+                ui.text(&title, rect(r.x, r.y + 6.0, r.w - 74.0, 20.0), 13.0, 600, c.text);
+                let body = if n.text.is_empty() { n.name.clone() } else { n.text.replace('\n', " ") };
                 ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);

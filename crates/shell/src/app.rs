@@ -122,6 +122,7 @@ pub struct Unsaved {
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
+    pub history: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -336,6 +337,9 @@ impl App {
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
+        if st.cfg.notices.keep_history {
+            st.history = store::load(&file("history.json"));
+        }
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -1801,6 +1805,9 @@ impl App {
             P::Low | P::VeryLow => (Kind::BatteryLow, "low", left.map_or(tr("Battery low").to_string(), |l| format!("{} · {l} {}", tr("Battery low"), tr("left")))),
         };
         crate::uia::announce(self, &text);
+        if kind == Kind::BatteryLow {
+            self.remember_notice(&text, &format!("{}%", b.percent));
+        }
         self.st.tell(Notice::with(kind, key, &text, Some(b.percent as f32 / 100.0), Said::Plain));
         self.dirty |= topic::PILL;
     }
@@ -2102,6 +2109,7 @@ impl App {
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
+        self.remember(&n);
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
@@ -2115,9 +2123,34 @@ impl App {
             self.tell_note(n, To::Sender);
         }
     }
+    /// Put a message on the list of what the island said, also when it came in quietly.
+    fn remember(&mut self, n: &notify::Note) {
+        let h = smooth_core::notices::Heard { app: n.aumid.clone(), name: n.app.clone(), title: n.title.clone(), text: n.body.clone(), at: n.at, count: 1, id: n.id, link: n.link.clone() };
+        self.st.history.add(h, 30);
+        self.history_changed();
+    }
+    /// A notice worth finding later, such as a low battery or a finished download.
+    pub fn remember_notice(&mut self, title: &str, text: &str) {
+        let h = smooth_core::notices::Heard { name: smooth_core::APP.into(), title: title.into(), text: text.into(), at: util::now(), ..Default::default() };
+        self.st.history.add(h, 0);
+        self.history_changed();
+    }
+    pub fn history_changed(&mut self) {
+        self.unsaved.history = true;
+        self.after(Tick::Save, 500);
+        self.dirty |= topic::NOTES;
+    }
     /// A message in the island. Messages of one chat close together are one notice with a count.
-    fn tell_note(&mut self, n: notify::Note, to: To) {
+    fn tell_note(&mut self, mut n: notify::Note, to: To) {
         let key = format!("{}/{}", if n.aumid.is_empty() { &n.app } else { &n.aumid }, n.title);
+        // How much this app's messages may show in the island; the list in the open island keeps them whole.
+        match self.st.cfg.notices.reveal_for(&n.aumid) {
+            smooth_core::config::Reveal::All => {}
+            smooth_core::config::Reveal::Sender => n.body = tr("New message").into(),
+            smooth_core::config::Reveal::Nothing => {
+                (n.title, n.body, n.face) = (tr("New message").into(), n.app.clone(), None);
+            }
+        }
         let body = n.body.clone();
         self.st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Message, &key, &body, None, Said::Toast(Toast { note: n, to })));
         self.dirty |= topic::NOTES | topic::PILL;
@@ -2367,6 +2400,7 @@ impl App {
             return;
         }
         self.unsaved.config = true;
+        self.unsaved.history |= was.notices.keep_history != now.notices.keep_history;
         self.after(Tick::Save, 400);
         if was.look != now.look || was.general.language != now.general.language || was.access != now.access {
             if was.look.font != now.look.font {
@@ -2619,6 +2653,11 @@ impl App {
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
+        }
+        if u.history {
+            // Kept over a restart only when asked for; otherwise there is no file at all.
+            let f = file("history.json");
+            ok &= if st.cfg.notices.keep_history { store::save(&f, &st.history).is_ok() } else { std::fs::remove_file(&f).is_ok() || !f.exists() };
         }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.

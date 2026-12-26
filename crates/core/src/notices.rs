@@ -321,6 +321,72 @@ impl<T> Queue<T> {
     }
 }
 
+// What the island said (P4).
+
+/// One line of the list of what the island said. Messages of one chat close together are one line with a count.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Heard {
+    /// The app's id, for muting it and for its picture; empty for Hyalo itself.
+    pub app: String,
+    /// The app's name.
+    pub name: String,
+    pub title: String,
+    pub text: String,
+    /// Seconds since 1970, UTC, of the newest.
+    pub at: i64,
+    pub count: u32,
+    /// The notification in Windows, to open or dismiss it there; 0 for none.
+    pub id: u32,
+    /// Where a click leads, when the program said so.
+    pub link: Option<String>,
+}
+impl Default for Heard {
+    fn default() -> Self {
+        Heard { app: String::new(), name: String::new(), title: String::new(), text: String::new(), at: 0, count: 1, id: 0, link: None }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct History {
+    /// Newest first.
+    pub items: Vec<Heard>,
+}
+
+/// How many lines the list keeps.
+pub const HISTORY: usize = 24;
+
+impl History {
+    /// Add what was said. The same chat again within `join_s` seconds counts on the line it has.
+    pub fn add(&mut self, h: Heard, join_s: i64) {
+        if let Some(i) = self.items.iter().position(|o| o.app == h.app && o.title == h.title && h.at - o.at <= join_s) {
+            let old = self.items.remove(i);
+            self.items.insert(0, Heard { count: old.count + h.count, ..h });
+        } else {
+            self.items.insert(0, h);
+            self.items.truncate(HISTORY);
+        }
+    }
+    pub fn dismiss(&mut self, i: usize) -> Option<Heard> {
+        (i < self.items.len()).then(|| self.items.remove(i))
+    }
+    /// Everything of one app goes, as when it is muted.
+    pub fn forget_app(&mut self, app: &str) {
+        self.items.retain(|h| h.app != app);
+    }
+    /// The lines grouped by app, the app heard from last first; within an app newest first. Indices into `items`.
+    pub fn grouped(&self) -> Vec<usize> {
+        let mut apps: Vec<&str> = vec![];
+        for h in &self.items {
+            if !apps.contains(&h.app.as_str()) {
+                apps.push(&h.app);
+            }
+        }
+        apps.iter().flat_map(|a| self.items.iter().enumerate().filter(move |(_, h)| h.app == *a).map(|(i, _)| i)).collect()
+    }
+}
+
 // Downloads (I15).
 
 /// The endings browsers and download tools give a file while it is still coming in.
@@ -735,6 +801,51 @@ mod tests {
         assert!(Kind::Download.priority() > Kind::Song.priority());
     }
 
+    fn heard(app: &str, title: &str, at: i64) -> Heard {
+        Heard { app: app.into(), name: app.into(), title: title.into(), at, ..Default::default() }
+    }
+    #[test]
+    fn the_history_keeps_the_last_24() {
+        let mut h = History::default();
+        for i in 0..30 {
+            h.add(heard("a", &format!("chat {i}"), i), 30);
+        }
+        assert_eq!(h.items.len(), HISTORY);
+        assert_eq!(h.items[0].title, "chat 29");
+    }
+    #[test]
+    fn the_history_counts_one_chat_together() {
+        let mut h = History::default();
+        for i in 0..100 {
+            h.add(heard("wa", &format!("chat {}", i % 3), i / 100), 30);
+        }
+        assert_eq!(h.items.len(), 3);
+        assert_eq!(h.items.iter().map(|x| x.count).sum::<u32>(), 100, "nothing is lost");
+        h.add(heard("wa", "chat 0", 1000), 30);
+        assert_eq!(h.items.len(), 4, "much later it is a line of its own");
+    }
+    #[test]
+    fn the_history_is_grouped_by_app() {
+        let mut h = History::default();
+        h.add(heard("a", "1", 0), 0);
+        h.add(heard("b", "2", 1), 0);
+        h.add(heard("a", "3", 2), 0);
+        h.add(heard("c", "4", 3), 0);
+        let order: Vec<_> = h.grouped().into_iter().map(|i| h.items[i].title.as_str()).collect();
+        assert_eq!(order, ["4", "3", "1", "2"]);
+        h.forget_app("a");
+        assert_eq!(h.items.len(), 2);
+        assert_eq!(h.dismiss(5), None);
+        assert_eq!(h.dismiss(0).map(|x| x.title), Some("4".to_string()));
+    }
+    #[test]
+    fn the_history_survives_a_restart_as_json() {
+        let mut h = History::default();
+        h.add(Heard { link: Some("x://y".into()), ..heard("a", "t", 5) }, 0);
+        let back: History = serde_json::from_str(&serde_json::to_string(&h).unwrap()).unwrap();
+        assert_eq!(back, h);
+        assert_eq!(serde_json::from_str::<History>("{}").unwrap(), History::default());
+    }
     #[test]
     fn unfinished_download_names() {
         for name in ["setup.exe.crdownload", "Unconfirmed 123456.crdownload", "movie.mkv.part", "a.zip.PART", "file.opdownload", "x.iso.partial", "y.zip.download", "z.tmp", "t.!ut", "w.aria2"] {

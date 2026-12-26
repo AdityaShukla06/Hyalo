@@ -254,11 +254,43 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::HeardOpen(i) => {
+                let Some(h) = self.st.history.dismiss(i) else { return };
+                self.history_changed();
+                match (h.link, h.id) {
+                    (Some(l), _) => self.act(Act::Url(l), at),
+                    (None, id) if id != 0 => self.act(Act::NoteOpen(id), at),
+                    _ if !h.app.is_empty() => self.show(&h.app),
+                    _ => {}
+                }
+            }
+            Act::HeardDismiss(i) => {
+                if let Some(h) = self.st.history.dismiss(i) {
+                    if h.id != 0 {
+                        self.dismiss(h.id);
+                    }
+                    self.history_changed();
+                }
+            }
+            Act::HeardMute(i) => {
+                let Some(app) = self.st.history.items.get(i).map(|h| h.app.clone()).filter(|a| !a.is_empty()) else { return };
+                let a = app.clone();
+                self.set(move |c| {
+                    if !c.alerts.muted.contains(&a) {
+                        c.alerts.muted.push(a);
+                    }
+                });
+                self.st.history.forget_app(&app);
+                self.st.untoast(|t| t.note.aumid == app);
+                self.history_changed();
+            }
             Act::NotesClear => {
                 if let Some(n) = &self.to.notes {
                     let _ = n.send(notify::Cmd::Clear);
                 }
                 self.st.notes.clear();
+                self.st.history.items.clear();
+                self.history_changed();
                 self.st.untoast(|_| true);
                 self.dirty |= topic::NOTES;
             }

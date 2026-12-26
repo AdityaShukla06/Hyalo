@@ -1073,7 +1073,17 @@ pub static ALL: &[Feature] = &[
         .feature()
         .words("2fa otp verification"),
     f("alerts.muted", Panels, "Notifications", "Muted apps", "Apps whose notifications never show in the island.").list().io(l!(alerts.muted)),
-    f("alerts.banners", Panels, "Notifications", "Windows banners", "Windows shows its own banners too. This opens the place in Windows where you can switch them off.").parity(&["P3"]),
+    f(
+        "alerts.banners",
+        Panels,
+        "Notifications",
+        "Windows banners",
+        "Windows shows its own banners as well. In its settings, switch off “Show notification banners” for the apps the island already shows.",
+    )
+    .parity(&["P3"]),
+    f("alerts.reveal_apps", Panels, "Notifications", "What each app shows", "For an app that has sent something: who and what, only who, or only that a message came.")
+        .list()
+        .needs(&["alerts.in_pill"]),
     f("feeds.clipboard", Panels, "Clipboard", "Remember what I copy", "Keeps what you copy, with pictures, on this PC. Passwords from password managers are always skipped.")
         .switch(true)
         .io(b!(feeds.clipboard))

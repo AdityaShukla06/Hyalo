@@ -581,6 +581,27 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
                 );
             }
         }
+        "alerts.reveal_apps" => {
+            use smooth_core::config::Reveal;
+            let mut apps: Vec<String> = st.history.items.iter().map(|h| h.app.clone()).chain(cfg.notices.reveal_by_app.keys().cloned()).filter(|a| !a.is_empty()).collect();
+            apps.sort();
+            apps.dedup();
+            for id in apps {
+                let now = cfg.notices.reveal_for(&id);
+                let pick = |r: Reveal, label: &'static str| {
+                    let k = id.clone();
+                    (
+                        tr(label),
+                        now == r,
+                        Act::Set(Rc::new(move |c: &mut Config| {
+                            c.notices.reveal_by_app.insert(k.clone(), r);
+                        })),
+                    )
+                };
+                let items = [pick(Reveal::All, "Sender and message"), pick(Reveal::Sender, "Sender only"), pick(Reveal::Nothing, "Just \"New message\"")];
+                l.pick(&st.app_name(&id), "", &items, &x);
+            }
+        }
         "alerts.banners" => l.button(title, desc, tr("Open settings"), Act::Url("ms-settings:notifications".into()), &x),
         "weather.town" => match &cfg.weather.town {
             Some(t) => l.button(&t.name, &format!("{} · {}", t.region, desc), tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None)), &x),
