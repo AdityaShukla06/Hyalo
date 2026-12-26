@@ -220,6 +220,8 @@ pub struct App {
     pub isle_pointed: Option<isize>,
     /// Where the pointer came to rest on the island, while waiting to open it.
     pub isle_rest: Option<(f32, f32)>,
+    /// When and where the island on its own was last pressed, to know a double click.
+    pub isle_click: Option<(Instant, f32, f32)>,
     pub game: bool,
     pub visible: bool,
     pub live: crate::live::Live,
@@ -384,6 +386,7 @@ impl App {
             fronts: Default::default(),
             isle_pointed: None,
             isle_rest: None,
+            isle_click: None,
             game: false,
             visible: true,
             live: Default::default(),
@@ -530,6 +533,7 @@ impl App {
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
         }
+        self.st.slide = 0;
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
         if failed && self.gfx.recover() {
             self.restyle();
@@ -571,10 +575,11 @@ impl App {
         };
         let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
         // The island on its own shows stats at rest, and rings when it is open.
-        let isle = self.visible && !self.game && self.st.alone() && {
+        let isle = {
             let open = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home && crate::views::home::rings_shown(&self.st));
-            let resting = self.screens.iter().any(|s| s.own_isle().is_some() && s.isle == smooth_core::island::Show::Full) && !crate::views::bar::resting_shown(&self.st, &self.gfx.shared).is_empty();
-            open || resting
+            let shows: Vec<_> = self.screens.iter().filter(|s| s.own_isle().is_some()).map(|s| s.isle).collect();
+            let resting = if self.st.alone() { crate::views::bar::resting_shown(&self.st, &self.gfx.shared).len() } else { 0 };
+            smooth_core::island::measure(self.st.alone(), self.visible && !self.game, open, &shows, resting)
         };
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured) || isle;
         if stats && self.to.stats.is_none() {
@@ -1213,6 +1218,13 @@ impl App {
             Msg::Live(pid, a) => self.live_answer(pid, a),
             Msg::LiveEnded(pid) => self.live_ended(pid),
             Msg::AddVideos(v) => self.add_videos(v),
+            Msg::RuleApp(p) => {
+                let name = p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+                if !name.is_empty() {
+                    self.set(|c| smooth_core::island::set_rule(&mut c.island.rules, &name, Some(smooth_core::config::Rule::Hide)));
+                    self.dirty |= topic::VIEW;
+                }
+            }
         }
     }
 
@@ -1308,18 +1320,33 @@ impl App {
         jobs::wallpaper(&self.link, main, v);
     }
 
+    /// The screens with an overlay: those with the bar, and those with only the island on its own (I4).
     fn monitors(&self) -> Vec<util::Monitor> {
         let all = util::monitors();
+        let bar = self.bar_monitors(&all);
+        let isle: Vec<isize> = if self.st.alone() && self.run.screens == 0 {
+            let list: Vec<_> = all.iter().map(|m| (m.id, m.name.as_str(), m.primary)).collect();
+            smooth_core::island::screens(self.st.cfg.island.screen, &self.st.cfg.island.chosen, &list)
+        } else {
+            vec![]
+        };
+        all.into_iter().filter(|m| bar.contains(&m.id) || isle.contains(&m.id)).collect()
+    }
+    /// The screens with the bar.
+    fn bar_monitors(&self, all: &[util::Monitor]) -> Vec<isize> {
         match self.run.screens {
-            0 if self.st.cfg.bar.all_screens => all,
-            0 => all.into_iter().take(1).collect(),
-            bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
+            0 if self.st.cfg.bar.all_screens => all.iter().map(|m| m.id).collect(),
+            0 => all.iter().take(1).map(|m| m.id).collect(),
+            bits => all.iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1.id).collect(),
         }
     }
     fn build(&mut self) -> Result<()> {
         self.screens.clear();
+        let bar = self.bar_monitors(&util::monitors());
         for m in self.monitors() {
-            self.screens.push(Overlay::new(&self.gfx, &self.st, &m)?);
+            let mut o = Overlay::new(&self.gfx, &self.st, &m)?;
+            o.bar_here = bar.contains(&m.id);
+            self.screens.push(o);
         }
         for s in &self.screens {
             crate::drop::accept(s.input);
@@ -2314,6 +2341,8 @@ impl App {
                 s.isle_to(&self.st, self.motion, smooth_core::island::Show::Full);
             }
             self.place_isles();
+            // Another choice of screens may need overlays on other screens, or fewer.
+            self.rebuild();
             self.dirty = topic::ALL;
             self.after(Tick::Look, 0);
         }

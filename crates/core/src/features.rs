@@ -666,9 +666,9 @@ pub static ALL: &[Feature] = &[
         .needs(&["island.alone"])
         .parity(&["A2"]),
     f("look.resting", Look, "Island", "Resting island shows", "What the closed island shows when nothing else is going on. Music, timers and notices take over.")
-        .choice(&[("nothing", "Nothing"), ("clock", "Clock"), ("date", "Date"), ("weather", "Weather"), ("battery", "Battery")], "clock")
+        .choice(&[("nothing", "Nothing"), ("clock", "Clock"), ("date", "Date"), ("weather", "Weather"), ("battery", "Battery"), ("pet", "Pet")], "clock")
         .io(e!(island.resting))
-        .parity(&["A3"]),
+        .parity(&["A3", "A4"]),
     f("island.stats", Look, "Island", "Stats in the resting island", "Up to three of processor, memory, storage and network. While something plays they show only if there is room.")
         .many(&[("cpu", "Processor"), ("memory", "Memory"), ("disk", "Storage"), ("network", "Network")], 3, &["cpu", "memory", "disk"])
         .io((
@@ -693,11 +693,11 @@ pub static ALL: &[Feature] = &[
         .cost(Cost::Low, "Measures every two seconds while shown")
         .parity(&["A3", "I27"])
         .words("cpu ram disk storage network stats"),
-    f("look.pet", Look, "Island", "Pet", "One of three small animals of our own that walk, sit, blink and nap on the island.")
-        .choice(&[("off", "Off"), ("one", "First"), ("two", "Second"), ("three", "Third")], "off")
-        .off(Def::P("off"))
-        .parity(&["A4"])
-        .planned(),
+    f("look.pet", Look, "Island", "Pet", "Which animal lives on the resting island when it shows the pet. It walks a little, blinks and naps, and hops when clicked.")
+        .choice(&[("hedgehog", "Hedgehog"), ("bird", "Bird"), ("cat", "Cat")], "hedgehog")
+        .io(e!(island.pet))
+        .needs(&["island.alone"])
+        .parity(&["A4"]),
     f("look.open_size", Look, "Island", "Size of the open island", "Makes the open island smaller or larger without changing the rest.")
         .slider(80.0, 140.0, 5.0, "%", 100.0)
         .io(num!(island.open_size))
@@ -994,13 +994,13 @@ pub static ALL: &[Feature] = &[
         .io(b!(bar.song))
         .feature()
         .parity(&["T13"])
-        .planned(),
+        .needs(&["island.alone"]),
     f("bar.timer", Taskbar, "Islands", "Timer on the bar", "A running timer on the bar. Off by default while the island is on its own, because the island shows it.")
         .switch(false)
         .io(b!(bar.timer))
         .feature()
         .parity(&["T13"])
-        .planned(),
+        .needs(&["island.alone"]),
     f("bar.previews", Taskbar, "Apps", "Live window previews", "Pointing at an app shows live pictures of its windows.").switch(true).feature().parity(&["T14"]).planned(),
     f("bar.keyboard_language", Taskbar, "Islands", "Keyboard language", "Shows the keyboard language when there are two or more. A click switches to the next.")
         .switch(true)
@@ -1479,6 +1479,20 @@ mod tests {
         assert!(left.is_empty(), "not back to defaults: {left:?}");
     }
 
+    #[test]
+    fn the_layout_decision_is_the_default() {
+        // Lite keeps the island in the bar; Balanced and Full put it on its own. The bar's song, timer and stat
+        // pills are off in every level.
+        for (t, alone) in [(Tier::Lite, false), (Tier::Balanced, true), (Tier::Full, true)] {
+            let mut c = Config::default();
+            apply_tier(&mut c, t);
+            assert_eq!(c.island.alone, alone, "{t:?}");
+            assert!(!c.bar.song && !c.bar.timer, "{t:?}");
+            for i in [crate::config::Island::Memory, crate::config::Island::Cpu, crate::config::Island::Disk] {
+                assert!(!c.bar.order.contains(&i), "{i:?} in {t:?}");
+            }
+        }
+    }
     #[test]
     fn levels_differ() {
         let mut c = Config::default();

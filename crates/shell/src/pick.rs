@@ -43,6 +43,20 @@ pub fn videos() -> Vec<String> {
     }
 }
 
+/// A program, for a rule of the island. Blocks, so call it on its own thread.
+pub fn program() -> Option<String> {
+    // SAFETY: COM is set up for this thread here, the dialog lives only within it, and the strings outlive the call.
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        let name = HSTRING::from(tr("Program"));
+        d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.exe") }]).ok()?;
+        d.Show(None).ok()?;
+        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
+    }
+}
+
 /// A saved copy of the settings. Blocks, so call it on its own thread.
 pub fn settings_file() -> Option<String> {
     // SAFETY: COM is set up for this thread here, the dialog lives only within it, and the strings outlive the call.

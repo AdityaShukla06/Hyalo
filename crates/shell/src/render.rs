@@ -78,6 +78,24 @@ pub fn run(args: &[String]) -> Result<()> {
             };
             return layers(&gfx, staged, icons, &dir, &names, scale);
         }
+        if name == "pets" {
+            // Every picture of every animal, four times as large, on the island's glass.
+            let (fw, fh) = views::pet::SIZE;
+            let k = 4.0 * scale;
+            let kinds = smooth_core::config::PetKind::ALL;
+            let (w, h) = (fw * smooth_core::pet::FRAMES as f32 + 16.0, fh * kinds.len() as f32 + 16.0);
+            let (pw, ph) = ((w * k) as u32, (h * k) as u32);
+            let px = gfx.offscreen(pw, ph, k, |p| {
+                p.fill(p.area(), 6.0, st.pal.solid);
+                for (row, kind) in kinds.iter().enumerate() {
+                    for n in 0..smooth_core::pet::FRAMES {
+                        views::pet::draw(p, *kind, n, rect(8.0 + n as f32 * fw, 8.0 + row as f32 * fh, fw, fh), st.pal.dark);
+                    }
+                }
+            })?;
+            let out = args.get(1).cloned().unwrap_or("out.png".into());
+            return os::image::save_png(std::path::Path::new(&out), &Pixels { w: pw, h: ph, bgra: px });
+        }
         let Some(list) = pick(&mut st, name) else {
             eprintln!("unknown view: {name}");
             std::process::exit(2);
@@ -97,6 +115,8 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+/// Which picture of the pet a still shows.
+static PET_FRAME: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 /// How far a long page is scrolled down, in pixels.
 static DOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// How the island on its own is pictured: 0 as one view, 1 the whole screen, 2 the whole screen with it open,
@@ -126,6 +146,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             on_its_own(st);
             return Some(vec![]);
         }
+        "taskbar-song" => {
+            // The song and timer parts switched on (T13): they take the island's old place on the taskbar.
+            on_its_own(st);
+            (st.cfg.bar.song, st.cfg.bar.timer) = (true, true);
+            st.timer = Some(crate::state::Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1100), paused: None, focus: true });
+            return Some(vec![]);
+        }
         "screen" | "screen-open" | "screen-idle" => {
             on_its_own(st);
             if name == "screen-idle" {
@@ -135,8 +162,31 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             SCENE.store(if name == "screen-open" { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
             return Some(vec![]);
         }
-        "island" | "island-idle" | "island-side" | "island-side-idle" => {
+        "island-pet" | "island-pet-bird" | "island-pet-cat" | "island-pet-sleep" => {
             on_its_own(st);
+            (st.track, st.agents) = (None, None);
+            st.events.clear();
+            st.cfg.island.resting = smooth_core::config::Resting::Pet;
+            st.cfg.island.stats.clear();
+            st.cfg.island.pet = match name {
+                "island-pet-bird" => smooth_core::config::PetKind::Bird,
+                "island-pet-cat" => smooth_core::config::PetKind::Cat,
+                _ => smooth_core::config::PetKind::Hedgehog,
+            };
+            if name.ends_with("sleep") {
+                PET_FRAME.store(smooth_core::pet::frame(smooth_core::pet::Pose::Sleep, false) as u8, std::sync::atomic::Ordering::Relaxed);
+            }
+            What::Island(Island::Pill)
+        }
+        "island" | "island-idle" | "island-side" | "island-side-idle" | "island-notch" | "island-notch-idle" | "island-notch-side" | "island-notch-alert" | "island-alert" => {
+            on_its_own(st);
+            if name.contains("notch") {
+                st.cfg.island.shape = smooth_core::config::Shape::Notch;
+            }
+            if name.ends_with("alert") {
+                st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+            }
+            let name = &*name.replace("-notch", "");
             if name.ends_with("idle") {
                 (st.track, st.agents) = (None, None);
                 st.events.clear();
@@ -147,8 +197,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Island(Island::Pill)
         }
-        "island-open" | "island-open-idle" | "island-controls" | "island-today" => {
+        "island-open" | "island-open-idle" | "island-controls" | "island-today" | "island-notch-open" => {
             on_its_own(st);
+            if name.contains("notch") {
+                st.cfg.island.shape = smooth_core::config::Shape::Notch;
+            }
             if name.ends_with("idle") {
                 (st.track, st.agents) = (None, None);
                 st.events.clear();
@@ -487,6 +540,24 @@ fn glass(p: &mut Painter, st: &State, w: &What, r: Rect, radius: f32) {
     p.stroke(r, radius, 1.0, pal.rim);
 }
 
+/// The glass of a notch: flat where it meets the edge (the top, or the left with `side`), with the two inward
+/// curves there.
+fn notch(p: &mut Painter, st: &State, w: &What, r: Rect, radius: f32, side: bool) {
+    let pal = st.pal_for(w);
+    let q = radius.min(r.w / 2.0).min(r.h / 2.0);
+    let body = if side { rect(r.x - q, r.y, r.w + q, r.h) } else { rect(r.x, r.y - q, r.w, r.h + q) };
+    p.fill_gradient(body, q, &[(0.0, pal.tint.0), (1.0, pal.tint.1)], false);
+    p.stroke(body, q, 1.0, pal.rim);
+    let c = (q.min(r.w.min(r.h) / 2.0) * 0.7).round();
+    if side {
+        p.fillet(r.x, r.y - c, c, (false, true), pal.tint.0);
+        p.fillet(r.x, r.bottom(), c, (false, false), pal.tint.1);
+    } else {
+        p.fillet(r.x - c, r.y, c, (true, false), pal.tint.0);
+        p.fillet(r.right(), r.y, c, (false, false), pal.tint.0);
+    }
+}
+
 /// One view the way the compositor would show it.
 pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     let mut out = Out::default();
@@ -510,6 +581,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);
+        }
+        if let Some((r, kind, _)) = out.pet {
+            views::pet::draw(p, kind, PET_FRAME.load(std::sync::atomic::Ordering::Relaxed) as usize, r, pal.dark);
         }
         if let Some(r) = out.caret {
             p.fill(r, 0.8, pal.accent);
@@ -573,6 +647,13 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     glass(p, st, &what, r, views::radius(st, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }
+            }
+            Some(x) if st.alone() && st.cfg.island.shape == smooth_core::config::Shape::Notch && matches!(x, What::Island(Island::Pill) | What::Home) => {
+                // Attached to the edge of the picture, as it is to the edge of the screen.
+                let side = scene == 3;
+                let r = if side { rect(0.0, 40.0, w - 80.0, h - 80.0) } else { rect(40.0, 0.0, w - 80.0, h - 80.0) };
+                notch(p, st, x, r, views::radius(st, x, r.h), side);
+                view(p, st, ctx, x, r);
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);

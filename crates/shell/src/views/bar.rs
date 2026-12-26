@@ -58,6 +58,38 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
     }
 }
 
+/// The song on the taskbar: a small cover and the title.
+fn song(f: &mut Flow, st: &State) {
+    let Some(t) = &st.track else { return };
+    f.gap(8.0);
+    f.add(26.0, |ui, r| {
+        let r = r.center(26.0, 26.0);
+        match &st.cover {
+            Some(k) => ui.p.image(&k.1, r, 7.0, 1.0),
+            None => ui.picture(&IconRef::App(t.app.clone()), r),
+        }
+    });
+    f.gap(8.0);
+    let w = (f.sh.measure(&t.title, 12.5, 600, None).0.ceil() + 2.0).clamp(40.0, 150.0);
+    let c = f.c;
+    f.add(w, |ui, r| ui.text(&t.title, r, 12.5, 600, c.text));
+    f.gap(12.0);
+}
+/// The running timer on the taskbar: its ring and what is left.
+fn timer(f: &mut Flow, st: &State) {
+    let Some(t) = &st.timer else { return };
+    let c = f.c;
+    let left = t.left().as_secs_f32();
+    f.gap(8.0);
+    f.add(24.0, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 10.0, 2.5, left / t.total.max(1) as f32, c.accent, c.track);
+        ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 10.0, c.dim);
+    });
+    f.gap(7.0);
+    f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 13.0, 600, c.text);
+    f.gap(12.0);
+}
+
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let h = if i == Island::Pill { pill_height(st) } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
@@ -149,6 +181,8 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Song => Some((st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home))),
+        Island::Timer => Some((tr("Timer").into(), Act::Toggle(What::Home))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -276,6 +310,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Song => return song(f, st),
+        Island::Timer => return timer(f, st),
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -808,6 +844,8 @@ fn chip(f: &mut Flow, st: &State, s: Stat) {
     f.sized(&text, like, 12.5, 600, c.text);
 }
 /// The resting island on its own: what the setting asks for, then the stats.
+/// How far the pet may walk on the resting island.
+const PET_ROOM: f32 = 36.0;
 fn resting(f: &mut Flow, st: &State) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -822,6 +860,14 @@ fn resting(f: &mut Flow, st: &State) {
             f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
             f.gap(5.0);
             f.text(&degrees(st, w.temp), 13.5, 600, c.text);
+        }
+        Resting::Pet => {
+            let (w, h) = super::pet::SIZE;
+            let room = PET_ROOM;
+            f.add(w + room, |ui, r| {
+                ui.out.pet = Some((rect(r.x, (r.cy() - h / 2.0).round(), w, h), st.cfg.island.pet, room));
+                ui.spot(r, tr("Pet"), r.h / 2.0, Act::Pet);
+            });
         }
         Resting::Battery if st.battery.is_some() => {
             let b = st.battery.as_ref().unwrap();

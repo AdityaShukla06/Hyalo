@@ -528,6 +528,7 @@ fn rules(l: &mut List, f: &'static Feature, x: &Extra) {
         let e = name.clone();
         l.button(&name, tr("Running now"), tr("Hide over it"), Act::Set(Rc::new(move |c: &mut Config| set_rule(&mut c.island.rules, &e, Some(Rule::Hide)))), &Extra::default());
     }
+    l.button(tr("Another program"), tr("Pick its program file."), tr("Choose a file"), Act::RuleFromFile, &Extra::default());
 }
 
 /// Settings whose control is more than one value. Returns false for the ordinary ones.
@@ -898,6 +899,8 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Github => "GitHub",
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Song => tr("Song"),
+        Island::Timer => tr("Timer"),
     }
 }
 

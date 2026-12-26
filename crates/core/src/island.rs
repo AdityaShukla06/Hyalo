@@ -328,6 +328,30 @@ pub fn screens(mode: Screens, chosen: &str, all: &[(isize, &str, bool)]) -> Vec<
     }
 }
 
+/// Where the island goes when it is let go with the pointer at `x`, `y` on a screen of `w`×`h`: upright on a side
+/// when the pointer is near that side and away from the top, else the third of the top it is over.
+pub fn spot_at(w: f32, h: f32, x: f32, y: f32) -> Spot {
+    let near = (w * 0.08).max(40.0);
+    let low = y > (h * 0.15).max(80.0);
+    if low && x < near {
+        Spot::SideLeft
+    } else if low && x > w - near {
+        Spot::SideRight
+    } else if x < w / 3.0 {
+        Spot::Left
+    } else if x > w * 2.0 / 3.0 {
+        Spot::Right
+    } else {
+        Spot::Centre
+    }
+}
+
+/// Whether the island on its own needs the stats measured: only while they can be seen, resting beside the clock on
+/// a screen where the island is whole, or as rings in the open card. Never while a game runs or nothing is shown.
+pub fn measure(alone: bool, seen: bool, rings_open: bool, shows: &[Show], resting_stats: usize) -> bool {
+    alone && seen && (rings_open || (resting_stats > 0 && shows.contains(&Show::Full)))
+}
+
 /// Bring a file written before the layout decision up to it, once: in Balanced and Full the island goes on its own
 /// at the top centre, and the stat pills and the bar's song and timer go off. Lite keeps the island in the bar.
 pub fn migrate(c: &mut Config) {
@@ -361,6 +385,36 @@ pub fn stat_island(s: Stat) -> Island {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn stats_are_measured_only_while_seen() {
+        use Show::*;
+        // Resting with stats on a whole island: yes. As a thin line, hidden or gone: no.
+        assert!(measure(true, true, false, &[Full], 2));
+        for s in [Line, Edge, Hidden, Gone] {
+            assert!(!measure(true, true, false, &[s], 2), "{s:?}");
+        }
+        // No stats chosen: nothing to measure, unless the open card shows its rings.
+        assert!(!measure(true, true, false, &[Full], 0));
+        assert!(measure(true, true, true, &[Line], 0));
+        // A game, or the island in the bar (the bar's own pills decide then).
+        assert!(!measure(true, false, true, &[Full], 3));
+        assert!(!measure(false, true, true, &[Full], 3));
+    }
+
+    #[test]
+    fn dragging_picks_the_nearest_place() {
+        let (w, h) = (1920.0, 1080.0);
+        assert_eq!(spot_at(w, h, 960.0, 10.0), Spot::Centre);
+        assert_eq!(spot_at(w, h, 200.0, 10.0), Spot::Left);
+        assert_eq!(spot_at(w, h, 1800.0, 30.0), Spot::Right);
+        // Near a side but still at the top: the top corner, not the side.
+        assert_eq!(spot_at(w, h, 10.0, 20.0), Spot::Left);
+        assert_eq!(spot_at(w, h, 10.0, 500.0), Spot::SideLeft);
+        assert_eq!(spot_at(w, h, 1910.0, 500.0), Spot::SideRight);
+        // Upright screen.
+        assert_eq!(spot_at(1080.0, 1920.0, 540.0, 900.0), Spot::Centre);
+    }
+
     use super::*;
     use crate::config::Shape;
 

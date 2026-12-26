@@ -31,3 +31,14 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - Section 6 motion audit, frame times with a busy main thread, proof that idle draws nothing on every surface, GPU numbers.
 - Polish lines for the new texts.
 - The Notepad started for the maximise test (pid 27600) was left open; closing it was blocked.
+
+## Prompt 05 (the island on its own)
+- I4 with several screens: island-only overlays on screens without the bar, "all screens", a chosen screen and unplugging were only tested as logic; this PC has one screen.
+- **Check by hand:** a rule that hides the island over VS Code (G4), autohide until the pointer rests on the edge (I5), and a full screen video (island gone).
+- **Check by hand:** the island upright on the left or right side, opened sideways; only pictures were checked.
+- **Check by hand:** the notch's inward curves on a light window behind them (only seen over dark VS Code).
+- T13: the switches for quick settings, clock and notifications on the bar come with prompt 09; song and timer work.
+- Tab shortcuts are Ctrl+1 to Ctrl+8 and Ctrl+Tab while the card has the keyboard (opened by a click); a card opened by pointing has no keyboard.
+- The open size (A6) gives the card more room; text stays the same size, it is not a zoom.
+- Idle CPU read 1.5 % of one core in every layout while VS Code was busy next to it; one quiet stretch read 0 %. Measure again on a quiet desktop.
+

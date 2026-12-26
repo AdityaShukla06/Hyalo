@@ -179,6 +179,8 @@ pub struct Overlay {
     alone: bool,
     /// The island is on its own on this screen: it comes and goes by `isle`, not with the bar.
     own: bool,
+    /// Whether the bar is on this screen. A screen can have only the island on its own (I4).
+    pub bar_here: bool,
     pub isle: Show,
     /// The edge the island on its own belongs to.
     isle_edge: Side4,
@@ -249,6 +251,7 @@ impl Overlay {
             side: Side::Here,
             alone: false,
             own: false,
+            bar_here: true,
             isle: Show::Full,
             isle_edge: Side4::Top,
             unseen: false,
@@ -372,7 +375,7 @@ impl Overlay {
 
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
-        if !on {
+        if !on || !self.bar_here {
             self.strip = None;
             return;
         }
@@ -413,6 +416,10 @@ impl Overlay {
                     *i == Island::Status || (r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN)
                 });
             }
+        }
+        // A screen with only the island shows nothing of the bar.
+        if !self.bar_here {
+            places.retain(|p| p.0 == Island::Pill && self.own);
         }
         if self.alone && !self.own {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
@@ -486,6 +493,16 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
             }
+        }
+        // The island on its own as a notch is attached to its edge, the thin line too.
+        let notch = (self.own && st.cfg.island.shape == smooth_core::config::Shape::Notch).then_some(match self.isle_edge {
+            Side4::Top => (0.0, -1.0),
+            Side4::Bottom => (0.0, 1.0),
+            Side4::Left => (-1.0, 0.0),
+            Side4::Right => (1.0, 0.0),
+        });
+        for (i, s) in &self.bar {
+            s.glass.notch(notch.filter(|_| *i == Island::Pill))?;
         }
         for (i, s) in old {
             s.glass.pop_out(motion.popover())?;
@@ -645,7 +662,7 @@ impl Overlay {
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
-        if self.side != Side::Here && !self.kept_off {
+        if self.side != Side::Here && !self.kept_off && self.bar_here {
             // A thread at the edge brings the bar back.
             let strip = (2.0 * k).round().max(2.0) as i32;
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };

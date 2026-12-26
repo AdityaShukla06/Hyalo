@@ -4,7 +4,7 @@ use crate::state::{Field, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Caret, Film, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -242,6 +242,7 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
+    pet: Option<((Rect, smooth_core::config::PetKind, f32), Film)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -271,6 +272,7 @@ impl Page {
             caret: None,
             wave: None,
             marquee: None,
+            pet: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -279,6 +281,26 @@ impl Page {
         })
     }
 
+    /// Start the pet's day again: awake, walking a little now and then, asleep after a few minutes. With reduced
+    /// motion it sits still.
+    fn pet_day(&self, cx: &Cx, happy: bool) -> Result<()> {
+        let Some(((_, _, room), film)) = &self.pet else { return Ok(()) };
+        if cx.motion.reduced {
+            return film.still(smooth_core::pet::frame(if happy { smooth_core::pet::Pose::Happy } else { smooth_core::pet::Pose::Sit }, false));
+        }
+        let s = smooth_core::pet::day(*room, happy);
+        let moves: Vec<(f32, f32)> = s.moves.iter().map(|(t, x)| (*t, x * cx.scale)).collect();
+        film.play(&s.frames, &moves, s.length)
+    }
+    /// The pet was clicked: it wakes, hops and is happy for a moment.
+    pub fn poke_pet(&self, cx: &Cx) -> Result<()> {
+        let Some((_, film)) = &self.pet else { return Ok(()) };
+        self.pet_day(cx, true)?;
+        if !cx.motion.reduced {
+            film.hop()?;
+        }
+        Ok(())
+    }
     fn drop_part(&self, v: &impl Interface) {
         if let Ok(v) = v.cast::<Visual>() {
             let _ = self.root.Children().and_then(|c| c.Remove(&v));
@@ -416,6 +438,25 @@ impl Page {
             None => {
                 if let Some(m) = self.marquee.take() {
                     self.drop_part(&m.2.visual);
+                }
+            }
+        }
+        match self.out.pet {
+            Some(want) if self.pet.as_ref().is_some_and(|p| p.0 == want) => {}
+            Some(want) => {
+                if let Some(p) = self.pet.take() {
+                    self.drop_part(&p.1.visual);
+                }
+                let (r, kind, _) = want;
+                let dark = pal.dark;
+                let film = Film::new(cx.gfx, px(r, k), crate::views::pet::SIZE, k, smooth_core::pet::FRAMES, |p, n, r| crate::views::pet::draw(p, kind, n, r, dark))?;
+                kids.InsertAtTop(&film.visual)?;
+                self.pet = Some((want, film));
+                self.pet_day(cx, false)?;
+            }
+            None => {
+                if let Some(p) = self.pet.take() {
+                    self.drop_part(&p.1.visual);
                 }
             }
         }
@@ -838,7 +879,14 @@ impl Surface {
                 for v in [&next.root, &next.above] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
                     // It opens up together with the glass.
-                    v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
+                    // A new tab of the card comes in from the side it is on: growing from a point beside the card
+                    // moves it sideways a little.
+                    let x = match cx.st.slide {
+                        0 => next.size.w * ax,
+                        s if s > 0 => next.size.w * 1.6,
+                        _ => next.size.w * -0.6,
+                    };
+                    v.SetCenterPoint(Vector3 { X: x, Y: next.size.h * ay, Z: 0.0 })?;
                     zoom(v, Some(0.95), 1.0, into * 3)?;
                 }
             }

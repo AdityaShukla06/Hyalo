@@ -39,6 +39,10 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    /// A tab of the open card being moved along the tab row.
+    Tab(smooth_core::config::CardTab),
+    /// The island on its own being moved to another place.
+    Isle,
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -152,6 +156,24 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    (Slot::Bar(Island::Pill), Some(key)) if far > APP_DRAG && key.starts_with("tab:") => {
+                        let Some(t) = key[4..].parse::<usize>().ok().and_then(|k| smooth_core::config::CardTab::ALL.get(k)).copied() else { return };
+                        let place = *place;
+                        self.hide_tip();
+                        self.feel(n, Slot::Bar(Island::Pill), place, None);
+                        self.grab = Grab::Tab(t);
+                        self.drag_tab(n, x);
+                    }
+                    (Slot::Bar(Island::Pill), None) if far > ISLAND_DRAG && self.is_island(n, Slot::Bar(Island::Pill)) && self.screens[n].own_isle().is_some() => {
+                        let place = *place;
+                        self.hide_tip();
+                        self.squeeze(n, Slot::Bar(Island::Pill), false);
+                        self.feel(n, Slot::Bar(Island::Pill), place, None);
+                        self.cancel(Tick::IsleOpen);
+                        self.isle_click = None;
+                        self.grab = Grab::Isle;
+                        self.drag_isle(n, x, y);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -186,6 +208,8 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::Tab(_) => self.drag_tab(n, x),
+            Grab::Isle => self.drag_isle(n, x, y),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -388,6 +412,10 @@ impl App {
             return;
         }
         let Some((slot, place)) = hit else { return };
+        // The first click of a double click may already have opened the card: the second lands on it.
+        if button == Button::Left && slot == Slot::Bar(Island::Pill) && self.screens[n].own_isle().is_some() && self.isle_double(n, x, y) {
+            return;
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -510,6 +538,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Tab(_) | Grab::Isle => self.dirty |= topic::VIEW,
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -543,7 +572,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::Tab(_) | Grab::Isle => {}
         }
     }
 
@@ -627,6 +656,54 @@ impl App {
             self.set(|c| c.bar.pins = Some(pins));
         }
     }
+    /// A tab of the open card follows the pointer along the tab row; the others make room.
+    fn drag_tab(&mut self, n: usize, x: f32) {
+        let Grab::Tab(t) = self.grab else { return };
+        let Some(s) = self.screens[n].surface(Slot::Bar(Island::Pill)) else { return };
+        let centres: Vec<(usize, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.as_ref()?.strip_prefix("tab:")?.parse().ok()?, p.r.cx() + s.rect.x))).collect();
+        let me = smooth_core::config::CardTab::ALL.iter().position(|x| *x == t).unwrap_or(0);
+        let Some(from) = centres.iter().position(|c| c.0 == me) else { return };
+        let to = smooth_core::layout::drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
+        if to == from {
+            return;
+        }
+        let other = smooth_core::config::CardTab::ALL[centres[to].0];
+        let mut tabs = self.st.cfg.island.tabs.clone();
+        if let (Some(a), Some(b)) = (tabs.iter().position(|x| *x == t), tabs.iter().position(|x| *x == other)) {
+            smooth_core::layout::move_item(&mut tabs, a, b);
+            self.set(|c| c.island.tabs = tabs);
+            self.dirty |= topic::VIEW;
+        }
+    }
+    /// The island on its own, held and moved: it goes to the place nearest the pointer, along its edge or to
+    /// another one.
+    fn drag_isle(&mut self, n: usize, x: f32, y: f32) {
+        let ctx = self.screens[n].ctx;
+        let to = smooth_core::island::spot_at(ctx.w, ctx.h, x, y);
+        if to != self.st.cfg.island.position {
+            self.set(|c| c.island.position = to);
+        }
+    }
+    /// A second click on the island on its own, soon and close to the first, puts it back where it starts.
+    fn isle_double(&mut self, n: usize, x: f32, y: f32) -> bool {
+        let now = Instant::now();
+        let soon = smooth_platform::tray::double_click_time();
+        if let Some((t, px, py)) = self.isle_click.take() {
+            if now.duration_since(t) <= soon && (x - px).hypot(y - py) < 6.0 {
+                let d = smooth_core::config::IslandCfg::default();
+                if self.shown.panel.is_some() {
+                    self.close(false);
+                }
+                self.set(|c| (c.island.position, c.island.corner_gap, c.island.side_height) = (d.position, d.corner_gap, d.side_height));
+                self.dirty |= topic::VIEW;
+                return true;
+            }
+        }
+        if self.is_island(n, Slot::Bar(Island::Pill)) {
+            self.isle_click = Some((now, x, y));
+        }
+        false
+    }
     fn drag_island(&mut self, n: usize, i: Island, x: f32) {
         self.shown.held = Some((i, x));
         self.dirty |= topic::VIEW;
@@ -645,8 +722,22 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let isle = slot == Slot::Bar(Island::Pill) && self.screens[n].own_isle().is_some();
+        // Over the island on its own the wheel can be turned round (I7).
+        let delta = if isle && self.st.cfg.island.reverse_wheel { -delta } else { delta };
+        let card = self.screens[n].surface(slot).filter(|s| isle && s.what == What::Home).map(|s| crate::views::home::wheel_at(&self.st, y - s.rect.y));
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
-        if bar {
+        if card == Some(crate::views::home::Wheel::Tabs) {
+            self.turned += delta;
+            let steps = self.turned / 60;
+            if steps != 0 {
+                self.turned -= steps * 60;
+                // Down goes on to the next tab.
+                self.card_step(-steps.signum());
+            }
+            return;
+        }
+        if bar || card == Some(crate::views::home::Wheel::Volume) {
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;
@@ -807,6 +898,14 @@ impl App {
                 return;
             }
             _ if self.clips_key(k, ctrl) => return,
+            // The tabs of the open card on its own: Ctrl and a number, or Ctrl+Tab for the next one.
+            VK_TAB if ctrl && !menu && self.st.alone() && self.panel() == Some(&What::Home) => return self.card_step(if shift { -1 } else { 1 }),
+            k if ctrl && !menu && self.st.alone() && self.panel() == Some(&What::Home) && (0x31..=0x38).contains(&k.0) => {
+                if let Some(t) = crate::views::home::card_tabs(&self.st).get((k.0 - 0x31) as usize) {
+                    self.card_to(*t);
+                }
+                return;
+            }
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {

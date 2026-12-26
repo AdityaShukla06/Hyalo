@@ -76,6 +76,8 @@ pub enum Msg {
     LiveEnded(u32),
     /// Videos were chosen for the library.
     AddVideos(Vec<String>),
+    /// A program chosen for a rule of the island.
+    RuleApp(String),
 }
 
 /// A way back to the interface's thread, which it wakes up.

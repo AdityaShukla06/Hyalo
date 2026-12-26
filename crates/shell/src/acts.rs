@@ -25,6 +25,30 @@ pub struct At {
 }
 
 impl App {
+    /// Show another tab of the open card; its content comes in from the side the tab is on.
+    pub fn card_to(&mut self, t: smooth_core::config::CardTab) {
+        let tabs = crate::views::home::card_tabs(&self.st);
+        let (from, to) = (crate::views::home::card_tab(&self.st).and_then(|f| tabs.iter().position(|x| *x == f)), tabs.iter().position(|x| *x == t));
+        let (Some(from), Some(to)) = (from, to) else { return };
+        if from == to {
+            return;
+        }
+        self.set_field(None);
+        self.st.slide = if to > from { 1 } else { -1 };
+        if let Some(l) = crate::views::home::list_of(t) {
+            self.st.tab = l;
+        }
+        // Remembered, also after a restart (G5).
+        self.set(|c| c.island.last_tab = t);
+        self.dirty |= topic::VIEW;
+    }
+    /// The tab beside the one shown, `by` places on, without wrapping round.
+    pub fn card_step(&mut self, by: i32) {
+        let tabs = crate::views::home::card_tabs(&self.st);
+        let Some(now) = crate::views::home::card_tab(&self.st).and_then(|f| tabs.iter().position(|x| *x == f)) else { return };
+        let to = (now as i32 + by).clamp(0, tabs.len() as i32 - 1) as usize;
+        self.card_to(tabs[to]);
+    }
     pub fn act(&mut self, a: Act, at: At) {
         // A menu is gone once something was chosen from it.
         if at.slot == Slot::Menu {
@@ -41,6 +65,7 @@ impl App {
             | Act::Backup
             | Act::Restore
             | Act::AddVideo
+            | Act::RuleFromFile
             | Act::Restoring(_)
             | Act::Record(_)
             | Act::ClearKey(_)
@@ -170,14 +195,12 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
-            Act::Card(t) => {
-                self.set_field(None);
-                if let Some(l) = crate::views::home::list_of(t) {
-                    self.st.tab = l;
+            Act::Card(t) => self.card_to(t),
+            Act::Pet => {
+                let k = self.screens.iter().position(|s| s.m.id == at.monitor);
+                if let Some(k) = k {
+                    let _ = self.screens[k].with(&self.st, self.motion, Slot::Bar(smooth_core::config::Island::Pill), |cx, s| s.page.poke_pet(cx));
                 }
-                // Remembered, also after a restart (G5).
-                self.set(|c| c.island.last_tab = t);
-                self.dirty |= topic::VIEW;
             }
             Act::Tab(t) => {
                 self.set_field(None);

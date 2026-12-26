@@ -118,7 +118,24 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// The two inward curves of a notch, and the edge it is attached to.
+    wings: RefCell<Vec<Wing>>,
+    edge: Cell<Option<(f32, f32)>>,
+    top_tint: Cell<Color>,
 }
+
+/// One inward curve of a notch: the layers of the glass again, clipped to the curve.
+struct Wing {
+    visual: ContainerVisual,
+    back: SpriteVisual,
+    veil: SpriteVisual,
+    tint: SpriteVisual,
+}
+
+/// How far the rounding is pushed past the edge a notch is attached to: more than any corner.
+const FLAT: f32 = 64.0;
+/// The size of a notch's curves against its corner radius.
+const CURVE: f32 = 0.7;
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 
@@ -126,7 +143,7 @@ impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay")]) {
+        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), h!("nx"), h!("ny")]) {
             props.InsertScalar(n, 0.0)?;
         }
         let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
@@ -134,15 +151,14 @@ impl Glass {
             x.SetReferenceParameter(h!("g"), &props)?;
             Ok(x)
         };
-        const POS: &str = "Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay)";
-        let pos2 = expr(&HSTRING::from(POS))?;
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
         let radius = expr(h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?;
 
+        // A notch is flat where it meets the edge (`nx`, `ny` point at that edge): the rounding is pushed past it.
         let geo = c.CreateRoundedRectangleGeometry()?;
-        geo.StartAnimation(h!("Offset"), &pos2)?;
-        geo.StartAnimation(h!("Size"), &size)?;
+        geo.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector2(g.px - g.w * g.ax + Min(g.nx, 0) * {FLAT}, g.py - g.h * g.ay + Min(g.ny, 0) * {FLAT})")))?)?;
+        geo.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + Abs(g.nx) * {FLAT}, g.h + Abs(g.ny) * {FLAT})")))?)?;
         geo.StartAnimation(h!("CornerRadius"), &radius)?;
 
         let root = c.CreateContainerVisual()?;
@@ -164,8 +180,8 @@ impl Glass {
         let rim = c.CreateShapeVisual()?;
         rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         let line = c.CreateRoundedRectangleGeometry()?;
-        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
-        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
+        line.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector2(g.px - g.w * g.ax + 0.5 + Min(g.nx, 0) * {FLAT}, g.py - g.h * g.ay + 0.5 + Min(g.ny, 0) * {FLAT})")))?)?;
+        line.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(Max(g.w - 1 + Abs(g.nx) * {FLAT}, 0), Max(g.h - 1 + Abs(g.ny) * {FLAT}, 0))")))?)?;
         line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
@@ -196,7 +212,77 @@ impl Glass {
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            wings: RefCell::new(vec![]),
+            edge: Cell::new(None),
+            top_tint: Cell::new(smooth_shapes::color::rgb(0).alpha(0.0)),
         })
+    }
+
+    /// Attach the glass to an edge as a notch, with two small inward curves where it meets it; `None` for glass
+    /// that floats. The curves are expressions of the same five numbers as the rest, so they follow every spring.
+    pub fn notch(&self, edge: Option<(f32, f32)>) -> Result<()> {
+        if self.edge.get() == edge {
+            return Ok(());
+        }
+        self.edge.set(edge);
+        let (nx, ny) = edge.unwrap_or((0.0, 0.0));
+        self.props.InsertScalar(h!("nx"), nx)?;
+        self.props.InsertScalar(h!("ny"), ny)?;
+        let kids = self.root.Children()?;
+        for w in self.wings.borrow_mut().drain(..) {
+            kids.Remove(&w.visual)?;
+        }
+        let Some(e) = edge else { return Ok(()) };
+        const GX: &str = "(g.px - g.w * g.ax)";
+        const GY: &str = "(g.py - g.h * g.ay)";
+        let c = format!("(Min(g.r, Min(g.w, g.h) / 2) * {CURVE})");
+        // Where each piece sits, and which corner of it is filled.
+        let pieces: [(String, String, (bool, bool)); 2] = match e {
+            (_, y) if y < 0.0 => [(format!("{GX} - {c}"), GY.into(), (true, false)), (format!("{GX} + g.w"), GY.into(), (false, false))],
+            (_, y) if y > 0.0 => [(format!("{GX} - {c}"), format!("{GY} + g.h - {c}"), (true, true)), (format!("{GX} + g.w"), format!("{GY} + g.h - {c}"), (false, true))],
+            (x, _) if x < 0.0 => [(GX.into(), format!("{GY} - {c}"), (false, true)), (GX.into(), format!("{GY} + g.h"), (false, false))],
+            _ => [(format!("{GX} + g.w - {c}"), format!("{GY} - {c}"), (true, true)), (format!("{GX} + g.w - {c}"), format!("{GY} + g.h"), (true, false))],
+        };
+        let comp = &self.gfx.compositor;
+        let size = self.rim.Size()?;
+        let mut wings = self.wings.borrow_mut();
+        for (x, y, corner) in pieces {
+            let clip = comp.CreateGeometricClipWithGeometry(&comp.CreatePathGeometryWithPath(&crate::curve::fillet(&self.gfx, corner)?)?)?;
+            clip.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector2({x}, {y})")))?)?;
+            clip.StartAnimation(h!("Scale"), &self.expr(&HSTRING::from(format!("Vector2({c}, {c})")))?)?;
+            let visual = comp.CreateContainerVisual()?;
+            visual.SetSize(size)?;
+            visual.SetClip(&clip)?;
+            let (back, veil, tint) = (comp.CreateSpriteVisual()?, comp.CreateSpriteVisual()?, comp.CreateSpriteVisual()?);
+            for v in [&back, &veil, &tint] {
+                v.SetSize(size)?;
+                visual.Children()?.InsertAtTop(v)?;
+            }
+            // The veil turns solid together with the one of the glass.
+            let o = comp.CreateExpressionAnimationWithExpression(h!("v.Opacity"))?;
+            o.SetReferenceParameter(h!("v"), &self.veil)?;
+            veil.StartAnimation(h!("Opacity"), &o)?;
+            kids.InsertAbove(&visual, &self.shadow)?;
+            wings.push(Wing { visual, back, veil, tint });
+        }
+        drop(wings);
+        self.paint_wings()
+    }
+    /// The curves wear what the glass wears.
+    fn paint_wings(&self) -> Result<()> {
+        let c = &self.gfx.compositor;
+        for w in self.wings.borrow().iter() {
+            if let Ok(b) = self.backdrop.Brush() {
+                w.back.SetBrush(&b)?;
+            }
+            if let Ok(b) = self.veil.Brush() {
+                w.veil.SetBrush(&b)?;
+            }
+            w.tint.SetBrush(&c.CreateColorBrushWithColor(ui_color(self.top_tint.get()))?)?;
+            w.back.SetIsVisible(self.backdrop.IsVisible()?)?;
+            w.veil.SetIsVisible(self.veil.IsVisible()?)?;
+        }
+        Ok(())
     }
 
     /// For glass that lies on other glass. The live backdrop only knows what is behind the window, so
@@ -266,6 +352,8 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
+        self.top_tint.set(p.tint.0);
+        self.paint_wings()?;
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -286,6 +374,11 @@ impl Glass {
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
         let s = Vector2 { X: w, Y: h };
         self.rim.SetSize(s)?;
+        for wg in self.wings.borrow().iter() {
+            for v in [&wg.visual.cast::<Visual>()?, &wg.back.cast()?, &wg.veil.cast()?, &wg.tint.cast()?] {
+                v.SetSize(s)?;
+            }
+        }
         self.content.Parent()?.cast::<Visual>()?.SetSize(s)
     }
 
@@ -413,10 +506,12 @@ impl Glass {
         }
         if on {
             self.veil.SetIsVisible(true)?;
+            self.wings.borrow().iter().try_for_each(|w| w.veil.SetIsVisible(true))?;
             fade(&self.veil, if now == 0 { Some(0.0) } else { None }, 1.0, time, Duration::ZERO)?;
             self.solid.set(1);
         } else {
             self.backdrop.SetIsVisible(true)?;
+            self.wings.borrow().iter().try_for_each(|w| w.back.SetIsVisible(true))?;
             fade(&self.veil, None, 0.0, time, Duration::ZERO)?;
             self.solid.set(3);
         }
@@ -427,10 +522,12 @@ impl Glass {
         match self.solid.get() {
             1 => {
                 self.backdrop.SetIsVisible(false)?;
+                self.wings.borrow().iter().try_for_each(|w| w.back.SetIsVisible(false))?;
                 self.solid.set(2);
             }
             3 => {
                 self.veil.SetIsVisible(false)?;
+                self.wings.borrow().iter().try_for_each(|w| w.veil.SetIsVisible(false))?;
                 self.solid.set(0);
             }
             _ => {}

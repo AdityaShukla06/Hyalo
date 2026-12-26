@@ -12,9 +12,9 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 |---|---|---|---|---|
 | G1 | Language: same as Windows or chosen, applies at once | partly | Windows | done (general.language) |
 | G2 | Start with Windows | has | off | done (general.autostart) |
-| G3 | Over a maximised window the island shrinks to a thin line and opens on touch | new | on | todo |
-| G4 | Rules for one app: hide the island, keep it, or thin line | new | none | todo |
-| G5 | Island opens on the last tab, or always on music | new | last tab | todo |
+| G3 | Over a maximised window the island shrinks to a thin line and opens on touch | new | on | done (island.over_max) |
+| G4 | Rules for one app: hide the island, keep it, or thin line | new | none | done (island.rules) |
+| G5 | Island opens on the last tab, or always on music | new | last tab | done (island.first_tab) |
 | G6 | Draw with the processor, for broken graphics drivers | has, it is the normal way here | on | done (general.software) |
 | G7 | Save all settings as a named profile, switch, rename, delete | new | | done (general.profiles) |
 | G8 | Save a copy of all settings to a file and restore it | new | | done (general.backup, general.restore) |
@@ -34,12 +34,12 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| A1 | Shape: floating island, or notch attached to the edge | new | island | todo |
-| A2 | Distance from the edge | new | 6 px | todo |
-| A3 | Resting island shows: nothing, clock, date, weather, battery, up to three chosen stats (processor, memory, storage, network), or a pet. While something plays, cover and sound bars come first; stats only if there is room | partly | clock | todo |
-| A4 | Pet: three original animals that walk, sit, blink and nap | new | off | todo |
+| A1 | Shape: floating island, or notch attached to the edge | new | island | done (look.shape) |
+| A2 | Distance from the edge | new | 6 px | done (look.gap) |
+| A3 | Resting island shows: nothing, clock, date, weather, battery, up to three chosen stats (processor, memory, storage, network), or a pet. While something plays, cover and sound bars come first; stats only if there is room | partly | clock | done (look.resting, island.stats) |
+| A4 | Pet: three original animals that walk, sit, blink and nap | new | off | done (look.pet) |
 | A5 | Size of the whole island | partly | 100% | done (general.scale, 70–160 %) |
-| A6 | Size of the open island | new | 100% | todo |
+| A6 | Size of the open island | new | 100% | done (look.open_size) |
 | A7 | Motion: full refresh rate, balanced, battery saver | partly | balanced | todo |
 | A8 | Visualizer beside the cover: square pixels or round bars | partly | bars | todo |
 | A9 | Font: Segoe UI Variable, Geist, Inter, Roboto, Noto Sans, Manrope, Nunito, or any installed one | partly | Segoe UI Variable | todo |
@@ -53,13 +53,13 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| I1 | Position: top left, centre, right, or upright on the left or right side. On its own at the top centre in Balanced and Full, in the bar in Lite | new | top centre, on its own | todo |
-| I2 | Distance from the corner for left and right | new | 24 px | todo |
-| I3 | Height on the side | new | 50% | todo |
-| I4 | Screen: main, all or a chosen one, with fallback when unplugged | partly | main | todo |
-| I5 | Hidden until the pointer rests on the edge | partly | off | todo |
-| I6 | Open delay | new | 150 ms | todo |
-| I7 | Reverse the wheel on the island | new | off | todo |
+| I1 | Position: top left, centre, right, or upright on the left or right side. On its own at the top centre in Balanced and Full, in the bar in Lite | new | top centre, on its own | done (island.position) |
+| I2 | Distance from the corner for left and right | new | 24 px | done (island.corner_gap) |
+| I3 | Height on the side | new | 50% | done (island.side_height) |
+| I4 | Screen: main, all or a chosen one, with fallback when unplugged | partly | main | partly (island.screen): one screen checked; fallback tested |
+| I5 | Hidden until the pointer rests on the edge | partly | off | done (island.autohide) |
+| I6 | Open delay | new | 150 ms | done (island.open_delay) |
+| I7 | Reverse the wheel on the island | new | off | done (island.reverse_wheel) |
 | I8 | Animation speed: relaxed, normal, quick | has | normal | todo |
 | I9 | Notice: volume | has | on | todo |
 | I10 | Hide the Windows volume and brightness pop-ups | partly | on | todo |
@@ -78,8 +78,8 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | I23 | Hide the island from screenshots and recordings | new | off | todo |
 | I24 | Show liquid glass in recordings | new | off | todo |
 | I25 | Microphone mute key and state | new | on | todo |
-| I26 | Music, video, timers and notices show only in the top island while it is on its own | partly | on | todo |
-| I27 | Open island: a row of small rings for processor, memory, storage, network and battery. A click opens the existing details panel, growing out of the island. Updates every 2 s only while visible, from the existing sampler | partly | on | todo |
+| I26 | Music, video, timers and notices show only in the top island while it is on its own | partly | on | done (island.alone) |
+| I27 | Open island: a row of small rings for processor, memory, storage, network and battery. A click opens the existing details panel, growing out of the island. Updates every 2 s only while visible, from the existing sampler | partly | on | done (island.alone) |
 
 ## Taskbar (prompts 09, 10, T24 in prompt 04)
 
@@ -97,7 +97,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T10 | Start, menus and hidden icons rise out of the bar like a drop | partly | on | todo |
 | T11 | Minimised windows pour into their button | new | off, experimental | todo |
 | T12 | Minimal: only Start and apps | new | off | todo |
-| T13 | Parts with a switch each: song, timer, quick settings, clock, notifications. Song and timer are off by default while the island is on its own | partly | quick settings, clock, notifications on; song, timer off | todo |
+| T13 | Parts with a switch each: song, timer, quick settings, clock, notifications. Song and timer are off by default while the island is on its own | partly | quick settings, clock, notifications on; song, timer off | partly (bar.song, bar.timer); quick settings, clock and notification switches come with prompt 09 |
 | T14 | Live window previews | has | on | todo |
 | T15 | Our Start with the Windows key | has | on | todo |
 | T16 | Windows key + 1 to 9 and 0 | partly, no 0 yet | on | todo |
@@ -109,7 +109,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T22 | Only hide the Windows taskbar, without ours | new | off | todo |
 | T23 | Hide the taskbar while the island is on a side | new | off | todo |
 | T24 | Bar turns solid when a window is maximised | new | on | partly (look.bar_solid; turning solid seen, turning back untested) |
-| T25 | Stat pills on the taskbar (storage, memory, processor, network), each with a switch in the Control Centre | has | off | todo |
+| T25 | Stat pills on the taskbar (storage, memory, processor, network), each with a switch in the Control Centre | has | off | done (bar.island.memory, bar.island.cpu, bar.island.disk, bar.island.network) |
 
 ## Panels (P1 to P5 and P11 in prompt 06, P6 to P10 in prompt 11)
 

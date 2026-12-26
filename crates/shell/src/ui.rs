@@ -169,6 +169,8 @@ pub struct Out {
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
+    /// The pet (A4): where its first picture rests, which animal, and how far it may walk to the right.
+    pub pet: Option<(Rect, smooth_core::config::PetKind, f32)>,
 }
 
 pub struct Ui<'a, 'p> {

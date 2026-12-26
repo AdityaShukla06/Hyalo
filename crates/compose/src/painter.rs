@@ -296,6 +296,22 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawGeometry(&g, &b, width, &self.gfx.shared.round) }
         }
     }
+    /// The inward curve where a notch meets its edge, in the square at `x`, `y` of side `c`; `corner` is the
+    /// filled corner of that square (see `curve::fillet`).
+    pub fn fillet(&self, x: f32, y: f32, c: f32, corner: (bool, bool), col: Color) {
+        let (sx, sy) = (corner.0 as u8 as f32, corner.1 as u8 as f32);
+        let at = |u: f32, w: f32| v2(x + u * c, y + w * c);
+        let sweep = if corner.0 != corner.1 { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_CLOCKWISE };
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(at(sx, sy), D2D1_FIGURE_BEGIN_FILLED);
+            s.AddLine(at(sx, 1.0 - sy));
+            s.AddArc(&D2D1_ARC_SEGMENT { point: at(1.0 - sx, sy), size: D2D_SIZE_F { width: c, height: c }, rotationAngle: 0.0, sweepDirection: sweep, arcSize: D2D1_ARC_SIZE_SMALL });
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn ring(&self, x: f32, y: f32, radius: f32, width: f32, value: f32, col: Color, track: Color) {
         self.arc(x, y, radius, width, 0.0, 1.0, track);

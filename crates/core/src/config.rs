@@ -83,6 +83,10 @@ choice!(
     Resting { Clock, Nothing, Date, Weather, Battery, Pet }
 );
 choice!(
+    /// The animal on the resting island (A4).
+    PetKind { Hedgehog, Bird, Cat }
+);
+choice!(
     /// A number the island can show at rest, and as a ring when open.
     Stat { Cpu, Memory, Disk, Network }
 );
@@ -153,6 +157,10 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
+    /// The song on the taskbar (T13), while the island is on its own and the switch is on. Never in the order.
+    Song,
+    /// The running timer on the taskbar (T13), the same way.
+    Timer,
 }
 
 impl Island {
@@ -211,6 +219,8 @@ pub struct IslandCfg {
     /// Size of the open island, 80 – 140 % (A6).
     pub open_size: f32,
     pub resting: Resting,
+    /// Which animal, when it rests with the pet.
+    pub pet: PetKind,
     /// Up to three numbers beside what the resting island shows.
     pub stats: Vec<Stat>,
     pub over_max: OverMax,
@@ -239,6 +249,7 @@ impl Default for IslandCfg {
             reverse_wheel: false,
             open_size: 100.0,
             resting: Resting::Clock,
+            pet: PetKind::Hedgehog,
             stats: vec![Stat::Cpu, Stat::Memory, Stat::Disk],
             over_max: OverMax::Line,
             rules: vec![],

@@ -32,12 +32,34 @@ pub fn isle(st: &State, sh: &Shared, ctx: Ctx) -> Option<isle::Placed> {
     Some(isle::place(wh, screen, len, thick))
 }
 
+/// The parts of the bar in their order. With the island on its own, the song and the timer can take its place on
+/// the taskbar (T13), when their switches are on and they have something to show.
+pub fn bar_order(st: &State) -> Vec<Island> {
+    let order = &st.cfg.bar.order;
+    if !st.alone() {
+        return order.clone();
+    }
+    let mut v = Vec::with_capacity(order.len() + 2);
+    for i in order {
+        if *i == Island::Pill {
+            if st.cfg.bar.song && st.track.is_some() {
+                v.push(Island::Song);
+            }
+            if st.cfg.bar.timer && st.timer.is_some() {
+                v.push(Island::Timer);
+            }
+        }
+        v.push(*i);
+    }
+    v
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-    let order = &st.cfg.bar.order;
     let alone = st.alone();
-    let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+    let order = &bar_order(st);
+    let mid = order.iter().position(|i| matches!(i, Island::Pill | Island::Song | Island::Timer)).unwrap_or(0);
     let mut items: Vec<_> = order.iter().filter(|i| !alone || **i != Island::Pill).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
@@ -256,11 +278,12 @@ mod tests {
         let sh = shared();
         for (w, h) in [(1366.0, 768.0), (1920.0, 1080.0), (2560.0, 1440.0), (1080.0, 1920.0)] {
             for edge in [Edge::Bottom, Edge::Top] {
-                for spot in smooth_core::config::Spot::ALL.iter().copied() {
+                for (spot, shape) in smooth_core::config::Spot::ALL.iter().copied().flat_map(|s| smooth_core::config::Shape::ALL.iter().map(move |h| (s, *h))) {
                     for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
                         let (mut ctx, mut st) = alone(w, h);
                         st.cfg.bar.edge = edge;
                         st.cfg.island.position = spot;
+                        st.cfg.island.shape = shape;
                         let v = islands(&st, &sh, &mut ctx, grown);
                         let pill = v.iter().find(|i| i.0 == Island::Pill).expect("the island is there").1;
                         for (i, r) in &v {
@@ -319,5 +342,36 @@ mod tests {
         assert!(bar::resting_shown(&st, &sh).is_empty());
         let width = bar::size(&st, &sh, screen(1920.0, 1080.0).0, Island::Pill).0;
         assert!(width <= bar::REST_MAX + 40.0);
+    }
+    #[test]
+    fn the_bar_shows_the_song_and_timer_only_when_asked() {
+        let sh = shared();
+        let (mut ctx, mut st) = alone(1920.0, 1080.0);
+        st.track = Some(smooth_platform::media::Track {
+            app: String::new(),
+            title: "Song".into(),
+            artist: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 200.0,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            sources: 1,
+        });
+        st.timer = Some(crate::state::Timer { total: 300, ends: std::time::Instant::now() + std::time::Duration::from_secs(300), paused: None, focus: false });
+        let on_bar = |st: &State, ctx: &mut Ctx| islands(st, &sh, ctx, None).iter().filter(|i| matches!(i.0, Island::Song | Island::Timer)).count();
+        // Off by default while the island is on its own: the island shows them.
+        assert_eq!(on_bar(&st, &mut ctx), 0);
+        (st.cfg.bar.song, st.cfg.bar.timer) = (true, true);
+        assert_eq!(on_bar(&st, &mut ctx), 2);
+        // With nothing to show, they are not there.
+        st.track = None;
+        assert_eq!(on_bar(&st, &mut ctx), 1);
+        // With the island in the bar, the pill shows them and the switches do nothing.
+        st.cfg.island.alone = false;
+        assert_eq!(on_bar(&st, &mut ctx), 0);
     }
 }

@@ -79,6 +79,32 @@ const RINGS: f32 = 76.0;
 fn calendar_height(st: &State) -> f32 {
     34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0
 }
+/// What the wheel does over the open card on its own (I7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wheel {
+    Tabs,
+    Volume,
+    Scroll,
+}
+/// The wheel at `y` units from the top of the open card.
+pub fn wheel_at(st: &State, y: f32) -> Wheel {
+    let tabs = PAD + 50.0 + 12.0;
+    let media = tabs + 36.0 + 12.0;
+    if (tabs..tabs + 36.0).contains(&y) {
+        Wheel::Tabs
+    } else if card_tab(st) == Some(CardTab::Music) && st.cfg.home.media && st.track.is_some() && (media..media + 116.0).contains(&y) {
+        Wheel::Volume
+    } else {
+        Wheel::Scroll
+    }
+}
+/// The open card's size against the usual one (A6): more room, the same text.
+fn open_size(st: &State) -> f32 {
+    st.cfg.island.open_size.clamp(80.0, 140.0) / 100.0
+}
+fn list_height(st: &State) -> f32 {
+    (LIST * open_size(st)).round()
+}
 fn card_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0 + 36.0 + 12.0;
@@ -86,10 +112,10 @@ fn card_size(st: &State, ctx: Ctx) -> (f32, f32) {
         Some(CardTab::Music) => (if h.media && st.track.is_some() { 126.0 } else { 0.0 }) + if h.timer { 62.0 } else { 0.0 } + RINGS,
         Some(CardTab::Widgets) => calendar_height(st),
         Some(CardTab::Controls) => super::quick::controls_height(st, ctx),
-        Some(t) if list_of(t).is_some() => LIST,
+        Some(t) if list_of(t).is_some() => list_height(st),
         _ => 0.0,
     };
-    (W, (y + PAD).min(ctx.h - 24.0))
+    ((W * open_size(st)).round().min(ctx.w - 24.0), (y + PAD).min(ctx.h - 24.0))
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -195,23 +221,7 @@ fn card(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let h = &st.cfg.home;
     let Some(on) = card_tab(st) else { return };
-    let items: Vec<_> = card_tabs(st)
-        .into_iter()
-        .map(|t| {
-            let (name, n) = match t {
-                CardTab::Music => (tr("Music"), 0),
-                CardTab::Widgets => (tr("Today"), 0),
-                CardTab::Notes => (tr("Alerts"), st.unread()),
-                CardTab::Clips => (tr("Copied"), 0),
-                CardTab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
-                CardTab::Controls => (tr("Controls"), 0),
-                CardTab::Files => (tr("Files"), 0),
-                CardTab::Agents => (tr("Agents"), 0),
-            };
-            (if n > 0 { format!("{name} {n}") } else { name.to_string() }, t == on, Act::Card(t))
-        })
-        .collect();
-    ui.segments_sized(a.cut_top(36.0), &items, 12.0);
+    tab_row(ui, a.cut_top(36.0), on);
     a.cut_top(12.0);
     match on {
         CardTab::Music => {
@@ -229,8 +239,67 @@ fn card(ui: &mut Ui, mut a: Rect) {
         CardTab::Controls => super::quick::controls(ui, a),
         t => {
             let Some(list) = list_of(t) else { return };
-            lists(ui, list, a.cut_top(LIST));
+            lists(ui, list, a.cut_top(list_height(st)));
         }
+    }
+}
+
+/// A tab's name and its icon.
+pub fn tab_name(t: CardTab) -> (&'static str, char) {
+    match t {
+        CardTab::Music => (tr("Music"), g::HEADPHONES),
+        CardTab::Widgets => (tr("Today"), g::CALENDAR),
+        CardTab::Notes => (tr("Alerts"), g::BELL),
+        CardTab::Clips => (tr("Copied"), g::STASH),
+        CardTab::Todo => (tr("To do"), g::TODO),
+        CardTab::Controls => (tr("Controls"), g::SUN),
+        CardTab::Files => (tr("Files"), g::FOLDER),
+        CardTab::Agents => (tr("Agents"), g::CODE),
+    }
+}
+/// The tabs of the open card. Each has an icon (shown when every tab has room for it), a name with its shortcut for
+/// screen readers, and can be dragged to another place.
+fn tab_row(ui: &mut Ui, r: Rect, on: CardTab) {
+    let st = ui.st;
+    let tabs = card_tabs(st);
+    let labels: Vec<String> = tabs
+        .iter()
+        .map(|t| {
+            let n = match t {
+                CardTab::Notes => st.unread(),
+                CardTab::Todo => st.todos.iter().filter(|t| !t.done).count(),
+                _ => 0,
+            };
+            let name = tab_name(*t).0;
+            if n > 0 {
+                format!("{name} {n}")
+            } else {
+                name.to_string()
+            }
+        })
+        .collect();
+    ui.p.fill(r, 12.0, ui.c.well);
+    let cells = r.inset(3.0, 3.0).columns(tabs.len().max(1), 3.0);
+    let icons = cells.first().is_some_and(|c| labels.iter().all(|l| ui.p.measure(l, 12.0, 600) + 26.0 <= c.w));
+    for (k, ((t, label), cell)) in tabs.iter().zip(&labels).zip(cells).enumerate() {
+        let here = *t == on;
+        if here {
+            ui.p.fill(cell, 9.5, ui.c.raised);
+        }
+        let col = if here { ui.c.text } else { ui.c.dim };
+        let mut a = cell.inset(4.0, 0.0);
+        if icons {
+            let w = ui.p.measure(label, 12.0, if here { 600 } else { 400 }) + 18.0;
+            let mut b = a.center(w, a.h);
+            ui.p.icon(tab_name(*t).1, b.cut_left(14.0), 12.0, col);
+            b.cut_left(4.0);
+            a = b;
+        }
+        ui.center(label, a, 12.0, if here { 600 } else { 400 }, col);
+        let spoken = format!("{label} (Ctrl+{})", k + 1);
+        let s = ui.spot(cell, &spoken, 9.5, Act::Card(*t));
+        s.role = Role::Radio(here);
+        s.drag = Some(format!("tab:{}", CardTab::ALL.iter().position(|x| x == t).unwrap_or(0)));
     }
 }
 

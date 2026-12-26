@@ -266,6 +266,10 @@ pub enum Act {
     Restore,
     /// Choose videos for the live wallpaper.
     AddVideo,
+    /// The pet was clicked.
+    Pet,
+    /// Choose a program file for a rule of the island (G4).
+    RuleFromFile,
     /// Yes or no to the restore that was read.
     Restoring(bool),
     /// Wait for keys for a shortcut; `None` stops waiting.
@@ -470,6 +474,8 @@ pub struct State {
 
     // The interface itself.
     pub tab: Tab,
+    /// Which way the open card's content comes in when its tab changes: -1 from the left, 1 from the right.
+    pub slide: i8,
     pub day: Date,
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -608,6 +614,7 @@ impl State {
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
+            slide: 0,
             day: Date::of(now),
             month: false,
             drafts: Default::default(),

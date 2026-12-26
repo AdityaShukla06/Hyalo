@@ -307,3 +307,88 @@ impl Lens {
         self.props.StartAnimation(h!("k"), &a)
     }
 }
+
+/// A small animal drawn as a strip of pictures. The compositor shows one picture at a time and moves it, from
+/// keyframes made once: while it plays, the program does nothing.
+pub struct Film {
+    pub visual: SpriteVisual,
+    layer: Layer,
+    /// Size of one picture in pixels, and where it rests.
+    frame: (f32, f32),
+    at: (f32, f32),
+}
+impl Film {
+    /// `r`: the place of the first picture, in pixels. `frame`: one picture's size in units of the interface.
+    /// `paint` draws picture `n` into its rectangle.
+    pub fn new(gfx: &Rc<Gfx>, r: Rect, frame: (f32, f32), scale: f32, count: usize, mut paint: impl FnMut(&mut crate::Painter, usize, Rect)) -> Result<Film> {
+        let layer = gfx.layer()?;
+        layer.paint(frame.0 * count as f32, frame.1, scale, |p| {
+            for n in 0..count {
+                paint(p, n, rect(n as f32 * frame.0, 0.0, frame.0, frame.1));
+            }
+        })?;
+        let visual = gfx.compositor.CreateSpriteVisual()?;
+        let px = (frame.0 * scale, frame.1 * scale);
+        visual.SetSize(v2(px.0.ceil(), px.1.ceil()))?;
+        visual.SetOffset(v3(r.x, r.y))?;
+        visual.SetBrush(layer.brush())?;
+        // It breathes from the bottom up.
+        visual.SetCenterPoint(v3(px.0 / 2.0, px.1))?;
+        Ok(Film { visual, layer, frame: px, at: (r.x, r.y) })
+    }
+    /// Show one picture and stand still.
+    pub fn still(&self, n: usize) -> Result<()> {
+        for p in [h!("Offset.X"), h!("Offset.Y")] {
+            self.layer.brush().StopAnimation(p)?;
+            self.visual.StopAnimation(p)?;
+        }
+        self.visual.StopAnimation(h!("Scale.Y"))?;
+        self.layer.brush().SetOffset(v2(-(n as f32) * self.frame.0, 0.0))?;
+        self.visual.SetOffset(v3(self.at.0, self.at.1))
+    }
+    /// Play a script: pictures from `frames` (seconds, picture), places from `moves` (seconds, pixels from the
+    /// resting place). After `length` it keeps the last picture and breathes slowly.
+    pub fn play(&self, frames: &[(f32, usize)], moves: &[(f32, f32)], length: f32) -> Result<()> {
+        let c = &self.visual.Compositor()?;
+        let len = length.max(0.1);
+        let step = c.CreateStepEasingFunction()?;
+        let linear = c.CreateLinearEasingFunction()?;
+        let pics = c.CreateScalarKeyFrameAnimation()?;
+        if frames.first().is_none_or(|f| f.0 > 0.0) {
+            pics.InsertKeyFrame(0.0, 0.0)?;
+        }
+        for (t, n) in frames {
+            pics.InsertKeyFrameWithEasingFunction((t / len).clamp(0.0, 1.0), -(*n as f32) * self.frame.0, &step)?;
+        }
+        pics.SetDuration(span(Duration::from_secs_f32(len)))?;
+        self.layer.brush().StartAnimation(h!("Offset.X"), &pics)?;
+        let walk = c.CreateScalarKeyFrameAnimation()?;
+        if moves.first().is_none_or(|m| m.0 > 0.0) {
+            walk.InsertKeyFrame(0.0, self.at.0)?;
+        }
+        for (t, x) in moves {
+            walk.InsertKeyFrameWithEasingFunction((t / len).clamp(0.0, 1.0), self.at.0 + x, &linear)?;
+        }
+        walk.SetDuration(span(Duration::from_secs_f32(len)))?;
+        self.visual.StartAnimation(h!("Offset.X"), &walk)?;
+        // Asleep: a slow breath, starting when the script ends.
+        let breathe = c.CreateScalarKeyFrameAnimation()?;
+        breathe.InsertKeyFrame(0.0, 1.0)?;
+        breathe.InsertKeyFrame(0.5, 1.05)?;
+        breathe.InsertKeyFrame(1.0, 1.0)?;
+        breathe.SetDuration(span(Duration::from_secs(4)))?;
+        breathe.SetDelayTime(span(Duration::from_secs_f32(len)))?;
+        breathe.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+        self.visual.StartAnimation(h!("Scale.Y"), &breathe)
+    }
+    /// A little hop, for a click.
+    pub fn hop(&self) -> Result<()> {
+        let c = &self.visual.Compositor()?;
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrame(0.0, self.at.1)?;
+        a.InsertKeyFrame(0.4, self.at.1 - self.frame.1 * 0.22)?;
+        a.InsertKeyFrame(1.0, self.at.1)?;
+        a.SetDuration(span(Duration::from_millis(380)))?;
+        self.visual.StartAnimation(h!("Offset.Y"), &a)
+    }
+}
