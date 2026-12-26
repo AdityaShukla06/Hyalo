@@ -127,7 +127,15 @@ static SCENE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 fn on_its_own(st: &mut State) {
     st.cfg.island.alone = true;
     st.cfg.bar.order.retain(|i| !smooth_core::island::pill_stat(*i) && *i != Island::Wallpaper && *i != Island::Github);
-    (st.code, st.shot, st.toast) = (None, None, None);
+    (st.code, st.shot, st.notices) = (None, None, Default::default());
+}
+
+/// The first message, said by the island.
+fn toast(st: &mut State) {
+    if let Some(n) = st.notes.first().cloned() {
+        let key = format!("{}/{}", n.aumid, n.title);
+        st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Message, &key, "", None, Said::Toast(Toast { note: n, to: To::Sender })));
+    }
 }
 
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
@@ -184,7 +192,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 st.cfg.island.shape = smooth_core::config::Shape::Notch;
             }
             if name.ends_with("alert") {
-                st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+                toast(st);
             }
             let name = &*name.replace("-notch", "");
             if name.ends_with("idle") {
@@ -339,13 +347,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 if mode != "music" {
                     st.track = None;
                 }
-                let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
-                    "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
+                    "toast" => toast(st),
                     "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
                     "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
-                    "volume" => st.volume_until = Some(soon),
+                    "volume" => {
+                        st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Volume, "", "", Some(0.5), Said::Plain));
+                    }
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }

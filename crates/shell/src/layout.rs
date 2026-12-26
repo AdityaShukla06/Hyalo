@@ -338,7 +338,7 @@ mod tests {
         let beside = bar::resting_shown(&st, &sh);
         assert!(beside.len() < 3, "{beside:?}");
         // While it says something else, no stats show, so none are measured.
-        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
+        st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Volume, "", "", Some(0.5), crate::state::Said::Plain));
         assert!(bar::resting_shown(&st, &sh).is_empty());
         let width = bar::size(&st, &sh, screen(1920.0, 1080.0).0, Island::Pill).0;
         assert!(width <= bar::REST_MAX + 40.0);

@@ -29,12 +29,16 @@ pub enum Key {
     VolumeUp,
     VolumeDown,
     Mute,
+    /// Caps, Num or Scroll Lock was let go: its virtual key. The key itself goes on to Windows.
+    Lock(u16),
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
+/// Tell when a lock key is let go. Only looks, so it may run when nothing is taken over.
+pub static LOCKS: AtomicBool = AtomicBool::new(false);
 /// Shortcuts left to Windows although their group is on, because they were cleared or moved: in the
 /// order of `smooth_core::shortcuts::HOOKED`.
 pub static OFF: AtomicU32 = AtomicU32::new(0);
@@ -271,6 +275,11 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                             p(Key::SwitchDone);
                         }
                     }
+                    if !down && LOCKS.load(Relaxed) && matches!(v, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL) {
+                        if let Some(p) = post.as_ref() {
+                            p(Key::Lock(v.0));
+                        }
+                    }
                     let v = m.step(k.vkCode as u16, down, &on);
                     if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
                         // Before the shell gets to it, so the next key already goes to the switcher.
@@ -291,6 +300,12 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         }
         CallNextHookEx(None, code, w, l)
     }
+}
+
+/// Whether a lock key is on now, as `GetKeyState` has it: see `smooth_core::notices::lock_on`.
+pub fn lock_state(vk: u16) -> i16 {
+    // SAFETY: GetKeyState only reads the keyboard state of this thread.
+    unsafe { GetKeyState(vk as i32) }
 }
 
 /// Install the hook. Does nothing if it is already there.

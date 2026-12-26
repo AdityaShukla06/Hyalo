@@ -29,6 +29,8 @@ pub enum Msg {
     Sound(os::audio::Sound),
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
+    /// Windows changed the brightness of the laptop panel, 0–1.
+    Light(f32),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
     Tray(os::tray::Event),

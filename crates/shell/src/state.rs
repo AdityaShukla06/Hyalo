@@ -7,6 +7,7 @@ use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
+use smooth_core::notices::{self, Kind};
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
@@ -320,13 +321,32 @@ impl Timer {
     }
 }
 
-/// Something the pill says for a few seconds.
-#[derive(Clone, Debug)]
+/// A message the pill says for a few seconds.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Toast {
     pub note: os::notify::Note,
-    pub until: Instant,
     /// Where a click leads.
     pub to: To,
+}
+
+/// What a notice in the island carries besides its kind, its line and its value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Said {
+    Plain,
+    Toast(Toast),
+}
+
+/// Milliseconds on the clock the notices go by, which only goes forward.
+pub fn clock() -> i64 {
+    start().elapsed().as_millis() as i64
+}
+/// That clock's time as an instant, for a timer.
+pub fn instant(ms: i64) -> Instant {
+    start() + Duration::from_millis(ms.max(0) as u64)
+}
+fn start() -> Instant {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    *START.get_or_init(Instant::now)
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum To {
@@ -390,6 +410,8 @@ pub enum Pill {
     Agents,
     Volume,
     Toast,
+    /// Something from the queue of notices that is not the volume or a message.
+    Notice,
     Shot,
     Code,
     Timer,
@@ -446,12 +468,12 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
-    pub toast: Option<Toast>,
+    /// What the island says for a moment, and what waits its turn.
+    pub notices: notices::Queue<Said>,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
-    pub volume_until: Option<Instant>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -592,10 +614,9 @@ impl State {
             top: vec![],
             notes: vec![],
             notes_denied: false,
-            toast: None,
+            notices: Default::default(),
             code: None,
             shot: None,
-            volume_until: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -654,6 +675,32 @@ impl State {
         }
     }
     /// How long a notification stays.
+    /// How the notices go: do not disturb and focus, longer times, how long a message stays.
+    pub fn rules(&self) -> notices::Rules {
+        let quiet = self.cfg.alerts.do_not_disturb || self.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none());
+        notices::Rules { quiet, longer: self.cfg.access.longer, message_ms: self.cfg.alerts.seconds as i64 * 1000, ..Default::default() }
+    }
+    /// Offer the island something to say.
+    pub fn tell(&mut self, n: notices::Notice<Said>) -> notices::Took {
+        let r = self.rules();
+        self.notices.push(n, clock(), &r)
+    }
+    /// Take back what matches, showing or waiting.
+    pub fn untell(&mut self, gone: impl Fn(&notices::Notice<Said>) -> bool) {
+        let r = self.rules();
+        self.notices.remove(gone, clock(), &r);
+    }
+    /// Take back the messages that match.
+    pub fn untoast(&mut self, gone: impl Fn(&Toast) -> bool) {
+        self.untell(|n| matches!(&n.data, Said::Toast(t) if gone(t)));
+    }
+    /// The message the pill shows now.
+    pub fn toast(&self) -> Option<&Toast> {
+        match &self.notices.showing.as_ref()?.data {
+            Said::Toast(t) => Some(t),
+            Said::Plain => None,
+        }
+    }
     pub fn note_time(&self) -> Duration {
         self.notice(Duration::from_secs(self.cfg.alerts.seconds as u64))
     }
@@ -742,15 +789,18 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
-        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
-            Pill::Volume
-        } else if shot.is_some() && shot > toast {
-            // Of these two whichever came last.
+        let shot = self.shot.is_some_and(|s| s.until > now);
+        let said = self.notices.showing.as_ref().map(|s| s.kind);
+        // A screenshot is the user's own doing: only what answers a key or cannot wait comes before it.
+        let first = said.is_some_and(|k| k.priority() >= notices::Priority::Feedback);
+        if let Some(k) = said.filter(|_| first || !shot) {
+            match k {
+                Kind::Volume => Pill::Volume,
+                Kind::Message if self.toast().is_some() => Pill::Toast,
+                _ => Pill::Notice,
+            }
+        } else if shot {
             Pill::Shot
-        } else if toast.is_some() {
-            Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
         } else if self.timer.is_some() {

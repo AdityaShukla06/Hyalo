@@ -822,25 +822,58 @@ pub static ALL: &[Feature] = &[
         .switch(false)
         .io(b!(island.reverse_wheel))
         .parity(&["I7"]),
-    f("island.hide_popups", Island, "Notices", "Hide the Windows pop-ups", "Hides the volume and brightness pop-ups of Windows while the island shows its own.")
+    f(
+        "island.hide_popups",
+        Island,
+        "Notices",
+        "Hide the Windows pop-ups",
+        "Hides the volume and brightness pop-ups of Windows while the island shows its own. They come back when this is off and when Hyalo ends.",
+    )
+    .switch(true)
+    .io(b!(notices.hide_popups))
+    .feature()
+    .parity(&["I10"])
+    .planned(),
+    f("island.brightness", Island, "Notices", "Brightness", "The island shows the brightness when it changes, by key or by another program.")
         .switch(true)
+        .io(b!(notices.brightness))
         .feature()
-        .needs(&["general.media_keys"])
-        .parity(&["I10"])
+        .parity(&["I11"])
         .planned(),
-    f("island.brightness", Island, "Notices", "Brightness", "The island shows the brightness when it changes.").switch(true).feature().parity(&["I11"]).planned(),
     f("island.battery", Island, "Notices", "Battery", "The island says when charging starts, when the charger is pulled and when the battery runs low.")
         .switch(true)
+        .io(b!(notices.battery))
         .feature()
         .parity(&["I12"])
         .planned(),
-    f("island.bluetooth", Island, "Notices", "Bluetooth devices", "The island says when a Bluetooth device connects, with its battery level if it has one.")
+    f("island.battery_low", Island, "Notices", "Low battery", "The first warning that the battery runs low, in percent.")
+        .choice(&[("10", "10%"), ("15", "15%"), ("20", "20%"), ("25", "25%"), ("30", "30%")], "20")
+        .io(n!(notices.low))
+        .needs(&["island.battery"])
+        .parity(&["I12"]),
+    f("island.battery_very_low", Island, "Notices", "Very low battery", "The second warning, in percent.")
+        .choice(&[("5", "5%"), ("7", "7%"), ("10", "10%"), ("15", "15%")], "10")
+        .io(n!(notices.very_low))
+        .needs(&["island.battery"])
+        .parity(&["I12"]),
+    f("island.bluetooth", Island, "Notices", "Bluetooth devices", "The island says when a Bluetooth device connects or goes, with its battery level if it has one.")
         .switch(true)
+        .io(b!(notices.bluetooth))
         .feature()
         .parity(&["I13"])
         .planned(),
-    f("island.locks", Island, "Notices", "Caps Lock and Num Lock", "The island shows Caps Lock, Num Lock and Scroll Lock when they change.").switch(true).feature().parity(&["I14"]).planned(),
-    f("island.downloads", Island, "Live", "Downloads", "Shows files arriving in your Downloads folder while they come in.").switch(true).feature().parity(&["I15"]).planned(),
+    f("island.locks", Island, "Notices", "Caps Lock and Num Lock", "The island shows Caps Lock, Num Lock and Scroll Lock when they change.")
+        .switch(true)
+        .io(b!(notices.locks))
+        .feature()
+        .parity(&["I14"])
+        .planned(),
+    f("island.downloads", Island, "Live", "Downloads", "Shows files arriving in your Downloads folder while they come in. Only names and sizes are read, never what is in them.")
+        .switch(true)
+        .io(b!(notices.downloads))
+        .feature()
+        .parity(&["I15"])
+        .planned(),
     f("island.lyrics", Island, "Music", "Lyrics", "Shows the line being sung. The song's title and artist are sent to a lyrics service.")
         .switch(false)
         .feature()
@@ -865,7 +898,13 @@ pub static ALL: &[Feature] = &[
         .parity(&["I21"])
         .planned(),
     f("island.music_apps", Island, "Music", "Those apps", "The apps meant by Music from.").list().needs(&["home.media"]).parity(&["I21"]).planned(),
-    f("island.battery_time", Island, "Notices", "Battery time left", "Shows how long the battery is expected to last.").switch(true).feature().parity(&["I22"]).planned(),
+    f("island.battery_time", Island, "Notices", "Battery time left", "Shows how long Windows expects the battery to last, when it knows.")
+        .switch(true)
+        .io(b!(notices.battery_time))
+        .feature()
+        .needs(&["island.battery"])
+        .parity(&["I22"])
+        .planned(),
     f("island.no_capture", Island, "Privacy", "Hide from screenshots", "The island does not appear in screenshots and screen recordings.").switch(false).parity(&["I23"]).planned(),
     f("island.glass_capture", Island, "Privacy", "Liquid glass in recordings", "Recordings show the liquid glass as it looks, which costs a little more while recording.")
         .switch(false)
@@ -1041,11 +1080,29 @@ pub static ALL: &[Feature] = &[
         .feature()
         .parity(&["P10"])
         .words("history clipboard"),
-    f("panels.clock_times", Panels, "Notifications", "Show the time", "Shows the time a notification came instead of how long ago.").switch(false).parity(&["P5"]).planned(),
+    f("panels.clock_times", Panels, "Notifications", "Show the time", "Shows the time a notification came instead of how long ago.")
+        .switch(false)
+        .io(b!(notices.clock_times))
+        .parity(&["P5"])
+        .planned(),
+    f("alerts.reveal", Panels, "Notifications", "What a notification shows", "Who sent it and what it says, only who sent it, or only that a message came. You can choose this for each app too.")
+        .choice(&[("all", "Sender and message"), ("sender", "Sender only"), ("nothing", "Just \"New message\"")], "all")
+        .io(e!(notices.reveal))
+        .needs(&["alerts.in_pill"])
+        .words("privacy hide content"),
+    f("alerts.keep_history", Panels, "Notifications", "Keep the list over a restart", "The last 24 things the island said are still there after Hyalo starts again.")
+        .switch(false)
+        .io(b!(notices.keep_history))
+        .needs(&["home.notifications"])
+        .parity(&["P4"]),
     f("panels.files", Panels, "Files", "Files tab", "Drop files on the island to keep them there, and drag them out again.").switch(true).feature().parity(&["P6"]).planned(),
     f("panels.phone", Panels, "Phone", "Send to the phone", "Send files to the phone and back with a QR code, over your own network.").switch(false).feature().parity(&["P8"]).planned(),
     f("panels.phone_texts", Panels, "Phone", "Copied texts on the phone", "The phone page also lists the texts you copied last.").switch(false).needs(&["panels.phone"]).parity(&["P9"]).planned(),
-    f("panels.copied", Panels, "Clipboard", "Say Copied", "The island says Copied for a moment when you copy something.").switch(false).parity(&["P11"]).planned(),
+    f("panels.copied", Panels, "Clipboard", "Say Copied", "The island says Copied for a moment when you copy something. What you copied is not shown.")
+        .switch(false)
+        .io(b!(notices.copied))
+        .parity(&["P11"])
+        .planned(),
     // Widgets.
     f("weather.town", Widgets, "Weather", "Town", "Weather comes from Open-Meteo for the town you choose, every half hour. Only the town's position is sent.")
         .place()

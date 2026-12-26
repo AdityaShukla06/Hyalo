@@ -300,6 +300,67 @@ fn level(m: isize, own: Option<isize>, set: Option<f32>) -> Option<f32> {
     (own == Some(m)).then(|| panel(set)).flatten().or_else(|| hdr(m, set)).or_else(|| external(m, set))
 }
 
+/// Windows tells of every change of the laptop panel's brightness, by key, by the slider of Windows or by any
+/// program: the WMI event `WmiMonitorBrightnessEvent`, 0–1. Screens on a cable have no such event. The thread waits
+/// for the sender to be dropped and lives only that long; nothing is asked again and again.
+pub fn watch_brightness(post: Post<f32>) -> Sender<()> {
+    let (tx, rx) = channel::<()>();
+    crate::util::thread("brightness-events", move || {
+        // SAFETY: this thread joined the multithreaded apartment in `util::thread`; the objects stay on it.
+        let Some((svc, sink)) = (unsafe { subscribe(post) }) else { return };
+        while rx.recv().is_ok() {}
+        // SAFETY: as above.
+        let _ = unsafe { svc.CancelAsyncCall(&sink) };
+    });
+    tx
+}
+
+#[implement(windows::Win32::System::Wmi::IWbemObjectSink)]
+struct Sink(Post<f32>);
+impl windows::Win32::System::Wmi::IWbemObjectSink_Impl for Sink_Impl {
+    fn Indicate(&self, count: i32, all: *const Option<windows::Win32::System::Wmi::IWbemClassObject>) -> Result<()> {
+        if all.is_null() || count <= 0 {
+            return Ok(());
+        }
+        // SAFETY: WMI hands over `count` objects at `all` for the length of this call.
+        let all = unsafe { std::slice::from_raw_parts(all, count as usize) };
+        for o in all.iter().flatten() {
+            let mut v = windows::Win32::System::Variant::VARIANT::default();
+            // SAFETY: `v` is a VARIANT of ours, cleared after use.
+            unsafe {
+                if o.Get(w!("Brightness"), 0, &mut v, None, None).is_ok() {
+                    if let Ok(b) = windows::Win32::System::Variant::VariantToUInt32(&v) {
+                        (self.0)(b.min(100) as f32 / 100.0);
+                    }
+                }
+                let _ = windows::Win32::System::Variant::VariantClear(&mut v);
+            }
+        }
+        Ok(())
+    }
+    fn SetStatus(&self, _: i32, _: HRESULT, _: &BSTR, _: Ref<windows::Win32::System::Wmi::IWbemClassObject>) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// SAFETY: call on a thread in the multithreaded apartment.
+unsafe fn subscribe(post: Post<f32>) -> Option<(windows::Win32::System::Wmi::IWbemServices, windows::Win32::System::Wmi::IWbemObjectSink)> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::Wmi::*;
+    unsafe {
+        let loc: IWbemLocator = CoCreateInstance(&WbemLocator, None, CLSCTX_INPROC_SERVER).ok()?;
+        let none = BSTR::new();
+        let svc = loc.ConnectServer(&BSTR::from(r"ROOT\WMI"), &none, &none, &none, 0, &none, None).ok()?;
+        // Without leave to impersonate, WMI refuses the query (access denied). Only for this connection, not the process.
+        use windows::Win32::System::Com::{CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE};
+        const WINNT: u32 = 10;
+        CoSetProxyBlanket(&svc, WINNT, 0, PCWSTR::null(), RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, None, EOAC_NONE).ok()?;
+        let sink: IWbemObjectSink = Sink(post).into();
+        svc.ExecNotificationQueryAsync(&BSTR::from("WQL"), &BSTR::from("SELECT * FROM WmiMonitorBrightnessEvent"), WBEM_GENERIC_FLAG_TYPE(0), None, &sink).ok()?;
+        Some((svc, sink))
+    }
+}
+
 pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
     let (tx, rx) = channel::<Cmd>();
     crate::util::thread("brightness", move || {

@@ -142,6 +142,8 @@ pub struct Services {
     pub net: Sender<net::Cmd>,
     pub notes: Option<Sender<notify::Cmd>>,
     pub light: Sender<power::Cmd>,
+    /// Hears of brightness changes while the island tells of them.
+    pub light_events: Option<Sender<()>>,
     pub stats: Option<Sender<Option<bool>>>,
     pub clips: Option<Sender<()>>,
     pub loader: Loader,
@@ -222,6 +224,10 @@ pub struct App {
     pub isle_rest: Option<(f32, f32)>,
     /// When and where the island on its own was last pressed, to know a double click.
     pub isle_click: Option<(Instant, f32, f32)>,
+    /// The sound has been heard of once: later changes are news.
+    heard: bool,
+    /// Windows tells this window of every copy.
+    clip_watch: bool,
     pub game: bool,
     pub visible: bool,
     pub live: crate::live::Live,
@@ -342,6 +348,7 @@ impl App {
             net: net::start(link.post(Msg::Net)),
             notes: None,
             light: power::brightness(link.post(Msg::Screens)),
+            light_events: None,
             stats: None,
             clips: None,
             loader: Loader::new(&link),
@@ -387,6 +394,8 @@ impl App {
             isle_pointed: None,
             isle_rest: None,
             isle_click: None,
+            heard: false,
+            clip_watch: false,
             game: false,
             visible: true,
             live: Default::default(),
@@ -615,7 +624,12 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
+        // Do not disturb or focus came on: what is there goes quiet.
+        if self.st.rules().quiet {
+            let r = self.st.rules();
+            self.st.notices.hush(clock(), &r);
+        }
+        let ends = [self.st.notices.next_wake().map(instant), self.st.code.as_ref().map(|c| c.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -661,9 +675,8 @@ impl App {
             }
             Tick::Pill => {
                 let now = Instant::now();
-                if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
-                    self.st.toast = None;
-                }
+                let r = self.st.rules();
+                self.st.notices.tick(clock(), &r);
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
                     self.st.code = None;
                     if self.soft && self.panel() == Some(&What::Code) {
@@ -837,6 +850,11 @@ impl App {
             Ev::Clipboard => {
                 if let Some(c) = &self.to.clips {
                     let _ = c.send(());
+                }
+                // Only that something was copied, never what (P11). What Hyalo copies itself it says itself.
+                if self.st.cfg.notices.copied && os::clipboard::owner() != self.host {
+                    self.st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Copied, "", tr("Copied"), None, Said::Plain));
+                    self.dirty |= topic::PILL;
                 }
             }
             Ev::Settings(what) => {
@@ -1021,8 +1039,15 @@ impl App {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
+                    // Another program, or the keys of a headset, changed it: show it as if it were done here (I9).
+                    let was = &st.sound;
+                    let changed = self.heard && (was.volume != s.volume || was.muted != s.muted || was.device != s.device);
+                    self.heard = true;
                     st.sound = s;
                     self.dirty |= topic::SOUND;
+                    if changed {
+                        self.volume_shown();
+                    }
                 }
             }
             Msg::Net(n) => {
@@ -1035,6 +1060,14 @@ impl App {
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
                     st.screens = v;
                     self.dirty |= topic::SOUND;
+                }
+            }
+            Msg::Light(v) => {
+                // The slider of the island knows already; anything else is news (I11).
+                if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
+                    let _ = self.to.light.send(power::Cmd::Refresh);
+                    st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Brightness, "panel", "", Some(v), Said::Plain));
+                    self.dirty |= topic::PILL;
                 }
             }
             Msg::InUse(v) => {
@@ -1428,7 +1461,10 @@ impl App {
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
+        // Lock keys are only looked at, so they are told about in a trial too.
+        let locks = self.st.cfg.notices.locks;
+        keys::LOCKS.store(locks, Relaxed);
+        if !self.game && (on && (g.win_key || g.alt_tab || g.media_keys || clips) || locks) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1703,7 +1739,9 @@ impl App {
         // A code is offered for longer than anyone wants the pill in the way.
         let code = st.code.as_ref().is_some_and(|c| c.until > now && (c.copied || c.until - now + secs > st.notice(CODE)));
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now) || code)
+        // Over a video only what answers a key, or cannot wait, comes out.
+        let said = st.notices.showing.as_ref().is_some_and(|s| !full || s.kind.priority() >= smooth_core::notices::Priority::Feedback);
+        said || !full && (shot || code)
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1739,12 +1777,32 @@ impl App {
 
     fn power(&mut self) {
         let b = power::battery();
+        if let (Some(now), true) = (b, self.st.cfg.notices.battery) {
+            let n = &self.st.cfg.notices;
+            let was = self.st.battery.map(|w| (w.percent, w.plugged));
+            if let Some(news) = smooth_core::notices::power_news(was, (now.percent, now.plugged), n.low as u8, n.very_low as u8) {
+                self.power_notice(news, now);
+            }
+        }
         if b != self.st.battery {
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
         self.live_update();
         self.restyle_if_needed();
+    }
+    /// Say what happened to the battery (I12), with the time left when Windows knows it (I22).
+    fn power_notice(&mut self, news: smooth_core::notices::Power, b: power::Battery) {
+        use smooth_core::notices::{Kind, Notice, Power as P};
+        let left = smooth_core::notices::time_left(b.minutes).filter(|_| self.st.cfg.notices.battery_time && !b.plugged);
+        let (kind, key, text) = match news {
+            P::Plugged => (Kind::Power, "in", tr("Charging").to_string()),
+            P::Unplugged => (Kind::Power, "out", left.map_or(tr("On battery").to_string(), |l| format!("{} · {l} {}", tr("On battery"), tr("left")))),
+            P::Low | P::VeryLow => (Kind::BatteryLow, "low", left.map_or(tr("Battery low").to_string(), |l| format!("{} · {l} {}", tr("Battery low"), tr("left")))),
+        };
+        crate::uia::announce(self, &text);
+        self.st.tell(Notice::with(kind, key, &text, Some(b.percent as f32 / 100.0), Said::Plain));
+        self.dirty |= topic::PILL;
     }
     /// Give the time since the last look to the app that was in front, unless nobody was there.
     fn screen_time(&mut self) {
@@ -2028,7 +2086,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.rules().quiet
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2044,7 +2102,6 @@ impl App {
         if self.st.cfg.alerts.agents != Agents::Off && self.st.t3().is_some_and(|a| a.id == self.st.sender(&n)) {
             return;
         }
-        let secs = self.st.note_time();
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
@@ -2054,17 +2111,26 @@ impl App {
                 return;
             }
         }
-        if self.st.cfg.alerts.in_pill && !self.quiet() {
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
-            self.dirty |= topic::NOTES;
+        if self.st.cfg.alerts.in_pill {
+            self.tell_note(n, To::Sender);
         }
+    }
+    /// A message in the island. Messages of one chat close together are one notice with a count.
+    fn tell_note(&mut self, n: notify::Note, to: To) {
+        let key = format!("{}/{}", if n.aumid.is_empty() { &n.app } else { &n.aumid }, n.title);
+        let body = n.body.clone();
+        self.st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Message, &key, &body, None, Said::Toast(Toast { note: n, to })));
+        self.dirty |= topic::NOTES | topic::PILL;
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + self.st.note_time(), to: To::Sender });
+        self.say_to(title, body, String::new(), To::Sender);
+    }
+    fn say_to(&mut self, title: &str, body: &str, from: String, to: To) {
+        let app = if from.is_empty() { smooth_core::APP.to_string() } else { "T3 Code".into() };
+        let n = notify::Note { id: 0, app, aumid: from, title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        self.tell_note(n, to);
         crate::uia::announce(self, &format!("{title} {body}"));
-        self.dirty |= topic::NOTES;
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
@@ -2190,10 +2256,7 @@ impl App {
             return;
         }
         let body = [crate::views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
-        self.say(&a.title, &body);
-        if let Some(t) = &mut self.st.toast {
-            (t.note.app, t.note.aumid, t.to) = ("T3 Code".into(), app, To::Thread(a.id));
-        }
+        self.say_to(&a.title, &body, app, To::Thread(a.id));
     }
     // New versions.
 
@@ -2232,10 +2295,10 @@ impl App {
     }
     /// A word about a version; a click on it shows more.
     fn say_update(&mut self, title: &str, body: &str) {
-        self.say(title, body);
-        if let Some(t) = &mut self.st.toast {
-            t.to = To::Update;
-            t.until += Duration::from_secs(6);
+        self.say_to(title, body, String::new(), To::Update);
+        // There is more to it than to most messages.
+        if let Some(s) = self.st.notices.showing.as_mut().filter(|s| matches!(&s.data, Said::Toast(t) if t.to == To::Update)) {
+            s.until += 6000;
         }
     }
     pub fn look_for_update(&mut self) {
@@ -2465,10 +2528,16 @@ impl App {
         let notes = ["alerts.in_pill", "home.notifications", "alerts.codes"].iter().any(|id| effective(c, id));
         let music = effective(c, "home.media");
         let clips = effective(c, "feeds.clipboard");
+        let copied = c.notices.copied;
+        let light = c.notices.brightness;
+        if light != self.to.light_events.is_some() {
+            self.to.light_events = light.then(|| power::watch_brightness(self.link.post(Msg::Light)));
+        }
         if notes != self.to.notes.is_some() {
             self.to.notes = notes.then(|| notify::start(self.link.post(Msg::Notes)));
             if !notes {
-                (self.st.notes, self.st.toast, self.st.code) = (vec![], None, None);
+                (self.st.notes, self.st.code) = (vec![], None);
+                self.st.untoast(|_| true);
                 self.dirty |= topic::NOTES | topic::PILL;
             }
         }
@@ -2483,11 +2552,15 @@ impl App {
             }
         }
         if clips != self.to.clips.is_some() {
-            if clips {
-                self.to.clips = Some(jobs::clips(&self.link));
+            self.to.clips = clips.then(|| jobs::clips(&self.link));
+        }
+        // "Copied" needs to hear of copies, but not to read them.
+        let watch = clips || copied;
+        if watch != self.clip_watch {
+            self.clip_watch = watch;
+            if watch {
                 os::clipboard::watch(self.host);
             } else {
-                self.to.clips = None;
                 os::clipboard::unwatch(self.host);
             }
         }

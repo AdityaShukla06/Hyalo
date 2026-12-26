@@ -83,6 +83,10 @@ choice!(
     Resting { Clock, Nothing, Date, Weather, Battery, Pet }
 );
 choice!(
+    /// How much of a notification the island shows: who and what, only who, or only that a message came.
+    Reveal { All, Sender, Nothing }
+);
+choice!(
     /// The animal on the resting island (A4).
     PetKind { Hedgehog, Bird, Cat }
 );
@@ -188,10 +192,65 @@ pub struct Config {
     pub access: Access,
     pub live: Live,
     pub island: IslandCfg,
+    pub notices: Notices,
     /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
     pub keys: BTreeMap<String, String>,
     /// Settings of the registry that have no field of their own yet, by id.
     pub more: BTreeMap<String, toml::Value>,
+}
+
+/// What the island tells for a moment, and what it follows while it goes on (prompt 06).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Notices {
+    pub brightness: bool,
+    /// Charging, unplugged, and the two limits below (I12).
+    pub battery: bool,
+    /// Percent: the first word that the battery runs low, and the second.
+    pub low: u32,
+    pub very_low: u32,
+    /// Windows' estimate of the time left, when it has one (I22).
+    pub battery_time: bool,
+    pub bluetooth: bool,
+    pub locks: bool,
+    /// "Copied", without what (P11).
+    pub copied: bool,
+    pub downloads: bool,
+    /// Hide the volume and brightness pop-ups of Windows (I10).
+    pub hide_popups: bool,
+    pub reveal: Reveal,
+    /// By app id, where it differs from `reveal`.
+    pub reveal_by_app: BTreeMap<String, Reveal>,
+    /// The list of what the island said stays over a restart (P4).
+    pub keep_history: bool,
+    /// Clock times instead of "22 min ago" (P5).
+    pub clock_times: bool,
+}
+impl Default for Notices {
+    fn default() -> Self {
+        Self {
+            brightness: true,
+            battery: true,
+            low: 20,
+            very_low: 10,
+            battery_time: true,
+            bluetooth: true,
+            locks: true,
+            copied: false,
+            downloads: true,
+            hide_popups: true,
+            reveal: Reveal::All,
+            reveal_by_app: BTreeMap::new(),
+            keep_history: false,
+            clock_times: false,
+        }
+    }
+}
+impl Notices {
+    /// How much a notification of that app shows.
+    pub fn reveal_for(&self, app: &str) -> Reveal {
+        self.reveal_by_app.get(app).copied().unwrap_or(self.reveal)
+    }
 }
 
 /// The island on its own (prompt 05). With `alone` off it is the pill in the middle of the bar, as before.
@@ -710,6 +769,7 @@ impl Config {
             access: section(&t, "access"),
             live: section(&t, "live"),
             island: section(&t, "island"),
+            notices: section(&t, "notices"),
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };

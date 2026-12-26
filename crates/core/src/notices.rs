@@ -46,9 +46,9 @@ pub enum Kind {
 pub enum Priority {
     Low,
     Normal,
-    /// Answers to what the user just did: a key, a slider.
-    Feedback,
     High,
+    /// Answers to what the user just did: a key, a slider. It is never kept waiting by a message.
+    Feedback,
     Urgent,
 }
 
@@ -102,9 +102,9 @@ impl Kind {
     }
 }
 
-/// One thing the island says.
+/// One thing the island says, with what the shell needs to show it (`data`; the newest wins when two are joined).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Notice {
+pub struct Notice<T = ()> {
     pub kind: Kind,
     /// What makes two of a kind the same thing: a device, a screen, an app and chat, a file.
     pub key: String,
@@ -117,13 +117,19 @@ pub struct Notice {
     /// When it came, and when it leaves (unless it is held).
     pub since: i64,
     pub until: i64,
+    pub data: T,
     /// Time it still had when something more important came in front of it.
     left: Option<i64>,
 }
 
-impl Notice {
+impl Notice<()> {
     pub fn new(kind: Kind, key: &str, text: &str, value: Option<f32>) -> Notice {
-        Notice { kind, key: key.into(), text: text.into(), value, count: 1, since: 0, until: 0, left: None }
+        Notice::with(kind, key, text, value, ())
+    }
+}
+impl<T> Notice<T> {
+    pub fn with(kind: Kind, key: &str, text: &str, value: Option<f32>, data: T) -> Notice<T> {
+        Notice { kind, key: key.into(), text: text.into(), value, count: 1, since: 0, until: 0, data, left: None }
     }
 }
 
@@ -165,24 +171,29 @@ pub enum Took {
     Silenced,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Queue {
-    pub showing: Option<Notice>,
-    waiting: Vec<Notice>,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Queue<T = ()> {
+    pub showing: Option<Notice<T>>,
+    waiting: Vec<Notice<T>>,
     /// The pointer rests on what shows.
     held: bool,
+}
+impl<T> Default for Queue<T> {
+    fn default() -> Self {
+        Queue { showing: None, waiting: vec![], held: false }
+    }
 }
 
 /// How long a notice stays after the pointer leaves it.
 const AFTER_HOLD: i64 = 1_500;
 
-impl Queue {
-    pub fn waiting(&self) -> &[Notice] {
+impl<T> Queue<T> {
+    pub fn waiting(&self) -> &[Notice<T>] {
         &self.waiting
     }
 
     /// Offer a notice at `now`.
-    pub fn push(&mut self, mut n: Notice, now: i64, r: &Rules) -> Took {
+    pub fn push(&mut self, mut n: Notice<T>, now: i64, r: &Rules) -> Took {
         if r.quiet && n.kind != Kind::Alarm {
             return Took::Silenced;
         }
@@ -192,7 +203,7 @@ impl Queue {
         if let Some(s) = self.showing.as_mut().filter(|s| s.kind == n.kind && s.kind.same(&s.key, &n.key)) {
             let count = if n.kind.joins() && n.kind == Kind::Message && now - s.since <= r.join_ms { s.count + n.count } else { n.count };
             let since = if n.kind.joins() { s.since } else { now };
-            *s = Notice { count, since, ..n };
+            *s = Notice { count, since, left: None, ..n };
             return Took::Joined;
         }
         // The newest of the same kind replaces the one waiting.
@@ -231,7 +242,7 @@ impl Queue {
     }
 
     /// In by priority, after the others of the same priority.
-    fn wait(&mut self, n: Notice) {
+    fn wait(&mut self, n: Notice<T>) {
         let at = self.waiting.iter().position(|w| w.kind.priority() < n.kind.priority()).unwrap_or(self.waiting.len());
         self.waiting.insert(at, n);
     }
@@ -272,6 +283,20 @@ impl Queue {
         }
         self.held = false;
         self.tick(now, r);
+    }
+
+    /// Take away what matches, showing or waiting, as when its program took it back.
+    pub fn remove(&mut self, gone: impl Fn(&Notice<T>) -> bool, now: i64, r: &Rules) {
+        self.waiting.retain(|w| !gone(w));
+        if self.showing.as_ref().is_some_and(&gone) {
+            self.showing = None;
+            self.held = false;
+            self.tick(now, r);
+        }
+    }
+    /// Whether the pointer rests on what shows.
+    pub fn held(&self) -> bool {
+        self.held
     }
 
     /// Do not disturb or focus came on: everything but alarms goes quiet at once.
@@ -331,6 +356,43 @@ pub fn downloads_line(sizes: &[(u64, Option<u64>)]) -> (String, Option<f32>) {
     let share = total.filter(|t| *t > 0).map(|t| (got as f32 / t as f32).clamp(0.0, 1.0));
     let n = sizes.len() as u64;
     (plural(n, "download", "downloads", ["pobieranie", "pobierania", "pobierań"]), share)
+}
+
+// The battery (I12, I22).
+
+/// What changed about the battery that is worth a word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power {
+    Plugged,
+    Unplugged,
+    /// It went below the first limit, or the second, while on battery.
+    Low,
+    VeryLow,
+}
+
+/// From the battery before and now (percent, plugged in), and the two limits. The first look tells nothing.
+pub fn power_news(was: Option<(u8, bool)>, now: (u8, bool), low: u8, very_low: u8) -> Option<Power> {
+    let (p0, in0) = was?;
+    let (p, on) = now;
+    match (in0, on) {
+        (false, true) => Some(Power::Plugged),
+        (true, false) => Some(Power::Unplugged),
+        (true, true) => None,
+        (false, false) if p0 > very_low && p <= very_low => Some(Power::VeryLow),
+        (false, false) if p0 > low && p <= low => Some(Power::Low),
+        _ => None,
+    }
+}
+
+/// "3 h 20 min", "45 min": Windows' estimate of the time left. Nothing while it does not know, or for a guess
+/// beyond a day.
+pub fn time_left(minutes: Option<u32>) -> Option<String> {
+    let m = minutes.filter(|m| (1..24 * 60).contains(m))?;
+    Some(match (m / 60, m % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m} min"),
+    })
 }
 
 // Lock keys (I14).
@@ -507,10 +569,28 @@ mod tests {
     fn a_key_interrupts_a_message_which_comes_back_with_its_time() {
         let mut q = Queue::default();
         q.push(n(Kind::Message, "c"), 0, &r());
-        // A call is not a key; the volume is answered at once though, being lower: so it waits.
-        assert_eq!(q.push(n(Kind::Volume, ""), 1_000, &r()), Took::Waits);
-        q.tick(5_000, &r());
-        assert_eq!(showing(&q), None, "the volume step was only for then");
+        assert_eq!(q.push(n(Kind::Volume, ""), 1_000, &r()), Took::Shown, "turning the volume is answered at once");
+        q.tick(2_500, &r());
+        let s = q.showing.as_ref().unwrap();
+        assert_eq!((s.kind, s.until), (Kind::Message, 2_500 + 4_000));
+    }
+    #[test]
+    fn the_newest_data_wins_when_joined() {
+        let mut q: Queue<u32> = Queue::default();
+        q.push(Notice::with(Kind::Message, "c", "", None, 1), 0, &r());
+        q.push(Notice::with(Kind::Message, "c", "", None, 2), 10, &r());
+        assert_eq!(q.showing.as_ref().map(|s| (s.data, s.count)), Some((2, 2)));
+    }
+    #[test]
+    fn taken_back_is_gone_showing_or_waiting() {
+        let mut q = Queue::default();
+        q.push(n(Kind::Message, "a"), 0, &r());
+        q.push(n(Kind::Message, "b"), 0, &r());
+        q.push(n(Kind::Message, "c"), 0, &r());
+        q.remove(|n| n.key == "b", 10, &r());
+        assert_eq!(q.waiting().len(), 1);
+        q.remove(|n| n.key == "a", 20, &r());
+        assert_eq!(q.showing.as_ref().unwrap().key, "c");
     }
     #[test]
     fn an_alarm_interrupts_a_message_which_comes_back() {
@@ -646,12 +726,12 @@ mod tests {
         for k in Kind::ALL {
             assert!(k.length(5_000) >= 1_000, "{k:?}");
             if let Some(p) = k.patience() {
-                assert!(p > 0 && k.priority() <= Priority::Feedback || k.priority() == Priority::Normal, "{k:?}");
+                assert!(p > 0 && k.priority() != Priority::Urgent && k.priority() != Priority::High, "{k:?}");
             }
         }
-        assert!(Kind::Alarm.priority() > Kind::Message.priority());
-        assert!(Kind::Message.priority() > Kind::Volume.priority());
-        assert!(Kind::Volume.priority() > Kind::Download.priority());
+        assert!(Kind::Alarm.priority() > Kind::Volume.priority());
+        assert!(Kind::Volume.priority() > Kind::Message.priority());
+        assert!(Kind::Message.priority() > Kind::Download.priority());
         assert!(Kind::Download.priority() > Kind::Song.priority());
     }
 
@@ -681,6 +761,27 @@ mod tests {
         assert_eq!((line.as_str(), share), ("3 downloads", Some(0.25)));
         // One total unknown: no progress, only that it grows.
         assert_eq!(downloads_line(&[(50, Some(100)), (10, None)]).1, None);
+    }
+    #[test]
+    fn power_news_from_before_and_now() {
+        assert_eq!(power_news(None, (50, true), 20, 10), None, "the first look says nothing");
+        assert_eq!(power_news(Some((50, false)), (50, true), 20, 10), Some(Power::Plugged));
+        assert_eq!(power_news(Some((50, true)), (50, false), 20, 10), Some(Power::Unplugged));
+        assert_eq!(power_news(Some((21, false)), (20, false), 20, 10), Some(Power::Low));
+        assert_eq!(power_news(Some((20, false)), (19, false), 20, 10), None, "said once, not at every step");
+        assert_eq!(power_news(Some((11, false)), (10, false), 20, 10), Some(Power::VeryLow));
+        assert_eq!(power_news(Some((25, false)), (8, false), 20, 10), Some(Power::VeryLow), "a jump past both says the worse");
+        assert_eq!(power_news(Some((19, true)), (20, true), 20, 10), None);
+        assert_eq!(power_news(Some((30, true)), (15, true), 20, 10), None, "plugged in it is not low");
+    }
+    #[test]
+    fn time_left_only_when_known() {
+        assert_eq!(time_left(None), None);
+        assert_eq!(time_left(Some(0)), None);
+        assert_eq!(time_left(Some(45)).as_deref(), Some("45 min"));
+        assert_eq!(time_left(Some(120)).as_deref(), Some("2 h"));
+        assert_eq!(time_left(Some(200)).as_deref(), Some("3 h 20 min"));
+        assert_eq!(time_left(Some(5000)), None, "a guess of days is not an estimate");
     }
     #[test]
     fn lock_key_states() {

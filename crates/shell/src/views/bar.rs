@@ -154,7 +154,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     match i {
         Island::Pill => Some(match st.pill() {
             Pill::Toast => {
-                let t = st.toast.as_ref()?;
+                let t = st.toast()?;
                 (
                     format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
                     match &t.to {
@@ -169,6 +169,11 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
             },
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
+            Pill::Notice => {
+                let n = st.notices.showing.as_ref()?;
+                let v = n.value.map(|v| format!(" {}", percent(v))).unwrap_or_default();
+                (format!("{}{v}", n.text), Act::Toggle(What::Home))
+            }
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
@@ -703,7 +708,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(8.0);
         }
         Pill::Toast => {
-            let Some(Toast { note: n, .. }) = &st.toast else { return };
+            let Some(Toast { note: n, .. }) = st.toast() else { return };
             f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
@@ -713,9 +718,17 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(13.0);
             let body = n.body.replace('\n', " · ");
-            let w = f.sh.measure(&n.title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
+            // Several from one chat: the newest, and how many.
+            let count = st.notices.showing.as_ref().map_or(1, |s| s.count);
+            let title = match (n.title.is_empty(), count) {
+                (true, 1) => n.app.clone(),
+                (true, k) => format!("{} ({k})", n.app),
+                (false, 1) => n.title.clone(),
+                (false, k) => format!("{} ({k})", n.title),
+            };
+            let w = f.sh.measure(&title, 13.5, 600, None).0.max(f.sh.measure(&body, 12.5, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
             f.add(w, |ui, r| {
-                ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
+                ui.text(&title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
             f.gap(8.0);
@@ -757,6 +770,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
             f.gap(18.0);
         }
+        Pill::Notice => notice(f, st),
         Pill::Volume => {
             let v = if st.sound.muted { 0.0 } else { st.sound.volume };
             f.gap(16.0);
@@ -784,6 +798,59 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
     }
+}
+
+/// The picture and colour of a kind of notice. They are one family: a glyph, then a bar or a line.
+pub fn notice_look(c: &Palette, n: &smooth_core::notices::Notice<Said>) -> (char, Color) {
+    use smooth_core::notices::Kind as K;
+    let level = ((n.value.unwrap_or(0.0).clamp(0.0, 1.0) * 10.0).round() as usize).min(10);
+    match n.kind {
+        K::Alarm => (g::TIMER, c.warn),
+        K::BatteryLow => (g::BATTERY[level], c.bad),
+        K::Call => (g::PERSON, c.good),
+        K::Message => (g::BELL, c.text),
+        K::Volume => (g::VOLUME[3], c.text),
+        K::Brightness => (g::SUN, c.text),
+        K::Lock => (g::KEYBOARD, if n.value == Some(1.0) { c.accent } else { c.dim }),
+        K::Copied => (g::COPY, c.good),
+        K::Power if n.key == "in" => (g::CHARGING[level], c.good),
+        K::Power => (g::BATTERY[level], c.text),
+        K::Bluetooth => (g::BLUETOOTH, if n.key.ends_with("+") { c.accent } else { c.dim }),
+        K::Download => (g::DOWNLOAD, c.accent),
+        K::Song => (g::PLAY, c.text),
+    }
+}
+
+/// A notice from the queue that is not the volume or a message.
+fn notice(f: &mut Flow, st: &State) {
+    use smooth_core::notices::Kind as K;
+    let c = f.c;
+    let Some(n) = st.notices.showing.as_ref() else { return };
+    let (glyph, tint) = notice_look(&c, n);
+    f.gap(16.0);
+    f.icon(glyph, 16.0, tint);
+    f.gap(12.0);
+    // A value that is a level shows as a bar; a lock key's on or off is said in words.
+    let bar = n.value.filter(|_| !matches!(n.kind, K::Lock));
+    if !n.text.is_empty() {
+        let w = f.sh.measure(&n.text, 13.0, 600, None).0.min(if bar.is_some() { 150.0 } else { 260.0 }).ceil() + 1.0;
+        f.add(w, |ui, r| ui.text(&n.text, r, 13.0, 600, c.text));
+        f.gap(12.0);
+    }
+    if let Some(v) = bar {
+        f.add(if n.text.is_empty() { 130.0 } else { 70.0 }, |ui, r| {
+            let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
+            ui.p.fill(b, 3.0, c.track);
+            ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
+        });
+        f.gap(12.0);
+        f.sized(&percent(v), "100%", 13.0, 600, c.text);
+    }
+    if n.count > 1 && n.kind != K::Download {
+        f.gap(6.0);
+        f.text(&format!("×{}", n.count), 12.5, 400, c.dim);
+    }
+    f.gap(16.0);
 }
 
 /// A stat as its ring (0 – 1), its short number, its glyph and its name.

@@ -15,7 +15,7 @@ use smooth_core::layout::{drop_index, move_item};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// What the held mouse button is doing. Screens are given by their input window.
@@ -284,6 +284,11 @@ impl App {
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
+        // Resting on a notice keeps it there.
+        let on_pill = |h: &Option<(isize, Slot, Option<Place>)>| matches!(h, Some((_, Slot::Bar(Island::Pill), _)));
+        if on_pill(&hit) != on_pill(&was) {
+            self.st.notices.hold(on_pill(&hit), crate::state::clock());
+        }
         if self.st.alone() && on_isle(&hit) != on_isle(&was) {
             // Resting on the thin line, or leaving the island, changes how it shows.
             if on_isle(&hit) {
@@ -764,8 +769,28 @@ impl App {
         }
         self.volume_shown();
     }
-    fn volume_shown(&mut self) {
-        self.st.volume_until = Some(Instant::now() + self.st.notice(Duration::from_millis(1500)));
+    /// A lock key was let go: say how it is now, as Windows has it (I14).
+    fn lock_key(&mut self, vk: u16) {
+        if !self.st.cfg.notices.locks {
+            return;
+        }
+        let on = smooth_core::notices::lock_on(keys::lock_state(vk));
+        let text = match (vk, on) {
+            (0x14, true) => tr("Caps Lock on"),
+            (0x14, false) => tr("Caps Lock off"),
+            (0x90, true) => tr("Num Lock on"),
+            (0x90, false) => tr("Num Lock off"),
+            (_, true) => tr("Scroll Lock on"),
+            (_, false) => tr("Scroll Lock off"),
+        };
+        self.st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Lock, "", text, Some(if on { 1.0 } else { 0.0 }), crate::state::Said::Plain));
+        crate::uia::announce(self, text);
+        self.dirty |= topic::PILL;
+    }
+    pub fn volume_shown(&mut self) {
+        let v = if self.st.sound.muted { 0.0 } else { self.st.sound.volume };
+        let device = self.st.sound.device.clone();
+        self.st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Volume, &device, "", Some(v), crate::state::Said::Plain));
         self.dirty |= topic::SOUND | topic::PILL;
     }
 
@@ -1144,6 +1169,7 @@ impl App {
             }
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
+            Key::Lock(vk) => self.lock_key(vk),
             Key::Mute => {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.st.sound.muted ^= true;
