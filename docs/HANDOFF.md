@@ -1,3 +1,32 @@
+# Handoff: prompt 05 (the island on its own), in progress
+
+Commits: 6d33510 (layout decision), cf98066 (placement, show/line/hide, stats in the island, open card), 627258e (open card stays open with the pointer in the gap above it; the thin line casts no shadow). The last two are **not pushed**: github.com could not be reached. Run `git push origin main`.
+
+## Works, checked live (release, `--try`, Balanced, 1920x1080, VS Code maximised)
+- Island alone at top centre. Over a maximised window it is a 120x6 thin line with no shadow.
+- Resting on it for the delay (450 ms over a maximised window) opens the card: greeting, tabs, music with the real song, timer, five rings with live values. Leaving puts it back to the line.
+- A click opens it the hard way; it stays open.
+- Clicking the processor ring grows the Processor details out of the island.
+- Memory, idle with the thin line, 60 s: 19.2 MB private working set, 28.8 MB private bytes (baseline 31.4 MB). CPU median 0.76 % of one core.
+
+## Not done in prompt 05
+1. A1 notch: the setting exists, no curves are drawn.
+2. Drag to move, double click to put back.
+3. A6 open size and I7 reverse wheel: settings exist but do nothing yet. Wire them or mark them planned.
+4. Card tabs: drag to reorder, sideways slide between tabs, a shortcut per tab.
+5. G4 "pick from a file" for app rules (running programs work).
+6. I4 on a screen without a bar: overlays exist only where there is a bar.
+7. T13 bar song and timer parts (planned entries only).
+8. A4 pet.
+9. Pictures still missing: the notice state, the notch, both sides, dark and light.
+10. PARITY rows to tick once checked: A3, I1, I26, I27, T25, G3, G4, G5, I2, I3, I5, I6 (partly).
+
+## Notes
+- NotchPixel sits over the top centre and takes the pointer. Stop it before testing hover there.
+- PowerShell 5 `Set-Content -Encoding utf8` writes a BOM, which breaks config.toml. `welcomed` lives under `[general]`.
+
+---
+
 # Handoff: prompt 02 (the control centre), leftovers
 
 Prompt 02 is done except for the items below. Delete this file when they are done or moved to a later prompt.
