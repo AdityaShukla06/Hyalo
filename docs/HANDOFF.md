@@ -43,3 +43,6 @@
   - mute by key, then unmute in Windows Settings
   - all six progress bars
 - The owner has not yet confirmed the last two fixes (edge glow, scroll highlight).
+- Bug (rule 4): after a run that hid the taskbar, `--restore` left Shell_TrayWnd at its auto-hide position (y = screen height − 2)
+  with auto-hide off, so it could not be seen. Sending ABM_SETSTATE (auto-hide on, then off) put it back. `taskbar::restore` /
+  `give_back` should do the same, and check the taskbar's rect afterwards, not only that it is visible.
