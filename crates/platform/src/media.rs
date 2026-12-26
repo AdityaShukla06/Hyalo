@@ -17,11 +17,17 @@ pub struct Track {
     pub app: String,
     pub title: String,
     pub artist: String,
+    pub album: String,
+    /// The player calls it a video.
+    pub video: bool,
+    pub genres: Vec<String>,
     pub cover: Option<Arc<Pixels>>,
     pub playing: bool,
     /// Seconds at the moment `at`.
     pub position: f64,
     pub duration: f64,
+    /// Playback speed, 1 at normal speed.
+    pub rate: f64,
     pub at: Instant,
     pub can_next: bool,
     pub can_prev: bool,
@@ -31,7 +37,7 @@ pub struct Track {
 }
 impl Track {
     pub fn now(&self) -> f64 {
-        let p = self.position + if self.playing { self.at.elapsed().as_secs_f64() } else { 0.0 };
+        let p = self.position + if self.playing { self.at.elapsed().as_secs_f64() * self.rate } else { 0.0 };
         if self.duration > 0.0 {
             p.min(self.duration)
         } else {
@@ -46,13 +52,13 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
-            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
-                == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
+            && (&self.app, &self.title, &self.artist, &self.album, self.playing, self.duration, self.rate, self.can_next, self.can_prev, self.can_seek, self.sources)
+                == (&o.app, &o.title, &o.artist, &o.album, o.playing, o.duration, o.rate, o.can_next, o.can_prev, o.can_seek, o.sources)
             && (self.now() - o.now()).abs() < 1.5
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     /// Sessions came or went; look again.
     Sessions,
@@ -68,6 +74,8 @@ pub enum Cmd {
     Other,
     Players,
     Preview(u64, Button),
+    /// Which apps may be followed (I21).
+    Filter(smooth_core::config::MusicFrom, Vec<String>),
     /// End the thread.
     Stop,
 }
@@ -155,6 +163,8 @@ impl Drop for Transport {
 }
 
 const TICKS: f64 = 1e7;
+/// Covers are kept once, at the size the card needs: 92 units at up to 2× scale.
+pub const COVER: u32 = 200;
 
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = r.OpenReadAsync().ok()?.join().ok()?;
@@ -166,7 +176,7 @@ fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     rd.LoadAsync(n as u32).ok()?.join().ok()?;
     let mut b = vec![0u8; n as usize];
     rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, 400).ok()
+    image::decode(&b, COVER).ok()
 }
 
 struct Watch {
@@ -178,7 +188,7 @@ impl Watch {
         let send = |c: Cmd| {
             let tx = tx.clone();
             move || {
-                let _ = tx.send(c);
+                let _ = tx.send(c.clone());
                 Ok(())
             }
         };
@@ -199,24 +209,40 @@ impl Drop for Watch {
     }
 }
 
-fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usize) -> Result<Track> {
+/// What the media properties say about the song, besides its timeline.
+#[derive(Clone, Default, PartialEq)]
+struct Song {
+    title: String,
+    artist: String,
+    album: String,
+    video: bool,
+    genres: Vec<String>,
+    cover: Option<Arc<Pixels>>,
+}
+
+fn read(s: &Session, song: &Song, sources: usize) -> Result<Track> {
     let i = s.GetPlaybackInfo()?;
     let c = i.Controls()?;
     let t = s.GetTimelineProperties()?;
     let playing = i.PlaybackStatus()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
+    let rate = i.PlaybackRate().and_then(|r| r.Value()).ok().filter(|r| r.is_finite() && *r > 0.0 && *r < 16.0).unwrap_or(1.0);
     let end = t.EndTime()?.Duration as f64 / TICKS - t.StartTime()?.Duration as f64 / TICKS;
     // The position is as old as its timestamp says.
     let stamp = t.LastUpdatedTime()?.UniversalTime as f64 / TICKS - 11_644_473_600.0;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
-    let age = if playing && stamp > 1e9 { (now - stamp).clamp(0.0, 6.0 * 3600.0) } else { 0.0 };
+    let age = if playing && stamp > 1e9 { (now - stamp).clamp(0.0, 6.0 * 3600.0) * rate } else { 0.0 };
     Ok(Track {
         app: s.SourceAppUserModelId()?.to_string(),
-        title: song.0.clone(),
-        artist: song.1.clone(),
-        cover: song.2.clone(),
+        title: song.title.clone(),
+        artist: song.artist.clone(),
+        album: song.album.clone(),
+        video: song.video,
+        genres: song.genres.clone(),
+        cover: song.cover.clone(),
         playing,
         position: (t.Position()?.Duration as f64 / TICKS + age).max(0.0),
         duration: end.max(0.0),
+        rate,
         at: Instant::now(),
         can_next: c.IsNextEnabled()?,
         can_prev: c.IsPreviousEnabled()?,
@@ -242,7 +268,8 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }));
         let mut watch: Option<Watch> = None;
         let mut picked: Option<String> = None;
-        let mut song = (String::new(), String::new(), None);
+        let mut song = Song::default();
+        let mut filter = (smooth_core::config::MusicFrom::All, Vec::<String>::new());
         let mut last: Option<Track> = None;
         let mut cmd = Cmd::Sessions;
         let mut transports = Vec::new();
@@ -261,6 +288,9 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     })
                     .collect();
             }
+            if let Cmd::Filter(from, apps) = &cmd {
+                filter = (*from, apps.clone());
+            }
             if let Cmd::Preview(key, button) = cmd {
                 if let Some(p) = transports.iter().find(|p| p.key == key) {
                     let _ = p.press(button);
@@ -278,9 +308,17 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 let at = watch.as_ref().and_then(|w| all.iter().position(|s| name(s) == name(&w.session))).unwrap_or(0);
                 picked = Some(name(&all[(at + 1) % all.len()]));
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Other) || watch.is_none() {
-                let chosen = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
-                let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
+            if matches!(cmd, Cmd::Sessions | Cmd::Other | Cmd::Filter(..)) || watch.is_none() {
+                let wanted = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
+                // If the wanted app is not allowed, the next allowed one, or nothing (I21).
+                let names: Vec<String> = all.iter().map(name).collect();
+                let refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+                let at = wanted.as_ref().and_then(|w| all.iter().position(|s| s == w));
+                let chosen = match (wanted, filter.0) {
+                    (w, smooth_core::config::MusicFrom::All) => w,
+                    _ => smooth_core::music::choose(filter.0, &filter.1, &refs, at).map(|i| all[i].clone()),
+                };
+                let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c) || (watch.is_none() && chosen.is_none());
                 if !same {
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());
                     cmd = Cmd::Song;
@@ -297,14 +335,20 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 };
                 if cmd == Cmd::Song {
                     if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
-                        let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
-                        let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+                        let text = |r: Result<HSTRING>| r.map(|t| t.to_string()).unwrap_or_default();
                         let new = p.Thumbnail().ok().and_then(|t| cover(&t));
+                        let next = Song {
+                            title: text(p.Title()),
+                            artist: text(p.Artist()),
+                            album: text(p.AlbumTitle()),
+                            video: p.PlaybackType().and_then(|t| t.Value()).is_ok_and(|t| t == windows::Media::MediaPlaybackType::Video),
+                            genres: p.Genres().map(|g| g.into_iter().map(|h| h.to_string()).collect()).unwrap_or_default(),
+                            cover: None,
+                        };
                         // Keep the same picture object when nothing changed, so nothing is redrawn.
-                        let keep = song.0 == title && song.1 == artist && song.2.as_deref() == new.as_ref();
-                        if !keep {
-                            song = (title, artist, new.map(Arc::new));
-                        }
+                        let same_cover = song.cover.as_deref() == new.as_ref();
+                        let cover = if same_cover { song.cover.clone() } else { new.map(Arc::new) };
+                        song = Song { cover, ..next };
                     }
                 }
             } else {

@@ -151,6 +151,11 @@ pub fn publish(a: &App) {
         add(&mut out, a, Slot::Sheet, w.surface(), w.scale);
         all.insert(w.hwnd, Rc::new(out));
     }
+    if let Some(w) = &a.lyrics_win {
+        let mut out = Snap::default();
+        add(&mut out, a, Slot::Sheet, w.surface(), w.scale);
+        all.insert(w.hwnd, Rc::new(out));
+    }
     SNAPS.set(all);
     // The keyboard stays in the field while the arrows move through a list: say what is chosen.
     let chosen = match a.panel() {

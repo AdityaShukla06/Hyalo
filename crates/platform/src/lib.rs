@@ -13,6 +13,7 @@ pub mod image;
 pub mod keys;
 pub mod live;
 pub mod media;
+pub mod mic;
 pub mod net;
 pub mod notify;
 pub mod power;

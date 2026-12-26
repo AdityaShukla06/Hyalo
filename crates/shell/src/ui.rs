@@ -47,6 +47,12 @@ pub mod g {
     pub const PASTE: char = '\u{E77F}';
     pub const CAMERA: char = '\u{E722}';
     pub const MIC: char = '\u{E720}';
+    pub const MIC_OFF: char = '\u{EC54}';
+    pub const REMOVE: char = '\u{E738}';
+    pub const HEART: char = '\u{EB52}';
+    pub const HEART_EMPTY: char = '\u{EB51}';
+    pub const MUSIC: char = '\u{EC4F}';
+    pub const COLOR: char = '\u{E790}';
     pub const SUN: char = '\u{E706}';
     pub const NIGHT: char = '\u{F08C}';
     pub const TIMER: char = '\u{E916}';
@@ -171,6 +177,26 @@ pub struct Out {
     pub edits: Vec<(Field, Rect, f32)>,
     /// The pet (A4): where its first picture rests, which animal, and how far it may walk to the right.
     pub pet: Option<(Rect, smooth_core::config::PetKind, f32)>,
+    /// The place in a song (A14), moved by the compositor.
+    pub meter: Option<Meter>,
+    /// The soft picture of the cover behind a card (A13), with its corner radius.
+    pub soft: Option<(Rect, f32)>,
+}
+
+/// A progress bar of a song: what it looks like, and where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meter {
+    pub r: Rect,
+    pub look: smooth_compose::meter::Look,
+    pub fill: Color,
+    pub track: Color,
+    /// 0–1 at the moment it was declared.
+    pub at: f32,
+    /// Seconds until the end at the current speed, while playing.
+    pub left: Option<f32>,
+    pub playing: bool,
+    /// Changes when the player said something new: a seek, a pause, another song.
+    pub stamp: u64,
 }
 
 pub struct Ui<'a, 'p> {

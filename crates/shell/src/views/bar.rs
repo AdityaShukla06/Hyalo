@@ -652,24 +652,38 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(10.0);
-            let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
-            f.add(shown, |ui, r| {
-                let full = ui.p.measure(&t.title, 13.0, 600);
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))) };
-                let style = Ui::style(13.0, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations {
-                    ui.out.marquee = Some((title, t.title.clone(), style));
-                } else {
-                    ui.p.text(&t.title, title, style);
-                }
-                if let Some(a) = artist {
-                    ui.text(&t.artist, a, 11.5, 400, c.dim);
-                }
-            });
-            f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-            f.gap(16.0);
+            // The title, and below it the line being sung or the artist (I18, I19).
+            if let Some(shown) = media_words(st, f.sh) {
+                let lyric = resting_lyric(st);
+                f.add(shown, |ui, r| {
+                    let full = ui.p.measure(&t.title, 13.0, 600);
+                    let second = lyric.or((!t.artist.is_empty()).then_some(t.artist.as_str()));
+                    let (title, below) = match second {
+                        None => (r, None),
+                        Some(_) => (rect(r.x, 6.0, r.w, 18.0), Some(rect(r.x, 23.0, r.w, 16.0))),
+                    };
+                    let style = Ui::style(13.0, 600, c.text, Align::Left);
+                    if full > r.w && st.cfg.look.marquee && st.look.animations && lyric.is_none() {
+                        ui.out.marquee = Some((title, t.title.clone(), style));
+                    } else {
+                        ui.p.text(&t.title, title, style);
+                    }
+                    if let (Some(a), Some(text)) = (below, second) {
+                        ui.text(text, a, 11.5, if lyric.is_some() { 600 } else { 400 }, if lyric.is_some() { music_color(st) } else { c.dim });
+                    }
+                });
+                f.gap(14.0);
+            }
+            if visualizer(st) {
+                f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+                f.gap(16.0);
+            } else {
+                f.gap(6.0);
+            }
+            if let Some(apps) = mic_mark(st) {
+                mark(f, apps);
+                f.gap(12.0);
+            }
             // On its own the island has room for stats beside the music, if they fit.
             if st.alone() {
                 for s in resting_shown(st, f.sh) {
@@ -677,6 +691,36 @@ fn pill(f: &mut Flow, st: &State) {
                     f.gap(12.0);
                 }
                 f.gap(2.0);
+            }
+        }
+        Pill::Call => {
+            // How long an app has used the microphone, with a mute button (I25).
+            let Some((app, since)) = st.call() else { return };
+            f.gap(14.0);
+            f.icon(if st.mic.muted { g::MIC_OFF } else { g::MIC }, 15.0, c.warn);
+            f.gap(10.0);
+            let name = st.app_name(app);
+            let w = f.sh.measure(&name, 13.0, 600, None).0.min(170.0).ceil() + 1.0;
+            f.add(w, |ui, r| ui.text(&name, r, 13.0, 600, c.text));
+            if let Some(s) = since {
+                let min = ((utc(st) - s).max(0) / 60) as u64;
+                f.gap(8.0);
+                f.text(&format!("{min} min"), 12.5, 400, c.dim);
+            }
+            if st.mic.present {
+                f.gap(10.0);
+                let muted = st.mic.muted;
+                f.add(30.0, move |ui, r| {
+                    let b = r.center(28.0, 28.0);
+                    if muted {
+                        ui.p.fill(b, 14.0, c.warn.alpha(0.22));
+                    }
+                    let s = ui.icon_button(b, if muted { g::MIC_OFF } else { g::MIC }, if muted { tr("Unmute the microphone") } else { tr("Mute the microphone") }, Act::MicToggle);
+                    s.role = crate::ui::Role::Toggle(muted);
+                });
+                f.gap(8.0);
+            } else {
+                f.gap(16.0);
             }
         }
         Pill::Timer => {
@@ -821,6 +865,8 @@ pub fn notice_look(c: &Palette, n: &smooth_core::notices::Notice<Said>) -> (char
         K::Bluetooth => (g::BLUETOOTH, if n.key.ends_with("+") { c.accent } else { c.dim }),
         K::Download => (g::DOWNLOAD, c.accent),
         K::Song => (g::PLAY, c.text),
+        K::Mic if n.key == "off" => (g::MIC_OFF, c.warn),
+        K::Mic => (g::MIC, c.good),
     }
 }
 
@@ -892,9 +938,13 @@ pub fn resting_shown(st: &State, sh: &Shared) -> Vec<Stat> {
     match st.pill() {
         Pill::Idle => resting_stats(&st.cfg.island.stats, false, 0.0, |_| 0.0),
         Pill::Media => {
-            let Some(t) = &st.track else { return vec![] };
-            let words = sh.measure(&t.title, 13.0, 600, None).0.max(sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
-            let music = 8.0 + 30.0 + 10.0 + words.clamp(60.0, 210.0) + 14.0 + 26.0 + 16.0;
+            if st.track.is_none() {
+                return vec![];
+            }
+            let words = media_words(st, sh).map_or(0.0, |w| w + 14.0);
+            let bars = if visualizer(st) { 26.0 + 16.0 } else { 6.0 };
+            let mark = if mic_mark(st).is_some() { 26.0 } else { 0.0 };
+            let music = 8.0 + 30.0 + 10.0 + words + bars + mark;
             resting_stats(&st.cfg.island.stats, true, REST_MAX - music, |s| chip_width(sh, st, s) + 12.0)
         }
         _ => vec![],
@@ -964,14 +1014,19 @@ fn resting(f: &mut Flow, st: &State) {
         any = true;
     }
     let lit = dots(st);
-    if !any && lit.is_empty() {
+    let muted = mic_mark(st);
+    if !any && lit.is_empty() && muted.is_none() {
         // Never an empty shape: a small light where it is.
         f.gap(6.0);
         f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
         f.gap(6.0);
     }
+    if let Some(apps) = muted {
+        f.gap(10.0);
+        mark(f, apps);
+    }
     // Who uses the microphone, the camera or the screen: each its own colour and shape (I16).
-    for (what, apps, color, square) in lit {
+    for (what, apps, color, square) in lit.into_iter().filter(|d| !(d.2 == 0 && st.mic.muted && st.cfg.mic.key)) {
         f.gap(10.0);
         let col = match color {
             0 => c.warn,
@@ -991,6 +1046,53 @@ fn resting(f: &mut Flow, st: &State) {
     }
     f.gap(16.0);
     let _ = from;
+}
+
+/// Whether the bars beside the cover are on (A8).
+pub fn visualizer(st: &State) -> bool {
+    st.cfg.music.visualizer != smooth_core::config::Visualizer::Off
+}
+
+/// How wide the words beside the cover are in the resting island, or `None` when it shows none: on its own it shows
+/// the title only when asked to (I19) or when it sings along (I18); in the bar it always does.
+pub fn media_words(st: &State, sh: &Shared) -> Option<f32> {
+    let t = st.track.as_ref()?;
+    let lyric = resting_lyric(st);
+    if st.alone() && !st.cfg.music.song_title && lyric.is_none() {
+        return None;
+    }
+    if lyric.is_some() {
+        // A line changes often; the island keeps one width while it sings.
+        return Some(210.0);
+    }
+    let w = sh.measure(&t.title, 13.0, 600, None).0.max(sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
+    Some(w.clamp(60.0, 210.0))
+}
+
+/// The line being sung, for the resting island, when that is wanted.
+pub fn resting_lyric(st: &State) -> Option<&str> {
+    if !st.cfg.music.lyrics_resting {
+        return None;
+    }
+    let i = super::lyrics::current(st)?;
+    st.lyrics_now()?.lyrics.lines.get(i).map(|l| l.text.as_str()).filter(|t| !t.is_empty())
+}
+
+/// While the microphone is muted by its key and an app wants it, a small crossed-out microphone stays (I25).
+pub fn mic_mark(st: &State) -> Option<Vec<String>> {
+    if !(st.cfg.mic.key && st.mic.muted) || st.in_use.microphone.is_empty() {
+        return None;
+    }
+    Some(st.in_use.microphone.iter().map(|p| st.app_name(p)).collect())
+}
+fn mark(f: &mut Flow, apps: Vec<String>) {
+    let c = f.c;
+    let label = format!("{}: {}", tr("Microphone muted"), apps.join(", "));
+    f.add(14.0, move |ui, r| {
+        ui.p.icon(g::MIC_OFF, r.center(14.0, 14.0), 12.0, c.warn);
+        let s = ui.spot(r.inset(-5.0, -8.0), &label, 7.0, Act::MicToggle);
+        s.tip = Some(format!("{label}. {}", tr("Click to unmute")));
+    });
 }
 
 /// The lit dots: what is used, by whom and since when, its colour (0 microphone, 1 camera, 2 screen) and whether it
@@ -1069,7 +1171,8 @@ fn upright(ui: &mut Ui) {
                 (None, Some(t)) => ui.picture(&IconRef::App(t.app.clone()), r.center(26.0, 26.0)),
                 _ => {}
             },
-            Up::Bars => ui.out.wave = Some((r.center(24.0, 18.0), music_color(st))),
+            Up::Bars if visualizer(st) => ui.out.wave = Some((r.center(24.0, 18.0), music_color(st))),
+            Up::Bars => ui.p.icon(g::MUSIC, r, 14.0, music_color(st)),
             Up::Timer => {
                 if let Some(t) = &st.timer {
                     let left = t.left().as_secs_f32();

@@ -345,6 +345,14 @@ pub fn unhotkey(host: isize, id: i32) {
         let _ = UnregisterHotKey(Some(hwnd(host)), id);
     }
 }
+/// Keep a window of ours above the others, or let it go back among them.
+pub fn topmost(h: isize, on: bool) {
+    // SAFETY: changes only the z-order of a window of ours; it is not moved, sized or activated.
+    unsafe {
+        let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        let _ = SetWindowPos(hwnd(h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
 /// The theme of the frame follows ours.
 pub fn dark_frame(h: isize, dark: bool) {
     let on = BOOL(dark as i32);

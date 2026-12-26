@@ -224,6 +224,8 @@ pub struct Scene {
     pub rule: Option<Rule>,
     /// Hidden until the pointer rests on the edge (I5).
     pub autohide: bool,
+    /// Music or a video plays, and the island is to stay in sight for it.
+    pub playing: bool,
 }
 
 /// The one place that decides between full screen, rules for one app, maximised windows (G3) and I5.
@@ -238,6 +240,10 @@ pub fn show(s: Scene, over_max: OverMax) -> Show {
         Some(Rule::Hide) => return Show::Hidden,
         Some(Rule::Line) => return Show::Line,
         _ => {}
+    }
+    // Something plays: the resting island stays, the way a phone shows it.
+    if s.playing {
+        return Show::Full;
     }
     if s.maximised {
         match over_max {
@@ -385,6 +391,17 @@ pub fn stat_island(s: Stat) -> Island {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn something_playing_keeps_the_resting_island_in_sight() {
+        let max = Scene { maximised: true, ..Default::default() };
+        assert_eq!(show(max, OverMax::Line), Show::Line);
+        assert_eq!(show(Scene { playing: true, ..max }, OverMax::Line), Show::Full);
+        assert_eq!(show(Scene { playing: true, autohide: true, ..Default::default() }, OverMax::Line), Show::Full);
+        // Full screen and an app's own rule still win.
+        assert_eq!(show(Scene { playing: true, full_screen: true, ..Default::default() }, OverMax::Stay), Show::Gone);
+        assert_eq!(show(Scene { playing: true, rule: Some(Rule::Hide), ..Default::default() }, OverMax::Stay), Show::Hidden);
+    }
+
     #[test]
     fn stats_are_measured_only_while_seen() {
         use Show::*;

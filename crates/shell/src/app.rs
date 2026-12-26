@@ -86,6 +86,8 @@ pub enum Tick {
     Probe,
     /// The song of the preview in the settings moved on.
     Preview,
+    /// The next line of lyrics begins.
+    Lyric,
     /// The second click of a double click on a tray icon did not come.
     TrayClick,
     /// Decide again whether the live wallpaper plays.
@@ -221,6 +223,8 @@ pub struct App {
     touched: std::collections::HashMap<isize, (bool, Instant)>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// When the pointer left the bar it called back: the bar waits a moment before it goes again.
+    left_bar: Option<Instant>,
     /// Per screen: a window fills it, and the program in front there. For the island on its own.
     fronts: std::collections::HashMap<isize, (bool, String)>,
     /// The screen where the pointer called the hidden island, or rests on its thin line.
@@ -261,6 +265,16 @@ pub struct App {
     pub reveal: bool,
     /// The ordinary settings window, while it is open, and whether it should show its mark.
     pub window: Option<crate::window::Prefs>,
+    /// The lyrics window, while it is open.
+    pub lyrics_win: Option<crate::lyrics_win::LyricsWin>,
+    /// Asks LRCLIB, while lyrics are allowed.
+    pub lyrics_job: Option<std::sync::mpsc::Sender<crate::lyrics::Ask>>,
+    /// Watches the default microphone, while its key or the call timer is on.
+    pub mic: Option<std::sync::mpsc::Sender<smooth_platform::mic::Cmd>>,
+    /// What the media thread was told about which apps to follow.
+    pub media_filter: Option<(smooth_core::config::MusicFrom, Vec<String>)>,
+    /// The song the lyrics job was last told about.
+    pub lyrics_told: Option<String>,
     pub reveal_window: bool,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
@@ -400,6 +414,7 @@ impl App {
             reached: vec![],
             touched: Default::default(),
             revealed: None,
+            left_bar: None,
             fronts: Default::default(),
             isle_pointed: None,
             isle_rest: None,
@@ -425,6 +440,11 @@ impl App {
             taking: None,
             reveal: false,
             window: None,
+            lyrics_win: None,
+            lyrics_job: None,
+            mic: None,
+            lyrics_told: None,
+            media_filter: None,
             reveal_window: false,
             apps_at: None,
             apps_again: vec![],
@@ -544,6 +564,9 @@ impl App {
         if let Some(t) = self.tick_window(now) {
             next = Some(next.map_or(t, |n| n.min(t)));
         }
+        if let Some(t) = self.tick_lyrics(now) {
+            next = Some(next.map_or(t, |n| n.min(t)));
+        }
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
@@ -561,6 +584,7 @@ impl App {
             }
         }
         self.refresh_window(dirty);
+        self.refresh_lyrics(dirty);
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {
@@ -632,6 +656,18 @@ impl App {
         } else if home && playing {
             self.after(Tick::Second, 1000);
         }
+        // The next line of lyrics: one timer, only while a line is seen somewhere, following pause, seek and speed.
+        let card = home && (!self.st.alone() || crate::views::home::card_tab(&self.st) == Some(smooth_core::config::CardTab::Music));
+        let resting = self.visible && self.st.cfg.music.lyrics_resting && self.st.pill() == Pill::Media;
+        let seen = (card || resting || self.lyrics_win.is_some()) && playing;
+        let wait = self.st.lyrics_now().filter(|s| s.lyrics.synced && seen).and_then(|s| {
+            let t = self.st.track.as_ref()?;
+            smooth_core::lyrics::wait(&s.lyrics.lines, self.st.lyric_time()?, t.rate)
+        });
+        self.cancel(Tick::Lyric);
+        if let Some(w) = wait {
+            self.after(Tick::Lyric, (w * 1000.0).ceil() as u64 + 15);
+        }
         // When does what the pill shows run out?
         let now = Instant::now();
         // Do not disturb or focus came on: what is there goes quiet.
@@ -648,7 +684,8 @@ impl App {
         if dance != self.listening {
             self.listening = dance;
             if dance {
-                audio::listen(self.link.post(Msg::Levels));
+                // One listener for everyone; the island's bars ask for this many bands.
+                audio::listen(audio::BANDS, self.link.post(Msg::Levels));
             } else {
                 audio::stop_listening();
                 for s in &self.screens {
@@ -716,7 +753,7 @@ impl App {
                 self.look_around();
                 // Only what can hide the bar needs the regular look; full screen is also told by window events.
                 let c = &self.st.cfg;
-                if c.bar.hide != Hide::Never || smooth_core::features::effective(c, "games.step_aside") {
+                if c.bar.hide != Hide::Never || self.hides_when_covered() || smooth_core::features::effective(c, "games.step_aside") {
                     self.after(Tick::Look, 2000);
                 }
             }
@@ -826,6 +863,7 @@ impl App {
             }
             Tick::TrayClick => self.tray_click = None,
             Tick::Preview => self.dirty |= topic::VIEW,
+            Tick::Lyric => self.dirty |= topic::MEDIA,
             Tick::Live | Tick::LiveEnd | Tick::LiveStill => self.live_tick(t),
             Tick::Solid => self.solid_bar(),
             Tick::SolidDone => self.screens.iter().for_each(|s| s.solid_tick()),
@@ -836,6 +874,9 @@ impl App {
     // What the system says.
 
     fn event(&mut self, e: Ev) {
+        if self.lyrics_event(&e) {
+            return;
+        }
         if self.window_event(&e) {
             return;
         }
@@ -1036,14 +1077,51 @@ impl App {
                     }
                     None => st.cover = None,
                 }
+                if let Some(t) = &t {
+                    if !st.played.iter().any(|p| p.eq_ignore_ascii_case(&t.app)) {
+                        st.played.push(t.app.clone());
+                        st.played.truncate(24);
+                    }
+                }
+                let was = st.track.as_ref().is_some_and(|t| t.playing);
                 st.track = t;
+                let now = st.track.as_ref().is_some_and(|t| t.playing);
+                self.soften();
+                self.tell_lyrics();
                 self.dirty |= topic::MEDIA;
+                // Playing or not decides whether the resting island stays in sight.
+                if was != now && self.st.cfg.island.show_playing {
+                    self.look_around();
+                }
             }
             Msg::Levels(v) => {
-                st.levels = v;
                 for s in self.screens.iter().filter(|s| s.has_wave()) {
                     s.levels(&v, Duration::from_millis(60));
                 }
+                st.levels = v;
+            }
+            Msg::Lyrics(key, found) => {
+                let length = st.track.as_ref().map_or(0.0, |t| t.duration);
+                match found {
+                    Some(record) => {
+                        let lyrics = smooth_core::lyrics::shown(&record, length);
+                        st.sung = Some(crate::state::Sung { key, lyrics });
+                    }
+                    None => st.unsung = Some(key),
+                }
+                self.dirty |= topic::MEDIA;
+            }
+            Msg::Mic(m) => {
+                // Muted or unmuted here, in Windows' settings or by a headset: the island says so (I25).
+                let said = st.mic.present && m.present && st.mic.muted != m.muted;
+                st.mic = m;
+                if said && st.cfg.mic.key {
+                    let text = if st.mic.muted { tr("Microphone muted") } else { tr("Microphone on") };
+                    let key = if st.mic.muted { "off" } else { "on" };
+                    st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Mic, key, text, None, Said::Plain));
+                    crate::uia::announce(self, text);
+                }
+                self.dirty |= topic::PRIVACY | topic::PILL;
             }
             Msg::Sound(s) => {
                 // While a slider is being dragged it knows better.
@@ -1093,7 +1171,7 @@ impl App {
             }
             Msg::InUse(v) => {
                 st.in_use = v;
-                self.dirty |= topic::PRIVACY;
+                self.dirty |= topic::PRIVACY | if st.cfg.mic.call_timer || st.mic.muted { topic::PILL } else { 0 };
             }
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
@@ -1359,6 +1437,8 @@ impl App {
         self.bases().contains(&smooth_core::surface::Backdrop::Picture)
     }
     pub fn restyle(&mut self) {
+        // The soft cover picture is toned for dark or light.
+        self.soften();
         let bases = self.bases();
         self.styled = bases;
         let use_wall = bases.contains(&smooth_core::surface::Backdrop::Picture);
@@ -1516,11 +1596,17 @@ impl App {
         }
         self.reserve();
     }
+    /// The bar steps aside when a window reaches it. A trial keeps the Windows taskbar and reserves no space, so
+    /// there a bar that should keep its space steps aside instead of covering the bottom of maximised windows.
+    pub fn hides_when_covered(&self) -> bool {
+        let b = &self.st.cfg.bar;
+        b.hide == Hide::Covered || (self.run.trial && b.hide == Hide::Never)
+    }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         // The live wallpaper pauses when a window is maximised, which only the window's own moves tell.
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.bar_solid || smooth_core::features::effective(c, "wallpaper.video"), Relaxed);
+        wins::FOLLOW.store(self.hides_when_covered() || c.look.bar_solid || smooth_core::features::effective(c, "wallpaper.video"), Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1617,8 +1703,9 @@ impl App {
         self.reached.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            let touch = (self.st.cfg.bar.hide == Hide::Covered || self.st.cfg.look.bar_solid) && self.st.wins.iter().any(reaches);
-            if self.st.cfg.bar.hide == Hide::Covered && touch {
+            let covered_hides = self.hides_when_covered();
+            let touch = (covered_hides || self.st.cfg.look.bar_solid) && self.st.wins.iter().any(reaches);
+            if covered_hides && touch {
                 self.reached.push(s.m.id);
             }
             let was = self.touched.get(&s.m.id).map(|t| t.0);
@@ -1658,10 +1745,18 @@ impl App {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
             let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
             let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
-            if !near && !busy {
-                self.revealed = None;
-            } else {
+            if near || busy {
+                self.left_bar = None;
                 self.after(Tick::Look, 400);
+            } else {
+                // A pointer that slips off for a moment, on its way to an app, does not lose the bar.
+                const LINGER: Duration = Duration::from_millis(900);
+                let since = *self.left_bar.get_or_insert_with(Instant::now);
+                if since.elapsed() >= LINGER || covered.contains(&m) {
+                    (self.revealed, self.left_bar) = (None, None);
+                } else {
+                    self.after(Tick::Look, (LINGER - since.elapsed()).as_millis() as u64 + 20);
+                }
             }
         }
         self.covered = covered;
@@ -1732,7 +1827,9 @@ impl App {
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot && !isle_open || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id) || isle_open,
-                news: !alone && (pointed || shot || self.news(full)),
+                // The island on its own is not part of the bar: it stays when the bar steps aside, except for
+                // something full screen, where only news brings it.
+                news: if alone { !full || self.news(full) } else { pointed || shot || self.news(full) },
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
@@ -1751,6 +1848,7 @@ impl App {
                     maximised,
                     rule: smooth_core::island::rule_for(&c.rules, &exe),
                     autohide: c.autohide,
+                    playing: c.show_playing && self.st.track.as_ref().is_some_and(|t| t.playing),
                 };
                 let show = smooth_core::island::show(scene, c.over_max);
                 if self.st.isle(id) != show {
@@ -1794,10 +1892,10 @@ impl App {
         (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
+        self.depth(s).is_some_and(|d| (d as f32) <= (12.0 * s.scale).max(8.0))
     }
     fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+        self.depth(s).is_some_and(|d| (d as f32) < 110.0 * s.scale)
     }
     /// The pointer is within reach of the island on its own on this screen.
     pub fn near_isle(&self, s: &Overlay) -> bool {
@@ -1974,6 +2072,10 @@ impl App {
     /// The pointer rested on the island on its own: open it, as if by pointing, so it leaves with the pointer.
     fn isle_open(&mut self) {
         if !self.st.alone() || self.shown.panel.is_some() || !matches!(self.grab, crate::input::Grab::None) {
+            return;
+        }
+        // A notice that came meanwhile is read, not opened by resting on it.
+        if !self.st.cfg.island.open_hover || matches!(self.st.pill(), Pill::Volume | Pill::Toast | Pill::Notice | Pill::Shot | Pill::Code) {
             return;
         }
         let Some((w, Slot::Bar(Island::Pill), _)) = self.hover else { return };
@@ -2616,12 +2718,58 @@ impl App {
             "island.focus" => self.act(Act::Focus, at),
             "island.dnd" => self.set(|c| c.alerts.do_not_disturb ^= true),
             "settings.open" => self.open(What::Settings(self.st.last_page()), None, None),
+            "mic.mute" => self.act(Act::MicToggle, at),
+            "lyrics.open" => self.toggle_lyrics(),
             _ => {}
         }
     }
 
+    /// The soft picture behind the music card, once per song and theme (A13).
+    pub fn soften(&mut self) {
+        let st = &mut self.st;
+        let want = st.cover.as_ref().filter(|_| st.cfg.music.back == smooth_core::config::MusicBack::Cover || st.cfg.music.lyrics_back == smooth_core::config::MusicBack::Cover);
+        let dark = st.pals[2].dark;
+        st.soft = match want {
+            Some(c) if st.soft.as_ref().is_some_and(|s| s.0 == std::sync::Arc::as_ptr(&c.0) as usize && s.1 == dark) => st.soft.take(),
+            Some(c) => Some((std::sync::Arc::as_ptr(&c.0) as usize, dark, Rc::new(smooth_core::music::soft_backdrop(&c.0.rgba(), c.0.w, c.0.h, dark)))),
+            None => None,
+        };
+    }
+    /// Tell the lyrics job which song plays, once per song.
+    pub fn tell_lyrics(&mut self) {
+        let Some(job) = &self.lyrics_job else { return };
+        let song = self.st.song();
+        let key = song.as_ref().map(|s| s.0.clone());
+        if key != self.lyrics_told {
+            self.lyrics_told = key;
+            let _ = job.send(crate::lyrics::Ask::Song(song));
+        }
+    }
     pub fn services(&mut self) {
         use smooth_core::features::effective;
+        // Lyrics are asked for only while allowed: switched on and agreed to. Off, the thread is gone.
+        let lyrics = smooth_core::lyrics::allowed(&self.st.cfg);
+        if lyrics != self.lyrics_job.is_some() {
+            self.lyrics_job = lyrics.then(|| crate::lyrics::start(&self.link));
+            self.lyrics_told = None;
+            if !lyrics {
+                (self.st.sung, self.st.unsung) = (None, None);
+                self.dirty |= topic::MEDIA;
+            }
+            self.tell_lyrics();
+        }
+        // The microphone is watched while its key or the call timer is on.
+        let mic = self.st.cfg.mic.key || self.st.cfg.mic.call_timer;
+        if mic != self.mic.is_some() {
+            if let Some(m) = self.mic.take() {
+                let _ = m.send(smooth_platform::mic::Cmd::Stop);
+                self.st.mic = Default::default();
+            } else {
+                self.mic = Some(smooth_platform::mic::start(self.link.post(Msg::Mic)));
+            }
+            self.dirty |= topic::PRIVACY | topic::PILL;
+        }
+        self.soften();
         let c = &self.st.cfg;
         let notes = ["alerts.in_pill", "home.notifications", "alerts.codes"].iter().any(|id| effective(c, id));
         let music = effective(c, "home.media");
@@ -2657,6 +2805,15 @@ impl App {
             } else {
                 self.to.media = Some(media::start(self.link.post(Msg::Track), self.link.post(Msg::Players)));
             }
+        }
+        if let Some(m) = &self.to.media {
+            let f = (self.st.cfg.music.from, self.st.cfg.music.apps.clone());
+            if self.media_filter.as_ref() != Some(&f) {
+                let _ = m.send(media::Cmd::Filter(f.0, f.1.clone()));
+                self.media_filter = Some(f);
+            }
+        } else {
+            self.media_filter = None;
         }
         if clips != self.to.clips.is_some() {
             self.to.clips = clips.then(|| jobs::clips(&self.link));

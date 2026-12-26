@@ -36,7 +36,29 @@ fn status(code: u32) -> HRESULT {
 }
 
 /// Not more than about `limit` bytes. `so_far` hears how many there are.
-pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    let r = request(url, concat!("Hyalo/", env!("CARGO_PKG_VERSION")), limit, so_far)?;
+    if r.code != 200 {
+        return Err(Error::new(status(r.code as u32), format!("HTTP {}", r.code)));
+    }
+    Ok(r.body)
+}
+
+/// What a server answered, whatever it was.
+pub struct Reply {
+    pub code: u16,
+    /// Seconds the server asks to wait before the next request.
+    pub retry_after: Option<u64>,
+    pub body: Vec<u8>,
+}
+
+/// Ask once, as `agent`, and hand back the answer even when it is an error.
+pub fn ask(url: &str, agent: &str) -> Result<Reply> {
+    request(url, agent, 1 << 20, |_| {})
+}
+
+fn request(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Reply> {
+    // SAFETY: every handle is closed by `Handle`; the buffers passed live across each call and their sizes are given.
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         let mut u = URL_COMPONENTS { dwStructSize: size_of::<URL_COMPONENTS>() as u32, dwHostNameLength: u32::MAX, dwUrlPathLength: u32::MAX, ..Default::default() };
@@ -47,7 +69,7 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         }
         let host = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszHostName.0, u.dwHostNameLength as usize));
         let path = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszUrlPath.0, wide.as_ptr_range().end.offset_from(u.lpszUrlPath.0) as usize));
-        let agent = HSTRING::from(concat!("Hyalo/", env!("CARGO_PKG_VERSION")));
+        let agent = HSTRING::from(agent);
         let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         // No compression: with it, reading fails on some machines, and the documents are small.
@@ -57,9 +79,11 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;
-        if code != 200 {
-            return Err(Error::new(status(code), format!("HTTP {code}")));
-        }
+        let mut text = [0u16; 64];
+        let mut n = (text.len() * 2) as u32;
+        let retry_after = WinHttpQueryHeaders(r.0, WINHTTP_QUERY_RETRY_AFTER, None, Some(text.as_mut_ptr() as _), &mut n, std::ptr::null_mut())
+            .ok()
+            .and_then(|_| String::from_utf16_lossy(&text[..(n as usize / 2).min(text.len())]).trim().parse::<u64>().ok());
         let mut out = vec![];
         let mut b = [0u8; 16384];
         loop {
@@ -71,6 +95,6 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
             out.extend_from_slice(&b[..n as usize]);
             so_far(out.len());
         }
-        Ok(out)
+        Ok(Reply { code: code as u16, retry_after, body: out })
     }
 }

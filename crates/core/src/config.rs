@@ -369,6 +369,10 @@ pub struct IslandCfg {
     pub chosen: String,
     /// Nothing on the screen until the pointer rests on the edge (I5).
     pub autohide: bool,
+    /// While music or a video plays, the resting island stays in sight, also over a maximised window.
+    pub show_playing: bool,
+    /// Resting the pointer opens the island; otherwise only a click does.
+    pub open_hover: bool,
     /// Milliseconds the pointer rests on the island before it opens (I6).
     pub open_delay: f32,
     pub reverse_wheel: bool,
@@ -401,6 +405,8 @@ impl Default for IslandCfg {
             screen: Screens::Main,
             chosen: String::new(),
             autohide: false,
+            show_playing: true,
+            open_hover: false,
             open_delay: 150.0,
             reverse_wheel: false,
             open_size: 100.0,

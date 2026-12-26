@@ -118,40 +118,69 @@ impl Frame {
     }
 }
 
-/// Bars that dance to the music.
+/// Bars that dance to the music: round bars, or columns of square pixels that light up from below.
 pub struct Wave {
     pub visual: ShapeVisual,
     props: CompositionPropertySet,
     shapes: Vec<CompositionSpriteShape>,
+    names: Vec<HSTRING>,
 }
-const BAR: [&HSTRING; 5] = [h!("a"), h!("b"), h!("c"), h!("d"), h!("e")];
+/// Pixels in a column.
+const CELLS: usize = 4;
 
 impl Wave {
-    pub fn new(gfx: &Gfx, r: Rect, col: Color) -> Result<Wave> {
+    /// `bars` columns in `r`; `pixels` draws them as squares.
+    pub fn new(gfx: &Gfx, r: Rect, col: Color, bars: usize, pixels: bool) -> Result<Wave> {
         let c = &gfx.compositor;
         let visual = c.CreateShapeVisual()?;
         visual.SetSize(v2(r.w, r.h))?;
         visual.SetOffset(v3(r.x, r.y))?;
         let props = c.CreatePropertySet()?;
-        let step = r.w / BAR.len() as f32;
-        let w = (step * 0.62).round().max(2.0);
+        let bars = bars.max(1);
+        let names: Vec<HSTRING> = (0..bars).map(|i| HSTRING::from(format!("b{i}"))).collect();
+        let step = r.w / bars as f32;
+        let w = (step * if pixels { 0.78 } else { 0.62 }).round().max(2.0);
         let mut shapes = vec![];
-        for (i, n) in BAR.iter().enumerate() {
+        let expr = |e: String| -> Result<ExpressionAnimation> {
+            let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+            e.SetReferenceParameter(h!("p"), &props)?;
+            Ok(e)
+        };
+        for (i, n) in names.iter().enumerate() {
             props.InsertScalar(n, 0.0)?;
-            let geo = c.CreateRoundedRectangleGeometry()?;
-            geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
             let x = (i as f32 * step + (step - w) / 2.0).round();
-            let tall = format!("({w} + ({} - {w}) * p.{n})", r.h);
-            for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) / 2)", r.h))] {
-                let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
-                e.SetReferenceParameter(h!("p"), &props)?;
-                geo.StartAnimation(name, &e)?;
+            if pixels {
+                // Squares from the bottom up; each grows in once the level reaches it.
+                let gap = ((r.h - CELLS as f32 * w) / (CELLS as f32 - 1.0)).max(1.0);
+                let side = ((r.h - gap * (CELLS as f32 - 1.0)) / CELLS as f32).min(w).floor().max(2.0);
+                for k in 0..CELLS {
+                    let geo = c.CreateRoundedRectangleGeometry()?;
+                    geo.SetCornerRadius(v2(1.0, 1.0))?;
+                    geo.SetSize(v2(side, side))?;
+                    let y = r.h - (k as f32 + 1.0) * side - k as f32 * gap;
+                    let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+                    s.SetOffset(v2(x + (w - side) / 2.0, y))?;
+                    s.SetCenterPoint(v2(side / 2.0, side / 2.0))?;
+                    // The lowest always shows a little, so a quiet column is not empty.
+                    let floor = if k == 0 { 0.35 } else { 0.0 };
+                    let grow = format!("Clamp(Max({floor}, (p.{n} * {CELLS} - {k}) * 2.5), 0, 1)");
+                    s.StartAnimation(h!("Scale"), &expr(format!("Vector2({grow}, {grow})"))?)?;
+                    visual.Shapes()?.Append(&s)?;
+                    shapes.push(s);
+                }
+            } else {
+                let geo = c.CreateRoundedRectangleGeometry()?;
+                geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
+                let tall = format!("({w} + ({} - {w}) * p.{n})", r.h);
+                for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) / 2)", r.h))] {
+                    geo.StartAnimation(name, &expr(e)?)?;
+                }
+                let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+                visual.Shapes()?.Append(&s)?;
+                shapes.push(s);
             }
-            let s = c.CreateSpriteShapeWithGeometry(&geo)?;
-            visual.Shapes()?.Append(&s)?;
-            shapes.push(s);
         }
-        let w = Wave { visual, props, shapes };
+        let w = Wave { visual, props, shapes, names };
         w.color(gfx, col)?;
         Ok(w)
     }
@@ -159,14 +188,26 @@ impl Wave {
         let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
         self.shapes.iter().try_for_each(|s| s.SetFillBrush(&b))
     }
-    /// Loudness of each bar, 0–1; it is reached in `time`.
-    pub fn set(&self, levels: &[f32; 5], time: Duration) -> Result<()> {
+    /// How many bars it has, which is how many levels it wants.
+    pub fn bars(&self) -> usize {
+        self.names.len()
+    }
+    /// Loudness of each bar, 0–1; it is reached in `time`. Levels are spread over the bars when their numbers differ.
+    pub fn set(&self, levels: &[f32], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;
-        for (n, v) in BAR.iter().zip(levels) {
+        let n = self.names.len();
+        for (i, name) in self.names.iter().enumerate() {
+            let v = if levels.is_empty() { 0.0 } else { levels[(i * levels.len() / n).min(levels.len() - 1)] };
+            // The compositor refuses an animation shorter than a millisecond: put the value at once.
+            if time < Duration::from_millis(1) {
+                self.props.StopAnimation(name)?;
+                self.props.InsertScalar(name, v.clamp(0.0, 1.0))?;
+                continue;
+            }
             let a = c.CreateScalarKeyFrameAnimation()?;
             a.InsertKeyFrameWithEasingFunction(1.0, v.clamp(0.0, 1.0), &c.CreateLinearEasingFunction()?)?;
             a.SetDuration(span(time))?;
-            self.props.StartAnimation(n, &a)?;
+            self.props.StartAnimation(name, &a)?;
         }
         Ok(())
     }

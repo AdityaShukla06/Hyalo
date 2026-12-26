@@ -239,14 +239,16 @@ impl App {
             }
             Ev::Press(h, b, x, y) if h == me => self.window_press(b, x, y),
             Ev::Release(h, b, x, y) if h == me => self.window_release(b, x, y),
-            Ev::Wheel(h, d, x, y) if h == me => {
-                let (x, y) = self.window.as_ref().unwrap().point(x, y);
+            Ev::Wheel(h, d, _, _) if h == me => {
                 let (gfx, motion) = (self.gfx.clone(), self.motion);
                 let w = self.window.as_mut().unwrap();
                 let what = What::Settings(w.page);
-                let _ = w.with(&gfx, &self.st, motion, |cx, s| s.page.scroll(cx, &what, -d as f32 / 120.0 * NOTCH));
+                // The highlight waits for the pointer to move instead of walking down the rows.
+                let _ = w.with(&gfx, &self.st, motion, |cx, s| {
+                    s.page.hover(cx, None)?;
+                    s.page.scroll(cx, &what, -d as f32 / 120.0 * NOTCH)
+                });
                 w.hover = None;
-                self.window_hover(Some((x, y)));
             }
             Ev::Key(k) if self.settings_in_front() => self.window_key(VIRTUAL_KEY(k)),
             _ => return false,

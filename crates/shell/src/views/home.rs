@@ -1,13 +1,17 @@
 //! The pill's main panel: music, timer, things kept, the day.
-use super::bar::{greeting, music_color};
+use super::bar::greeting;
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::meter::Look;
 use smooth_compose::Align;
+use smooth_core::color::Color;
 use smooth_core::config::{CardTab, Stat};
 use smooth_core::date::{clock, countdown, minutes};
+use smooth_core::features::Value;
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
+use std::hash::{Hash, Hasher};
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
@@ -92,7 +96,7 @@ pub fn wheel_at(st: &State, y: f32) -> Wheel {
     let media = tabs + 36.0 + 12.0;
     if (tabs..tabs + 36.0).contains(&y) {
         Wheel::Tabs
-    } else if card_tab(st) == Some(CardTab::Music) && st.cfg.home.media && st.track.is_some() && (media..media + 116.0).contains(&y) {
+    } else if card_tab(st) == Some(CardTab::Music) && st.cfg.home.media && st.track.is_some() && (media..media + MEDIA_H).contains(&y) {
         Wheel::Volume
     } else {
         Wheel::Scroll
@@ -109,7 +113,7 @@ fn card_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0 + 36.0 + 12.0;
     y += match card_tab(st) {
-        Some(CardTab::Music) => (if h.media && st.track.is_some() { 126.0 } else { 0.0 }) + if h.timer { 62.0 } else { 0.0 } + RINGS,
+        Some(CardTab::Music) => (if h.media && st.track.is_some() { MEDIA_H + 10.0 } else { 0.0 }) + if h.timer { 62.0 } else { 0.0 } + RINGS,
         Some(CardTab::Widgets) => calendar_height(st),
         Some(CardTab::Controls) => super::quick::controls_height(st, ctx),
         Some(t) if list_of(t).is_some() => list_height(st),
@@ -125,7 +129,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
-        y += 116.0 + 10.0;
+        y += MEDIA_H + 10.0;
     }
     if h.timer {
         y += 52.0 + 10.0;
@@ -167,7 +171,7 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
 
     if h.media && st.track.is_some() {
-        media(ui, a.cut_top(116.0));
+        media(ui, a.cut_top(MEDIA_H));
         a.cut_top(10.0);
     }
     if h.timer {
@@ -226,7 +230,7 @@ fn card(ui: &mut Ui, mut a: Rect) {
     match on {
         CardTab::Music => {
             if h.media && st.track.is_some() {
-                media(ui, a.cut_top(116.0));
+                media(ui, a.cut_top(MEDIA_H));
                 a.cut_top(10.0);
             }
             if h.timer {
@@ -363,13 +367,36 @@ fn lists(ui: &mut Ui, on: Tab, mut list: Rect) {
     }
 }
 
+/// Height of the music card (A13, A14, I18).
+pub const MEDIA_H: f32 = 160.0;
+
 fn media(ui: &mut Ui, r: Rect) {
+    use smooth_core::config::{MusicBack, Progress as P};
+    use smooth_platform::media::Cmd;
     let (st, c) = (ui.st, ui.c);
     let Some(t) = &st.track else { return };
-    let tint = music_color(st);
-    ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
+    let soft = st.cfg.music.back == MusicBack::Cover && st.soft.is_some();
+    if soft {
+        ui.out.soft = Some((r, 18.0));
+    } else {
+        ui.card(r);
+    }
+    // The cover's colour, made readable on what lies behind it.
+    let behind = if soft {
+        if c.dark {
+            smooth_core::color::rgb(0x1a1a1a)
+        } else {
+            Color::WHITE
+        }
+    } else {
+        c.card
+    };
+    let tint = smooth_core::music::readable_on(super::bar::music_color(st), behind, 4.5);
     let mut a = r.inset(12.0, 12.0);
-    let cover = a.cut_left(92.0);
+    let mut volume = a.cut_bottom(24.0);
+    a.cut_bottom(4.0);
+    let mut cover = a.cut_left(92.0);
+    cover.h = cover.h.min(92.0);
     match &st.cover {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
@@ -377,35 +404,72 @@ fn media(ui: &mut Ui, r: Rect) {
             ui.picture(&IconRef::App(t.app.clone()), cover.center(44.0, 44.0));
         }
     }
+    // The playing app, small, on the cover's corner.
+    if st.cover.is_some() {
+        let sign = rect(cover.right() - 22.0, cover.bottom() - 22.0, 18.0, 18.0);
+        ui.p.circle(sign.cx(), sign.cy(), 11.0, c.card);
+        ui.picture(&IconRef::App(t.app.clone()), sign);
+    }
     a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
-    if t.sources > 1 {
-        let b = top.cut_right(30.0);
-        ui.icon_button(rect(b.x, b.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(smooth_platform::media::Cmd::Other));
+    let mut corner = top.cut_right(30.0 * (1 + usize::from(t.sources > 1) + usize::from(smooth_core::lyrics::allowed(&st.cfg))) as f32);
+    let (gl, label, other) = if soft { (g::COLOR, tr("Plain background"), "plain") } else { (g::COLOR, tr("Cover colours behind"), "cover") };
+    ui.icon_button(rect(corner.right() - 28.0, corner.y, 28.0, 28.0), gl, label, Act::Feature("look.music_back", Value::Pick(other.into())));
+    corner.cut_right(30.0);
+    if smooth_core::lyrics::allowed(&st.cfg) {
+        ui.icon_button(rect(corner.right() - 28.0, corner.y, 28.0, 28.0), g::MUSIC, tr("Lyrics"), Act::LyricsWindow);
+        corner.cut_right(30.0);
     }
-    ui.text(&t.title, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
+    if t.sources > 1 {
+        ui.icon_button(rect(corner.right() - 28.0, corner.y, 28.0, 28.0), g::CAST, tr("Another player"), Act::Media(Cmd::Other));
+    }
+    let title = rect(top.x, top.y, top.w, 21.0);
+    let style = Ui::style(14.5, 600, c.text, Align::Left);
+    if ui.p.measure(&t.title, 14.5, 600) > title.w && st.cfg.look.marquee && st.look.animations {
+        ui.out.marquee = Some((title, t.title.clone(), style));
+    } else {
+        ui.p.text(&t.title, title, style);
+    }
     ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
     let mut keys = a.cut_bottom(32.0);
     let now = t.now();
     if t.duration > 0.0 {
-        let line = rect(a.x, a.y + 3.0, a.w, 14.0);
-        let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
-        let v = (now / t.duration) as f32;
-        ui.p.fill(bar, 2.0, c.track);
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
-        if t.can_seek {
-            ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
-            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Seek));
-            s.role = Role::Slider;
-            s.glow = None;
-            s.value = v;
-        }
+        let line = rect(a.x, a.y + 2.0, a.w, 14.0);
+        let v = (now / t.duration).clamp(0.0, 1.0) as f32;
+        let look = match st.cfg.music.progress {
+            P::Wave => Look::Wave,
+            P::Pixels => Look::Pixels,
+            P::Comet => Look::Comet,
+            P::Shape => Look::Shape(smooth_core::music::song_shape(&format!("{}{}", t.artist, t.title), 40)),
+            P::Simple => Look::Simple,
+            P::Hearts => Look::Hearts(g::HEART, g::HEART_EMPTY),
+        };
+        let rate = if t.rate > 0.0 { t.rate } else { 1.0 };
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&t.title, t.position.to_bits(), rate.to_bits(), t.playing, t.duration.to_bits()).hash(&mut h);
+        ui.out.meter = Some(Meter { r: line, look, fill: tint, track: c.track, at: v, left: t.playing.then_some(((t.duration - now) / rate) as f32), playing: t.playing, stamp: h.finish() });
+        let s = ui.spot(line, tr("Position"), 0.0, if t.can_seek { Act::Slide(Slide::Seek) } else { Act::None });
+        s.role = Role::Slider;
+        s.glow = None;
+        s.value = v;
         let w = 56.0;
         ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
-    use smooth_platform::media::Cmd;
+    // The line being sung, under the bar (I18).
+    if let Some(i) = super::lyrics::current(st) {
+        if let Some(l) = st.lyrics_now().and_then(|s| s.lyrics.lines.get(i)).filter(|l| !l.text.is_empty()) {
+            ui.text(&l.text, rect(a.x, a.y + 19.0, a.w, 17.0), 12.0, 600, tint);
+        }
+    }
     transport_keys(ui, keys, t.playing, t.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), t.can_next.then_some(Cmd::Next));
+    // Volume, with the device it goes to.
+    let device = st.sound.devices.iter().find(|d| d.id == st.sound.device).map(|d| d.name.as_str()).unwrap_or("");
+    let name = volume.cut_right(if device.is_empty() { 0.0 } else { 150.0 });
+    ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(super::bar::volume_glyph(st)), tr("Volume"), Slide::Volume);
+    if !device.is_empty() {
+        ui.right(device, name, 11.5, 400, c.dim);
+    }
 }
 
 pub(super) fn transport_keys(

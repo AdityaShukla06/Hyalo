@@ -526,6 +526,11 @@ impl Overlay {
                 // Magnified apps reach above the bar.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
                 w if st.cfg.bar.floating_panels && panel_owner(st, w).is_some() => layout::popover(st, cx.ctx, p.from, s),
+                // With the island on its own, Start always rests on the bar, over its button, wherever it was asked for.
+                What::Start if st.alone() && p.from.cy() < cx.ctx.h * 0.5 => {
+                    let from = places.iter().find(|i| i.0 == Island::Apps).map_or(rect(cx.ctx.w / 2.0, cx.ctx.h - layout::STRIP, 0.0, 0.0), |a| rect(a.1.x, a.1.y, a.1.h, a.1.h));
+                    layout::above(st, cx.ctx, from, s, 10.0)
+                }
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
@@ -664,7 +669,7 @@ impl Overlay {
         let mut v: Vec<_> = vec![];
         if self.side != Side::Here && !self.kept_off && self.bar_here {
             // A thread at the edge brings the bar back.
-            let strip = (2.0 * k).round().max(2.0) as i32;
+            let strip = (4.0 * k).round().max(4.0) as i32;
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
             v.push((0, y, self.m.w, y + strip, 0));
         }
@@ -803,7 +808,7 @@ impl Overlay {
         let _ = self.lens.follow((x - left) * self.scale);
     }
 
-    pub fn levels(&self, v: &[f32; 5], time: Duration) {
+    pub fn levels(&self, v: &[f32], time: Duration) {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
         }

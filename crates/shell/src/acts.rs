@@ -464,6 +464,32 @@ impl App {
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
+            Act::MicToggle => {
+                if let Some(m) = &self.mic {
+                    let _ = m.send(smooth_platform::mic::Cmd::Toggle { all: self.st.cfg.mic.all });
+                }
+            }
+            Act::LyricsWindow => self.toggle_lyrics(),
+            Act::LyricsClear => {
+                if let Some(j) = &self.lyrics_job {
+                    let _ = j.send(crate::lyrics::Ask::Clear);
+                } else {
+                    let _ = std::fs::remove_dir_all(crate::lyrics::folder());
+                }
+                (self.st.sung, self.st.unsung, self.lyrics_told) = (None, None, None);
+                self.st.said = Some(tr("Saved lyrics cleared").into());
+                self.tell_lyrics();
+                self.dirty |= topic::MEDIA | topic::VIEW;
+            }
+            Act::LyricsAllow(yes) => {
+                self.st.lyrics_asking = false;
+                if yes {
+                    self.set(|c| (c.music.lyrics, c.music.lyrics_agreed) = (true, true));
+                } else if !self.st.cfg.music.lyrics_agreed {
+                    self.set(|c| c.music.lyrics = false);
+                }
+                self.dirty |= topic::VIEW;
+            }
             Act::RestartExplorer => util::thread("explorer", || {
                 let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
                 pids.dedup();

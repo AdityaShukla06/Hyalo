@@ -25,7 +25,11 @@ pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
-    Levels([f32; os::audio::BANDS]),
+    Levels(Vec<f32>),
+    /// Lyrics for a song (by its key), or none to be had.
+    Lyrics(String, Option<smooth_core::lyrics::Found>),
+    /// The default microphone changed or was muted.
+    Mic(os::mic::Mic),
     Sound(os::audio::Sound),
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),

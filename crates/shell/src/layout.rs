@@ -325,6 +325,10 @@ mod tests {
             app: String::new(),
             title: "A title long enough to take most of the room".into(),
             artist: "Somebody".into(),
+            album: String::new(),
+            video: false,
+            genres: vec![],
+            rate: 1.0,
             cover: None,
             playing: true,
             position: 0.0,
@@ -335,6 +339,9 @@ mod tests {
             can_seek: true,
             sources: 1,
         });
+        // With nothing but the cover and the bars, the stats still fit; with the title shown (I19) they make way.
+        assert_eq!(bar::resting_shown(&st, &sh).len(), 3);
+        st.cfg.music.song_title = true;
         let beside = bar::resting_shown(&st, &sh);
         assert!(beside.len() < 3, "{beside:?}");
         // While it says something else, no stats show, so none are measured.
@@ -351,6 +358,10 @@ mod tests {
             app: String::new(),
             title: "Song".into(),
             artist: String::new(),
+            album: String::new(),
+            video: false,
+            genres: vec![],
+            rate: 1.0,
             cover: None,
             playing: true,
             position: 0.0,

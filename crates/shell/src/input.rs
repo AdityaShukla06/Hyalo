@@ -111,6 +111,10 @@ impl App {
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
+        // Only the edge where the bar hides lights up and calls it; the island on its own is elsewhere.
+        if !self.at_edge(&self.screens[n]) {
+            return;
+        }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
         self.screens[n].touched(&self.st, self.motion, x);
         self.after(Tick::Reveal, 30);
@@ -269,7 +273,9 @@ impl App {
         if self.st.alone() && on_isle(&hit) {
             // Resting, not passing: a pointer that keeps moving starts the wait again.
             let still = matches!((self.isle_rest, at), (Some(a), Some(b)) if (a.0 - b.0).hypot(a.1 - b.1) < 6.0);
-            if !still && self.shown.panel.is_none() {
+            // A notice is there to be read: resting on it holds it, and only a click opens the island.
+            let telling = matches!(self.st.pill(), Pill::Volume | Pill::Toast | Pill::Notice | Pill::Shot | Pill::Code);
+            if !still && self.shown.panel.is_none() && !telling && self.st.cfg.island.open_hover {
                 self.isle_rest = at;
                 let ms = self.isle_delay(self.screens[n].m.id);
                 self.after(Tick::IsleOpen, ms);
@@ -754,10 +760,12 @@ impl App {
         }
         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
+            // The highlight does not walk down the rows as they pass, like a selection would: it waits for the
+            // pointer to move, as in Windows and the browser.
+            s.page.hover(cx, None)?;
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
         });
         self.hover = None;
-        self.point(n, Some((x, y)));
         self.point_clip();
     }
     /// Louder or quieter, and show how much.
@@ -1332,6 +1340,9 @@ impl App {
         let Some((slot, place)) = crate::uia::decode(id) else { return };
         if self.settings_window() == Some(h) {
             return self.window_asked(place, what);
+        }
+        if self.lyrics_window() == Some(h) {
+            return self.lyrics_asked(place);
         }
         let Some(n) = self.index(h) else { return };
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };

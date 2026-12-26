@@ -221,6 +221,34 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             };
             What::Home
         }
+        // The music card: `music-<style>[-paused][-plain]`, each progress style and both backgrounds (A13, A14).
+        n if n.starts_with("music-") => {
+            use smooth_core::config::{MusicBack, Progress as P};
+            on_its_own(st);
+            st.cfg.island.last_tab = smooth_core::config::CardTab::Music;
+            st.cfg.music.progress = match n.split('-').nth(1)? {
+                "wave" => P::Wave,
+                "pixels" => P::Pixels,
+                "comet" => P::Comet,
+                "shape" => P::Shape,
+                "simple" => P::Simple,
+                "hearts" => P::Hearts,
+                _ => return None,
+            };
+            st.cfg.music.back = if n.contains("-plain") { MusicBack::Plain } else { MusicBack::Cover };
+            if let Some(t) = &mut st.track {
+                t.playing = !n.contains("-paused");
+            }
+            made_up_lyrics(st);
+            soft(st);
+            What::Home
+        }
+        "lyrics" | "lyrics-plain" => {
+            st.cfg.music.lyrics_back = if name == "lyrics-plain" { smooth_core::config::MusicBack::Plain } else { smooth_core::config::MusicBack::Cover };
+            made_up_lyrics(st);
+            soft(st);
+            What::Lyrics
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -635,10 +663,26 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
     let mut out = Out::default();
     let pal = st.pal_for(w);
     p.inner(r, |p| {
+        // The soft cover picture lies under everything: find out where, without showing that pass.
+        if let Some(s) = &st.soft {
+            p.clip(rect(0.0, 0.0, 0.0, 0.0));
+            let mut ui = Ui::new(p, st, ctx);
+            ui.c = pal;
+            views::draw(&mut ui, w);
+            let soft = ui.out.soft;
+            p.unclip();
+            if let Some((r, q)) = soft {
+                let side = smooth_core::music::SOFT;
+                p.image(&Bitmap::new(side, side, s.2.to_vec()), r, q, 1.0);
+            }
+        }
         let mut ui = Ui::new(p, st, ctx);
         ui.c = pal;
         views::draw(&mut ui, w);
         out = ui.out;
+        if let Some(m) = &out.meter {
+            smooth_compose::meter::still(p, m.r, &m.look, m.at, m.fill, m.track, m.playing);
+        }
         if let Some((r, q)) = out.ring {
             p.stroke(r, q, 2.0, pal.accent);
         }
@@ -686,6 +730,10 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    // The lyrics window is drawn at the size it opens with.
+    if matches!(list.first(), Some(What::Lyrics)) {
+        (ctx.w, ctx.h) = (views::lyrics::W, views::lyrics::H);
+    }
     let scene = SCENE.load(std::sync::atomic::Ordering::Relaxed);
     let (w, h) = match list.first() {
         None if scene == 1 || scene == 2 => (1920.0, 1080.0),
@@ -826,10 +874,14 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         app: "MSEdge".into(),
         title: "Northern Lights".into(),
         artist: "The Quiet Hours".into(),
+        album: String::new(),
+        video: false,
+        genres: vec![],
         cover: Some(cover),
         playing: true,
         position: 83.0,
         duration: 214.0,
+        rate: 1.0,
         at: Instant::now(),
         can_next: true,
         can_prev: true,
@@ -939,4 +991,21 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.cfg.live.videos = vec![clip.clone(), r"D:\Clips\gone.webm".into()];
     st.cfg.live.video = clip;
     st
+}
+
+/// Lines written for the pictures; no real song's words are kept anywhere.
+fn made_up_lyrics(st: &mut State) {
+    (st.cfg.music.lyrics, st.cfg.music.lyrics_agreed) = (true, true);
+    let text = "[01:08.00]Paper boats along the gutter\n[01:15.00]Carry what the morning said\n[01:22.00]Every window hums a little\n[01:29.00]Like a kettle left for bed\n[01:36.00]\n[01:40.00]Count the lamps and count the corners\n[01:47.00]Till the street forgets its name";
+    let lyrics = smooth_core::lyrics::Lyrics { lines: smooth_core::lyrics::parse_lrc(text), synced: true, instrumental: false };
+    if let Some((key, _)) = st.song() {
+        st.sung = Some(crate::state::Sung { key, lyrics });
+    }
+}
+/// The soft cover picture, as the shell makes it once per song.
+fn soft(st: &mut State) {
+    if let Some(c) = &st.cover {
+        let dark = st.pal.dark;
+        st.soft = Some((0, dark, Rc::new(smooth_core::music::soft_backdrop(&c.0.rgba(), c.0.w, c.0.h, dark))));
+    }
 }

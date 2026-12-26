@@ -39,6 +39,8 @@ pub enum Kind {
     Download,
     /// Another song started.
     Song,
+    /// The microphone was muted or unmuted by its key or from elsewhere (I25).
+    Mic,
 }
 
 /// Who wins: higher first.
@@ -53,14 +55,14 @@ pub enum Priority {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] =
-        [Kind::Alarm, Kind::BatteryLow, Kind::Call, Kind::Message, Kind::Volume, Kind::Brightness, Kind::Lock, Kind::Copied, Kind::Power, Kind::Bluetooth, Kind::Download, Kind::Song];
+    pub const ALL: [Kind; 13] =
+        [Kind::Alarm, Kind::BatteryLow, Kind::Call, Kind::Message, Kind::Volume, Kind::Brightness, Kind::Lock, Kind::Copied, Kind::Power, Kind::Bluetooth, Kind::Download, Kind::Song, Kind::Mic];
 
     pub fn priority(self) -> Priority {
         match self {
             Kind::Alarm | Kind::BatteryLow => Priority::Urgent,
             Kind::Call | Kind::Message => Priority::High,
-            Kind::Volume | Kind::Brightness | Kind::Lock | Kind::Copied => Priority::Feedback,
+            Kind::Volume | Kind::Brightness | Kind::Lock | Kind::Copied | Kind::Mic => Priority::Feedback,
             Kind::Power | Kind::Bluetooth | Kind::Download => Priority::Normal,
             Kind::Song => Priority::Low,
         }
@@ -74,6 +76,7 @@ impl Kind {
             Kind::Message => message_ms.clamp(2_000, 20_000),
             Kind::Volume | Kind::Brightness => 1_500,
             Kind::Lock | Kind::Copied => 1_200,
+            Kind::Mic => 1_600,
             Kind::Power | Kind::Bluetooth => 3_000,
             Kind::Download => 5_000,
             Kind::Song => 3_000,
@@ -82,7 +85,7 @@ impl Kind {
     /// How long it may wait for its turn before it is no longer worth showing; `None` waits as long as it takes.
     pub fn patience(self) -> Option<i64> {
         match self {
-            Kind::Song | Kind::Lock | Kind::Copied => Some(1_500),
+            Kind::Song | Kind::Lock | Kind::Copied | Kind::Mic => Some(1_500),
             Kind::Volume | Kind::Brightness => Some(500),
             Kind::Power | Kind::Bluetooth => Some(10_000),
             Kind::Alarm | Kind::BatteryLow | Kind::Call | Kind::Message | Kind::Download => None,
@@ -96,7 +99,7 @@ impl Kind {
     fn same(self, a: &str, b: &str) -> bool {
         match self {
             // Ten volume steps on two devices are still the volume.
-            Kind::Volume | Kind::Lock | Kind::Song | Kind::Copied | Kind::Power | Kind::BatteryLow => true,
+            Kind::Volume | Kind::Lock | Kind::Song | Kind::Copied | Kind::Power | Kind::BatteryLow | Kind::Mic => true,
             _ => a == b,
         }
     }

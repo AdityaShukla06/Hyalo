@@ -24,6 +24,11 @@ impl App {
                 self.wholesale(|c| reg::apply_tier(c, t));
             }
             Act::Feature("general.autostart", Value::Bool(on)) => self.act_autostart(on),
+            // Lyrics go online: asked once, before the first request.
+            Act::Feature("island.lyrics", Value::Bool(true)) if !self.st.cfg.music.lyrics_agreed => {
+                self.st.lyrics_asking = true;
+                self.dirty |= topic::VIEW;
+            }
             Act::Feature(id, v) => self.set(|c| {
                 reg::set(c, id, &v);
             }),

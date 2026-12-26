@@ -4,6 +4,7 @@ pub mod curve;
 pub mod effect;
 pub mod gfx;
 pub mod glass;
+pub mod meter;
 pub mod painter;
 pub mod parts;
 pub mod play;

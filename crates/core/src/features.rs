@@ -809,6 +809,11 @@ pub static ALL: &[Feature] = &[
         .feature()
         .needs(&["island.alone"])
         .parity(&["I5"]),
+    f("island.show_playing", Island, "Place", "Show while something plays", "While music or a video plays, the island stays in its resting shape with the cover and the sound bars, also over a maximised window or when it is hidden until pointed at. Never over something full screen, and an app's own rule still counts.")
+        .switch(true)
+        .io(b!(island.show_playing))
+        .needs(&["island.alone"])
+        .words("music video resting"),
     f("island.over_max", Island, "Place", "Over a maximised window", "Shrink to a thin line that opens when you rest the pointer on it, hide until something happens, or stay as it is.")
         .choice(&[("line", "Thin line"), ("hide", "Hide"), ("stay", "Stay")], "line")
         .io(e!(island.over_max))
@@ -821,10 +826,15 @@ pub static ALL: &[Feature] = &[
         .needs(&["island.alone"])
         .parity(&["G4"])
         .words("exceptions programs"),
+    f("island.open_hover", Island, "Behaviour", "Open by pointing", "Resting the pointer on the island opens it. Off, only a click opens it, so a notice can be read and a screenshot dragged without the island growing.")
+        .switch(false)
+        .io(b!(island.open_hover))
+        .needs(&["island.alone"])
+        .parity(&["I6"]),
     f("island.open_delay", Island, "Behaviour", "Open delay", "How long the pointer rests on the island before it opens. Over title bars and tabs it waits longer.")
         .slider(0.0, 800.0, 25.0, "ms", 150.0)
         .io(num!(island.open_delay))
-        .needs(&["island.alone"])
+        .needs(&["island.open_hover"])
         .parity(&["I6"]),
     f("island.first_tab", Island, "Behaviour", "Island opens on", "Open on the tab used last, or always on music, or on widgets when nothing plays.")
         .choice(&[("last", "Last tab"), ("music", "Music")], "last")

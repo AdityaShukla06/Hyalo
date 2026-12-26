@@ -10,6 +10,8 @@ mod install;
 mod jobs;
 mod layout;
 mod live;
+mod lyrics;
+mod lyrics_win;
 mod overlay;
 mod pick;
 mod prefs;

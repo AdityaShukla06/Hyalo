@@ -717,6 +717,33 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
         "general.updates" => {
             l.card(&format!("{} {}", tr("Version"), Version::own()), tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."), 0.0, 0.0, &Extra::default());
         }
+        // Lyrics go online, so they are asked for once (I18).
+        "island.lyrics" if st.lyrics_asking => l.buttons(
+            tr("Look up lyrics online?"),
+            tr("For each song, its title, artist, album and length are sent to LRCLIB (lrclib.net). Nothing else is sent. You can switch it off at any time."),
+            &[(tr("Allow"), Act::LyricsAllow(true)), (tr("Not now"), Act::LyricsAllow(false))],
+            &x,
+        ),
+        "island.lyrics_window" => l.button(title, desc, if st.lyrics_open { tr("Close") } else { tr("Open") }, Act::LyricsWindow, &x),
+        "island.lyrics_clear" => {
+            let kb = crate::lyrics::kept_bytes().div_ceil(1024);
+            let sub = format!("{desc} {}", if kb == 0 { tr("Nothing is kept.").to_string() } else { format!("{} {kb} KB.", tr("Kept now:")) });
+            l.button(title, &sub, tr("Clear"), Act::LyricsClear, &x);
+        }
+        "island.music_apps" => {
+            for id in &cfg.music.apps {
+                let k = id.clone();
+                l.button(&st.app_name(id), tr("Picked"), tr("Remove"), Act::Set(Rc::new(move |c| c.music.apps.retain(|x| *x != k))), &x);
+            }
+            let fresh: Vec<&String> = st.played.iter().filter(|p| !cfg.music.apps.iter().any(|a| smooth_core::music::same_app(a, p))).collect();
+            if cfg.music.apps.is_empty() && fresh.is_empty() {
+                l.button(title, tr("Play something in an app, and it shows here to pick."), tr("Choose"), Act::None, &x);
+            }
+            for p in fresh {
+                let k = p.clone();
+                l.button(&st.app_name(p), tr("Played something"), tr("Pick"), Act::Set(Rc::new(move |c| c.music.apps.push(k.clone()))), &x);
+            }
+        }
         "about.quit" => l.button(title, desc, tr("Quit"), Act::Quit, &x),
         "general.tier" => {
             let cur = cfg.general.tier;

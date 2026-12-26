@@ -237,10 +237,15 @@ pub struct Page {
     size: Rect,
     body: Option<Body>,
     hover: Option<Frame>,
+    /// The wheel moved the list: the highlight goes straight to what is under the pointer, as in Windows,
+    /// instead of sliding from row to row like a selection.
+    scrolled: bool,
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
-    wave: Option<(Rect, Color, Wave)>,
+    wave: Option<(Rect, Color, bool, Wave)>,
+    meter: Option<(crate::ui::Meter, smooth_compose::meter::Progress)>,
+    soft: Option<((Rect, f32, usize), smooth_compose::meter::Soft)>,
     marquee: Option<(Rect, String, Marquee)>,
     pet: Option<((Rect, smooth_core::config::PetKind, f32), Film)>,
     sprites: HashMap<String, Live>,
@@ -271,6 +276,9 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            meter: None,
+            scrolled: false,
+            soft: None,
             marquee: None,
             pet: None,
             sprites: HashMap::new(),
@@ -400,8 +408,9 @@ impl Page {
         match self.out.wave {
             Some((r, c)) => {
                 let r = px(r, k);
+                let pixels = cx.st.cfg.music.visualizer == smooth_core::config::Visualizer::Pixels;
                 match &mut self.wave {
-                    Some((at, col, w)) if *at == r => {
+                    Some((at, col, px, w)) if *at == r && *px == pixels => {
                         if *col != c {
                             *col = c;
                             w.color(cx.gfx, c)?;
@@ -409,17 +418,66 @@ impl Page {
                     }
                     _ => {
                         if let Some(w) = self.wave.take() {
-                            self.drop_part(&w.2.visual);
+                            self.drop_part(&w.3.visual);
                         }
-                        let w = Wave::new(cx.gfx, r, c)?;
+                        let w = Wave::new(cx.gfx, r, c, smooth_platform::audio::BANDS, pixels)?;
+                        if !cx.st.levels.is_empty() {
+                            w.set(&cx.st.levels, Duration::ZERO)?;
+                        }
                         kids.InsertAtTop(&w.visual)?;
-                        self.wave = Some((r, c, w));
+                        self.wave = Some((r, c, pixels, w));
                     }
                 }
             }
             None => {
                 if let Some(w) = self.wave.take() {
-                    self.drop_part(&w.2.visual);
+                    self.drop_part(&w.3.visual);
+                }
+            }
+        }
+        // The progress bar is made again only when it looks different; a new place only starts it again.
+        match self.out.meter.clone() {
+            Some(m) => {
+                let mut m = m;
+                m.r = px(m.r, k);
+                let same_look = self.meter.as_ref().is_some_and(|(o, _)| o.r == m.r && o.look == m.look && o.fill == m.fill && o.track == m.track);
+                if !same_look {
+                    if let Some((_, p)) = self.meter.take() {
+                        self.drop_part(&p.visual);
+                    }
+                    let p = smooth_compose::meter::Progress::new(cx.gfx, m.r, k, &m.look, m.fill, m.track)?;
+                    kids.InsertAtTop(&p.visual)?;
+                    p.run(m.at, m.left, m.playing, cx.motion.reduced)?;
+                    self.meter = Some((m, p));
+                } else if let Some((o, p)) = &mut self.meter {
+                    if (o.stamp, o.playing) != (m.stamp, m.playing) {
+                        p.run(m.at, m.left, m.playing, cx.motion.reduced)?;
+                        *o = m;
+                    }
+                }
+            }
+            None => {
+                if let Some((_, p)) = self.meter.take() {
+                    self.drop_part(&p.visual);
+                }
+            }
+        }
+        // Behind everything painted.
+        match (self.out.soft, cx.st.soft.as_ref()) {
+            (Some((r, radius)), Some((id, _, bgra))) => {
+                let want = (px(r, k), radius * k, *id);
+                if self.soft.as_ref().is_none_or(|s| s.0 != want) {
+                    if let Some((_, s)) = self.soft.take() {
+                        self.drop_part(&s.visual);
+                    }
+                    let s = smooth_compose::meter::Soft::new(cx.gfx, smooth_core::music::SOFT, bgra, want.0, want.1)?;
+                    kids.InsertAtBottom(&s.visual)?;
+                    self.soft = Some((want, s));
+                }
+            }
+            _ => {
+                if let Some((_, s)) = self.soft.take() {
+                    self.drop_part(&s.visual);
                 }
             }
         }
@@ -644,9 +702,9 @@ impl Page {
         Ok(())
     }
 
-    pub fn levels(&self, v: &[f32; 5], time: Duration) {
+    pub fn levels(&self, v: &[f32], time: Duration) {
         if let Some(w) = &self.wave {
-            let _ = w.2.set(v, time);
+            let _ = w.3.set(v, time);
         }
     }
     pub fn has_wave(&self) -> bool {
@@ -705,7 +763,8 @@ impl Page {
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
-        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
+        let scrolled = std::mem::take(&mut self.scrolled);
+        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback().filter(|_| !scrolled));
         // Within a list the highlight slides, across the page it does not.
         let near = |f: &Frame, r: Rect| {
             spring.filter(|_| {
@@ -784,10 +843,21 @@ impl Page {
         }
     }
     /// Returns whether there was anything to scroll. The pointer may be anywhere on the page.
+    /// Scroll so that `y` of the list is at the top, on a spring.
+    pub fn scroll_to(&mut self, cx: &Cx, w: &What, y: f32) -> Result<()> {
+        let spring = cx.motion.follow().map(|s| Spring::new(s.omega * 0.7, 1.0));
+        match self.body.as_mut() {
+            Some(b) => b.go(cx, w, y, spring),
+            None => Ok(()),
+        }
+    }
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));
         match self.body.as_mut().filter(|b| b.limit() > 0.0) {
-            Some(b) => b.go(cx, w, b.scroll + by, spring).map(|_| true),
+            Some(b) => {
+                self.scrolled = true;
+                b.go(cx, w, b.scroll + by, spring).map(|_| true)
+            }
             None => Ok(false),
         }
     }

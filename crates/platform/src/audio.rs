@@ -256,17 +256,22 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
     });
     tx
 }
+/// The bands the island's visualizer asks for; others may ask for more.
 pub const BANDS: usize = 5;
+/// The most bands anybody may ask for.
+pub const MAX_BANDS: usize = 64;
 static LISTENING: AtomicU32 = AtomicU32::new(0);
 
-/// Listen to what is being played and report how loud each band is, about 30 times a second.
-/// Only the loudness leaves this function; the sound itself is thrown away.
-pub fn listen(post: Post<[f32; BANDS]>) {
+/// Listen to what is being played and report how loud each of `bands` bands is, about 30 times a second.
+/// There is one listener: asking again replaces it. Only the loudness leaves this function; the sound itself
+/// is thrown away.
+pub fn listen(bands: usize, post: Post<Vec<f32>>) {
     let me = LISTENING.fetch_add(1, Relaxed) + 1;
+    let n = bands.clamp(1, MAX_BANDS);
     crate::util::thread("levels", move || {
         while LISTENING.load(Relaxed) == me {
             // The output may change or vanish; start over with whatever is there.
-            let _ = capture(me, &post);
+            let _ = capture(me, n, &post);
             std::thread::sleep(Duration::from_millis(500));
         }
     });
@@ -276,7 +281,7 @@ pub fn stop_listening() {
 }
 
 const N: usize = 1024;
-fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
+fn capture(me: u32, count: usize, post: &Post<Vec<f32>>) -> Result<()> {
     unsafe {
         let d = enumerator()?.GetDefaultAudioEndpoint(eRender, eMultimedia)?;
         let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
@@ -293,7 +298,7 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
         c.Start()?;
         let mut ring = vec![0f32; N];
         let mut at = 0;
-        let mut out = [0f32; BANDS];
+        let mut out = vec![0f32; count];
         let mut quiet = 0;
         while LISTENING.load(Relaxed) == me {
             std::thread::sleep(Duration::from_millis(33));
@@ -310,34 +315,37 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
                 any |= n > 0 && !silent;
                 cap.ReleaseBuffer(n)?;
             }
-            let now = if any { bands(&ring, at, rate) } else { [0.0; BANDS] };
+            let now = if any { bands(&ring, at, rate, count) } else { vec![0.0; count] };
             for (o, n) in out.iter_mut().zip(now) {
                 // Up at once, down gently.
                 *o = if n > *o { *o + (n - *o) * 0.65 } else { *o * 0.80 + n * 0.20 };
             }
             quiet = if out.iter().all(|v| *v < 0.01) { quiet + 1 } else { 0 };
             if quiet < 4 {
-                post(out);
+                post(out.clone());
             }
         }
         c.Stop()
     }
 }
 
-/// Loudness of five bands, 0–1, from the last `N` samples.
-fn bands(ring: &[f32], at: usize, rate: f32) -> [f32; BANDS] {
+/// Loudness of `count` bands, 0–1, from the last `N` samples; their edges are spread evenly in pitch from
+/// 50 Hz to 10 kHz.
+fn bands(ring: &[f32], at: usize, rate: f32, count: usize) -> Vec<f32> {
     let mut re: Vec<f32> = (0..N).map(|i| ring[(at + i) % N] * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())).collect();
     let mut im = vec![0f32; N];
     fft(&mut re, &mut im);
-    const EDGES: [f32; BANDS + 1] = [50.0, 160.0, 400.0, 1000.0, 3000.0, 10000.0];
-    std::array::from_fn(|b| {
-        let i = |hz: f32| ((hz * N as f32 / rate) as usize).clamp(1, N / 2 - 1);
-        let (lo, hi) = (i(EDGES[b]), i(EDGES[b + 1]).max(i(EDGES[b]) + 1));
-        let peak = (lo..hi).map(|k| re[k].hypot(im[k])).fold(0.0, f32::max) / (N as f32 / 4.0);
-        // Music gets quieter towards the treble; lift it so that all bars dance.
-        let db = 20.0 * (peak * (1.0 + b as f32 * 0.9)).max(1e-6).log10();
-        ((db + 52.0) / 46.0).clamp(0.0, 1.0)
-    })
+    let edge = |k: usize| 50.0 * 200f32.powf(k as f32 / count as f32);
+    (0..count)
+        .map(|b| {
+            let i = |hz: f32| ((hz * N as f32 / rate) as usize).clamp(1, N / 2 - 1);
+            let (lo, hi) = (i(edge(b)), i(edge(b + 1)).max(i(edge(b)) + 1));
+            let peak = (lo..hi).map(|k| re[k].hypot(im[k])).fold(0.0, f32::max) / (N as f32 / 4.0);
+            // Music gets quieter towards the treble; lift it so that all bars dance.
+            let db = 20.0 * (peak * (1.0 + b as f32 / count as f32 * 4.5)).max(1e-6).log10();
+            ((db + 52.0) / 46.0).clamp(0.0, 1.0)
+        })
+        .collect()
 }
 fn fft(re: &mut [f32], im: &mut [f32]) {
     let n = re.len();
@@ -379,10 +387,17 @@ mod tests {
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {
             let ring: Vec<f32> = (0..N).map(|i| (std::f32::consts::TAU * hz * i as f32 / 48000.0).sin() * 0.5).collect();
-            let b = bands(&ring, 0, 48000.0);
+            let b = bands(&ring, 0, 48000.0, BANDS);
             let top = (0..BANDS).max_by(|x, y| b[*x].total_cmp(&b[*y])).unwrap();
             assert_eq!(top, band, "{hz} Hz: {b:?}");
         }
-        assert_eq!(bands(&vec![0.0; N], 0, 48000.0), [0.0; BANDS]);
+        assert_eq!(bands(&vec![0.0; N], 0, 48000.0, BANDS), [0.0; BANDS]);
+        // More bands when asked: a tone still lights the band of its pitch.
+        let ring: Vec<f32> = (0..N).map(|i| (std::f32::consts::TAU * 1000.0 * i as f32 / 48000.0).sin() * 0.5).collect();
+        let b = bands(&ring, 0, 48000.0, 24);
+        assert_eq!(b.len(), 24);
+        let top = (0..24).max_by(|x, y| b[*x].total_cmp(&b[*y])).unwrap();
+        let (lo, hi) = (50.0 * 200f32.powf(top as f32 / 24.0), 50.0 * 200f32.powf((top + 1) as f32 / 24.0));
+        assert!(lo <= 1000.0 * 1.12 && hi >= 1000.0 / 1.12, "band {top} spans {lo}–{hi} Hz");
     }
 }

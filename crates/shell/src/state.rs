@@ -46,6 +46,8 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// The lyrics window (I20).
+    Lyrics,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -293,6 +295,14 @@ pub enum Act {
     ColorPicker,
     Quit,
     RestartExplorer,
+    /// Mute or unmute the microphone (I25).
+    MicToggle,
+    /// Open or close the lyrics window.
+    LyricsWindow,
+    /// Forget the lyrics kept on disk.
+    LyricsClear,
+    /// The answer to "send song names to LRCLIB?".
+    LyricsAllow(bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -423,9 +433,19 @@ pub enum Pill {
     Shot,
     Code,
     Timer,
+    /// An app uses the microphone, and the call timer is on (I25).
+    Call,
     Media,
     Next(usize),
     Idle,
+}
+
+/// Lyrics of the song that plays.
+#[derive(Clone, Debug)]
+pub struct Sung {
+    /// The song they belong to (`lyrics::key`).
+    pub key: String,
+    pub lyrics: smooth_core::lyrics::Lyrics,
 }
 
 pub struct State {
@@ -459,7 +479,21 @@ pub struct State {
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
-    pub levels: [f32; os::audio::BANDS],
+    pub levels: Vec<f32>,
+    /// The soft picture behind the card (A13): for which cover (its address), in which theme, and its pixels.
+    pub soft: Option<(usize, bool, Rc<Vec<u8>>)>,
+    /// Lyrics of what plays, once known; `None` while asking or when there are none.
+    pub sung: Option<Sung>,
+    /// Songs (by key) for which there are no lyrics.
+    pub unsung: Option<String>,
+    /// The default microphone (I25).
+    pub mic: os::mic::Mic,
+    /// The question before lyrics go online is showing.
+    pub lyrics_asking: bool,
+    /// The lyrics window is open.
+    pub lyrics_open: bool,
+    /// Apps that have played something since the start, for the music filter (I21).
+    pub played: Vec<String>,
     pub sound: os::audio::Sound,
     pub mixer: bool,
     pub net: os::net::Net,
@@ -611,7 +645,14 @@ impl State {
             track: None,
             players: vec![],
             cover: None,
-            levels: Default::default(),
+            levels: vec![],
+            soft: None,
+            sung: None,
+            unsung: None,
+            mic: Default::default(),
+            played: vec![],
+            lyrics_asking: false,
+            lyrics_open: false,
             sound: Default::default(),
             mixer: false,
             net: Default::default(),
@@ -819,6 +860,8 @@ impl State {
             Pill::Code
         } else if self.timer.is_some() {
             Pill::Timer
+        } else if self.call().is_some() {
+            Pill::Call
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {
@@ -830,6 +873,31 @@ impl State {
         } else {
             Pill::Idle
         }
+    }
+    /// The app that uses the microphone and since when (seconds, UTC), when the call timer is on.
+    pub fn call(&self) -> Option<(&String, Option<i64>)> {
+        if !self.cfg.mic.call_timer {
+            return None;
+        }
+        let u = &self.in_use;
+        let p = u.microphone.iter().find(|p| self.cfg.notices.lights_dot(p))?;
+        Some((p, u.since.iter().find(|s| s.0 == *p).map(|s| s.1)))
+    }
+    /// The song that plays, as the lyrics service is asked about it; `None` for what is not worth asking about.
+    pub fn song(&self) -> Option<(String, smooth_core::lyrics::Song)> {
+        let t = self.track.as_ref()?;
+        let s = smooth_core::lyrics::Song { title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone(), duration: t.duration, video: t.video, genres: t.genres.clone() };
+        smooth_core::lyrics::worth_asking(&s).then(|| (smooth_core::lyrics::key(&s), s))
+    }
+    /// Lyrics of the song that plays now.
+    pub fn lyrics_now(&self) -> Option<&Sung> {
+        let s = self.sung.as_ref()?;
+        (self.song()?.0 == s.key).then_some(s)
+    }
+    /// Seconds into the song as the lyrics count them: the player's place plus the offsets.
+    pub fn lyric_time(&self) -> Option<f64> {
+        let t = self.track.as_ref()?;
+        Some(t.now() + smooth_core::lyrics::offset(self.cfg.music.lyrics_offset, &self.cfg.music.lyrics_offsets, &t.app))
     }
     /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
