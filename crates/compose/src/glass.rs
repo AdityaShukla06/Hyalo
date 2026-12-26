@@ -99,6 +99,10 @@ pub struct Glass {
     pub root: ContainerVisual,
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
+    /// A nearly opaque layer over the backdrop, for when a maximised window touches the bar.
+    veil: SpriteVisual,
+    /// 0 see-through, 1 turning solid, 2 solid (backdrop hidden), 3 turning back.
+    solid: Cell<u8>,
     tint: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
@@ -146,8 +150,9 @@ impl Glass {
         let body = c.CreateContainerVisual()?;
         body.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         body.SetClip(&c.CreateGeometricClipWithGeometry(&geo)?)?;
-        let (backdrop, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
-        for v in [&backdrop, &tint] {
+        let (backdrop, veil, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
+        veil.SetIsVisible(false)?;
+        for v in [&backdrop, &veil, &tint] {
             v.StartAnimation(h!("Offset"), &pos3)?;
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
@@ -177,6 +182,8 @@ impl Glass {
             root,
             props,
             backdrop,
+            veil,
+            solid: Cell::new(0),
             tint,
             shadow,
             rim,
@@ -250,6 +257,9 @@ impl Glass {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
         }
+        self.veil.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid.alpha(0.94)))?)?;
+        // A glass that has turned solid keeps its backdrop hidden.
+        self.backdrop.SetIsVisible(self.solid.get() != 2)?;
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
@@ -390,6 +400,39 @@ impl Glass {
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         zoom(&self.root, None, 0.96, time)
+    }
+    /// Turn nearly solid, or back. The veil fades in first and the live backdrop goes only once it is
+    /// solid, so nothing flashes; the way back shows the backdrop first. Returns when to call `solid_tick`.
+    pub fn solid(&self, on: bool, time: Duration) -> Result<Option<Instant>> {
+        let now = self.solid.get();
+        if (on && matches!(now, 1 | 2)) || (!on && matches!(now, 0 | 3)) {
+            return Ok(None);
+        }
+        if on {
+            self.veil.SetIsVisible(true)?;
+            fade(&self.veil, if now == 0 { Some(0.0) } else { None }, 1.0, time, Duration::ZERO)?;
+            self.solid.set(1);
+        } else {
+            self.backdrop.SetIsVisible(true)?;
+            fade(&self.veil, None, 0.0, time, Duration::ZERO)?;
+            self.solid.set(3);
+        }
+        Ok(Some(Instant::now() + time))
+    }
+    /// Finish turning solid or back.
+    pub fn solid_tick(&self) -> Result<()> {
+        match self.solid.get() {
+            1 => {
+                self.backdrop.SetIsVisible(false)?;
+                self.solid.set(2);
+            }
+            3 => {
+                self.veil.SetIsVisible(false)?;
+                self.solid.set(0);
+            }
+            _ => {}
+        }
+        Ok(())
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {

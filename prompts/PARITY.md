@@ -106,7 +106,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T21 | Show every tray icon or choose which | partly | choose | todo |
 | T22 | Only hide the Windows taskbar, without ours | new | off | todo |
 | T23 | Hide the taskbar while the island is on a side | new | off | todo |
-| T24 | Bar turns solid when a window is maximised | new | on | todo |
+| T24 | Bar turns solid when a window is maximised | new | on | partly (look.bar_solid; turning solid seen, turning back untested) |
 
 ## Panels (P1 to P5 and P11 in prompt 06, P6 to P10 in prompt 11)
 

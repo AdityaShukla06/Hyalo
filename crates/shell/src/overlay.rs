@@ -145,6 +145,8 @@ pub struct Overlay {
     wall: Option<Layer>,
     /// Painted metal, kept while a metal surface is shown.
     metal: Vec<Layer>,
+    /// The bar is nearly solid: a maximised window touches it.
+    pub solid: bool,
     lens: Lens,
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
@@ -216,6 +218,7 @@ impl Overlay {
             ],
             wall: None,
             metal: vec![],
+            solid: false,
             lens: Lens::new(gfx)?,
             thumbs: Thumbs::new(show),
             thumbs_at: None,
@@ -306,6 +309,22 @@ impl Overlay {
         self.target = None;
         Ok(())
     }
+    /// Turn the bar nearly solid, or back. Returns when to call `solid_tick`.
+    pub fn solidify(&mut self, on: bool, time: Duration) -> Option<Instant> {
+        self.solid = on;
+        let mut when = None;
+        for (_, s) in self.bar.iter().filter(|b| crate::state::part(&b.1.what) != smooth_core::surface::Part::Panels) {
+            if let Ok(Some(t)) = s.glass.solid(on, time) {
+                when = Some(t);
+            }
+        }
+        when
+    }
+    pub fn solid_tick(&self) {
+        for (_, s) in &self.bar {
+            let _ = s.glass.solid_tick();
+        }
+    }
     fn style(&self, w: &What) -> &GlassStyle {
         &self.styles[crate::state::part(w) as usize]
     }
@@ -380,7 +399,16 @@ impl Overlay {
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
+                    let was = crate::state::part(&s.what);
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    // An island that grows into a panel takes the panel's glass, and gives it back.
+                    let now = crate::state::part(&what);
+                    if now != was {
+                        s.glass.style(&self.styles[now as usize], &st.pal_for(&what))?;
+                        let solid = self.solid && now != smooth_core::surface::Part::Panels;
+                        s.glass.solid(solid, Duration::ZERO)?;
+                        s.glass.solid_tick()?;
+                    }
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.
@@ -396,6 +424,10 @@ impl Overlay {
                 }
                 None => {
                     let s = Surface::new(&cx, self.style(&what), size, &what, *r, edge)?;
+                    if self.solid {
+                        s.glass.solid(true, Duration::ZERO)?;
+                        s.glass.solid_tick()?;
+                    }
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {

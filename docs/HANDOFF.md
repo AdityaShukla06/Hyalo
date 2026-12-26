@@ -35,3 +35,23 @@ Not yet tried, each needs the user or real hardware changes:
 4. Changing resolution, scaling or screens, sleep and wake, two screens (one decoder for the same video), and a video the graphics card cannot decode (the processor question).
 5. Formats other than MP4 (MOV, MKV, WebM, WMV, AVI): only MP4 was tried.
 6. Host CPU is 5–6 % of one core at 1080p30; the compositor clock wakes it at 60 Hz. Waking only at the video's rate could lower it.
+
+# Prompt 04 (surfaces, themes, motion): where it stands
+
+## Done
+- `crates/core/src/surface.rs`: sixteen surfaces as a table (frosted, wallpaper glass, clear, liquid, black, pure black, graphite, white, steel, silver, apricot, mint, lavender, sky, aurora, snowfall). Tests: contrast of text and secondary text at least 4.5 to 1 over white, black and busy backgrounds at the lowest tint (this set each surface's tint floor), the rule `base()` (transparency, battery saver, video behind, liquid fallback, recordings), moving surfaces only near the pointer or for 4 s, the solid-bar wait.
+- Config: `look.surface`, `surface_bar`, `surface_panels`, `blur` (100–300 %: Windows' blur cannot be made weaker), `saturation`, `rim`, `corners`, `rate`, `bar_solid`, `video_still`, `hide_capture`, `liquid_recordings`, `general.scale` (70–160 %). Old `glass` and `size` are read once and migrated.
+- Shell: a palette per part (`st.pals`, `State::pal_for`); `Cx.pal`; a glass style per part in `Overlay`; clear and painted (metal) backdrops; extra blur and saturation on live glass; corners on glass and cards; size; the settings preview shows the surface; `--render` takes `surface=`, `bar=`, `panels=`, `corners=`.
+- T24: `Glass::solid` fades a veil in over 200 ms and hides the live backdrop only once solid; back shows the backdrop first. 120 ms wait. Seen turning solid (132 ms) with a maximised window. An island that grows into a panel takes the panel's glass and drops the veil (fixes dark text on dark glass in Start when bar and panels had different surfaces).
+- Pictures: every surface for bar, open island and quick settings over white, dark and busy wallpapers, dark and light, were looked at (contact sheets). All readable.
+
+## Not done yet
+1. I23 hide from capture: the setting exists, `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` on the overlay windows is not wired.
+2. A7 rate: the setting exists; Saver and Balanced-on-battery should shorten and calm the springs in `smooth_motion` (the compositor's rate cannot be limited). Not wired.
+3. A12: twelve prepared accent colours, a wheel and a hex field in the settings row.
+4. A9 fonts: bundle Geist, Inter, Roboto, Noto Sans, Manrope, Nunito (OFL / Apache; check each, CREDITS.md, `fonts` folder beside the exe), load privately with a DirectWrite font set, fall back to Segoe UI Variable; equal-width numbers; Hindi fallback. Memory per font.
+5. Moving surfaces: sheen on metal following the pointer, snow on the island; only near the pointer or 4 s after a change, never on battery saver.
+6. Liquid glass helper (`--glass-host`), two capture ways and two hand-over ways compared, `docs/glass.md`, I24. Big; a session of its own.
+7. Glass over live wallpaper: the switch to the still picture works by `restyle_if_needed`, but without the fade.
+8. Section 6 motion audit, frame times with a busy main thread, idle-draws-nothing proof per surface, GPU numbers.
+9. Polish lines for the new texts; check that the turning-back of the solid bar works (needs a window that stops touching the bar; VS Code maximised kept it solid).

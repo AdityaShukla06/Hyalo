@@ -76,6 +76,9 @@ pub enum Tick {
     /// What an update has left behind can go.
     Clean,
     Save,
+    /// The bar turns solid or back, after a short wait; or finishes doing so.
+    Solid,
+    SolidDone,
     Restyle,
     Display,
     Trim,
@@ -205,6 +208,8 @@ pub struct App {
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
     reached: Vec<isize>,
+    /// Per screen: does a window touch the bar, and since when. For the solid bar.
+    touched: std::collections::HashMap<isize, (bool, Instant)>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
     pub game: bool,
@@ -366,6 +371,7 @@ impl App {
             tray_menu: None,
             covered: vec![],
             reached: vec![],
+            touched: Default::default(),
             revealed: None,
             game: false,
             visible: true,
@@ -775,6 +781,8 @@ impl App {
             Tick::TrayClick => self.tray_click = None,
             Tick::Preview => self.dirty |= topic::VIEW,
             Tick::Live | Tick::LiveEnd | Tick::LiveStill => self.live_tick(t),
+            Tick::Solid => self.solid_bar(),
+            Tick::SolidDone => self.screens.iter().for_each(|s| s.solid_tick()),
             Tick::TrayMenu => self.tray_foreground(true),
         }
     }
@@ -1381,7 +1389,7 @@ impl App {
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         // The live wallpaper pauses when a window is maximised, which only the window's own moves tell.
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered || smooth_core::features::effective(c, "wallpaper.video"), Relaxed);
+        wins::FOLLOW.store(c.bar.hide == Hide::Covered || c.look.bar_solid || smooth_core::features::effective(c, "wallpaper.video"), Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1477,8 +1485,13 @@ impl App {
         self.reached.clear();
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
-            if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
+            let touch = (self.st.cfg.bar.hide == Hide::Covered || self.st.cfg.look.bar_solid) && self.st.wins.iter().any(reaches);
+            if self.st.cfg.bar.hide == Hide::Covered && touch {
                 self.reached.push(s.m.id);
+            }
+            let was = self.touched.get(&s.m.id).map(|t| t.0);
+            if was != Some(touch) {
+                self.touched.insert(s.m.id, (touch, Instant::now()));
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
@@ -1518,6 +1531,30 @@ impl App {
         self.covered = covered;
         self.aside();
         self.live_update();
+        self.solid_bar();
+    }
+    /// The bar turns nearly solid where a window touches it, after a short wait so that quick switching
+    /// does not flicker, and back when it leaves.
+    fn solid_bar(&mut self) {
+        let on = self.st.cfg.look.bar_solid;
+        let time = if self.motion.reduced { Duration::ZERO } else { Duration::from_millis(smooth_core::surface::SOLID_FADE_MS) };
+        let mut wait: Option<u64> = None;
+        let mut done: Option<Instant> = None;
+        for s in &mut self.screens {
+            let (touch, since) = self.touched.get(&s.m.id).copied().unwrap_or((false, Instant::now()));
+            let ms = since.elapsed().as_millis() as u64;
+            match smooth_core::surface::solid_bar(on, touch, ms) {
+                Some(want) if want != s.solid => done = s.solidify(want, time).or(done),
+                Some(_) => {}
+                None => wait = Some(wait.unwrap_or(u64::MAX).min(smooth_core::surface::SOLID_WAIT_MS - ms)),
+            }
+        }
+        if let Some(ms) = wait {
+            self.after(Tick::Solid, ms.max(1));
+        }
+        if let Some(t) = done {
+            self.after(Tick::SolidDone, t.saturating_duration_since(Instant::now()).as_millis() as u64 + 1);
+        }
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
