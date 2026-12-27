@@ -75,3 +75,18 @@ Release build, `--try`, a fresh `HYALO_HOME`, 60 s after 15 s to settle (shorter
 - The clipboard history, the shelf and the phone add nothing measurable at idle: both runs are at or below those after
   prompt 10. The phone server is off by default and has no thread, socket or timer until its panel opens.
 - Processor time at idle with the defaults is still over the 1 % budget, as before this prompt (the bar's live stats).
+
+## After prompt 12 (2026-12-27)
+
+Release build, `--try`, a fresh `HYALO_HOME`, 60 s after 15 s to settle.
+
+| Run | PWS med MB | PWS max MB | Priv med MB | Priv max MB | CPU med % | CPU max % | Listening ports | Tiles pipe |
+|---|---|---|---|---|---|---|---|---|
+| Idle, defaults | 23.8 | 24.9 | 34.7 | 36.6 | 3.07 | 7.91 | none | open |
+| Idle, every new feature off | 18.5 | 18.6 | 30.1 | 30.1 | 0 | 0 | none | none |
+
+- The pipe of the live tiles is open by default and adds nothing measurable: its thread waits in the kernel.
+- Off, there is no pipe (`\.\pipe\` listed) and no port; 0.7 MB over prompt 11, still under the fork's 21.6 MB.
+- `hyaloctl` with Hyalo closed: `push` 8 ms, `run` adds 30 ms, `hook` 17 ms (medians of 40 and 20 runs).
+- 10,000 random lines over 20 connections (`--drill tiles`): the interface's timers came as on time as without
+  them (median 10.2 ms late against 11.3 ms, Windows' timer steps), the board stayed at 20 tiles.

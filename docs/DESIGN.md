@@ -349,6 +349,46 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
+## Live tiles and agents (prompt 12)
+
+Scripts, builds and coding agents tell the island how they are doing through a named pipe; `hyaloctl`
+(`crates/ctl`) is the small console program that talks to it. It is a program of its own because `hyalo.exe` is a
+window program: a terminal would not wait for it, and its output would be lost. Its Windows calls come from
+`platform`, so `unsafe` stays where it belongs. Usage and examples: [tiles.md](tiles.md).
+
+- **The pipe** (`platform/pipe.rs`). Open while live tiles are on, or while agents are shown and a tool or an own
+  agent is connected; otherwise it does not exist. One thread waits for every connection at once with overlapped
+  I/O and sleeps while nothing comes. The security descriptor is set explicitly, `O:<SID>G:<SID>D:P(D;;GA;;;NU)(A;;GA;;;<SID>)`:
+  owned by the user, network logons denied, the user allowed and nobody else; remote clients are refused
+  (`PIPE_REJECT_REMOTE_CLIENTS`), and the first instance is made with `FILE_FLAG_FIRST_PIPE_INSTANCE`, so a pipe
+  of the same name made by someone else is noticed. `hyaloctl` checks that the pipe's owner is the user before it
+  writes. Checked: a token of the same user with its user SID made deny-only is refused.
+- **Lines** (`core/tiles.rs`). One JSON object per line with `"v": 1`, at most 8 KB; cut, rate-limited (20 a
+  second per connection) and parsed on the pipe's thread, so garbage never wakes the interface. Text is data:
+  control and invisible characters go, titles are cut at 80 characters and details at 160, a link must be plain
+  `https://` and is opened only by a click. A client that connects between two instances of the pipe gets
+  `ERROR_PIPE_CONNECTED` instead of a pending wait; that is a connection too (it was lost once, in a drill).
+- **The board** decides what shows: needs an answer, failed, running, done, stopped, resting agents; at most 20
+  tiles, the oldest finished one making room. A finished tile leaves after the time set, a failed one only after
+  it was seen, a command whose connection broke says "stopped" for 30 seconds, one without news turns grey and
+  then leaves. Nothing ticks: `Board::next` says when the next of these happens, and one timer waits for it.
+  The time shown is repainted once a second only while a running tile is on screen.
+- **Moving.** A ring in the island and a bar in the list (`compose/meter.rs`, `Gauge`), shapes of the compositor:
+  a new value springs from where the last one is, and "not known" is a short piece going slowly round or back
+  and forth, one animation started once. Every state has a shape and a word, never only a colour.
+- **Agents.** Hooks run `hyaloctl hook <tool>`, which turns the tool's own payload into a line (`tiles::hook`),
+  prints nothing and always ends with success within 100 ms. T3 Code's threads, read from its database as before,
+  go through the same board. The pipe tells which process connected; the processes above it, up to Explorer
+  (which starts nearly everything), are kept for each agent, and a click brings forward the first of them with a
+  window, else the window that was in front when the agent was first heard. Notices are kept back while the
+  agent's own window (found that way, not guessed) is in front.
+- **Hooks in other programs' settings** (`core/hookfile.rs`). Added and removed by editing the text: a small JSON
+  parser that knows where each value starts and ends, and for Hermes the `hooks:` block of its YAML read line by
+  line. What connecting created is written down (`hooks.json`); disconnecting removes exactly that, also from a
+  file edited since, and a file not touched since comes back from its copy, byte for byte. Anything that does not
+  parse is left alone. `hyalo --hooks` drives the same functions for checks, only with `HYALO_TOOLS_HOME`
+  pointing at copies.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -454,6 +494,7 @@ In `%LOCALAPPDATA%\Hyalo` (or the folder in `HYALO_HOME`):
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
+| `hooks.json` | which coding tools are connected, and what connecting created in their settings |
 | `crash.txt` | the last panic, if there was one; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.

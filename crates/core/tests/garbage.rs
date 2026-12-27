@@ -223,3 +223,51 @@ fn names_from_outside() {
         assert!(c != "." && c != "..");
     });
 }
+
+#[test]
+fn tile_lines_and_hooks() {
+    use smooth_core::tiles::{self, Board, Times, Tool};
+    let mut b = Board::default();
+    let mut n = 0u64;
+    feed(
+        &[
+            r#"{"v":1,"op":"push","id":"deploy","title":"Deploying","detail":"Uploading","progress":0.4,"link":"https://x.dev/run/1"}"#,
+            r#"{"v":1,"op":"done","id":"deploy","status":"failed","detail":"Exit code 3"}"#,
+            r#"{"v":1,"op":"agent","tool":"claude","session":"s1","state":"permission","project":"Hyalo","doing":"Bash","ppid":4}"#,
+            r#"{"v":1,"op":"run","id":"run-1","title":"cargo test"}"#,
+        ],
+        |s| {
+            n += 1;
+            if let Ok(m) = tiles::parse(s) {
+                b.apply(n % 3, m, n, n % 2 == 0);
+            }
+            b.tick(n * 97, &Times::default());
+            assert!(b.tiles.len() <= tiles::MAX_TILES);
+        },
+    );
+    feed(
+        &[
+            r#"{"session_id":"abc","cwd":"D:\p\HYALO","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"cargo test"}}"#,
+            r#"{"conversationId":"c1","workspacePaths":["C:\code"],"hookEventName":"Stop","terminationReason":"ERROR"}"#,
+            r#"{"hook_event_name":"on_session_end","session_id":"s","extra":{"completed":true}}"#,
+        ],
+        |s| {
+            for t in Tool::ALL {
+                if let Some(said) = tiles::hook(t, s, 1) {
+                    // What a hook makes is always a line that is taken back as it was.
+                    let line = tiles::Msg::Agent(said).line();
+                    assert!(tiles::parse(&line).is_ok(), "{line}");
+                }
+            }
+        },
+    );
+    feed(&["{\n  \"hooks\": {\n    \"Stop\": [\n      {\"hooks\": [{\"type\": \"command\", \"command\": \"say\"}]}\n    ]\n  }\n}\n", "hooks:\n  pre_tool_call:\n    - command: \"a.sh\"\n"], |s| {
+        for t in Tool::ALL {
+            if let Ok((after, _, made)) = smooth_core::hookfile::connect(t, s, "C:/h/hyaloctl.exe hook claude") {
+                // Whatever went in comes out again.
+                let back = smooth_core::hookfile::disconnect(t, &after, &made).unwrap().unwrap_or(after.clone());
+                assert!(!smooth_core::hookfile::connected(t, &back), "{t:?}\n{s:?}\n{back}");
+            }
+        }
+    });
+}

@@ -169,12 +169,12 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| D1 | Show what AI agents are doing and when one needs me | partly | on | todo |
-| D2 | Say when one finishes | partly | on | todo |
-| D3 | Connect button for Claude Code, Codex, Antigravity and Hermes, with backup and clean removal | new | | todo |
-| D4 | Own agents by name | new | | todo |
-| D5 | Live tiles for any script or build | new | on | todo |
-| D6 | Agents tab, click brings the terminal forward | new | on | todo |
+| D1 | Show what AI agents are doing and when one needs me | partly | on | done (alerts.agents, agents.say): the island shows the most important tile, a notice when one needs you; checked live with hooks run like Claude Code runs them; T3 Code's threads through the same board |
+| D2 | Say when one finishes | partly | on | done (agents.finished): checked live; kept back while its own window is in front |
+| D3 | Connect button for Claude Code, Codex, Antigravity and Hermes, with backup and clean removal | new | | done (agents.connect): lines shown first, copy kept, only our lines added and removed by editing the text; connect and disconnect checked on copies of this PC's real files (byte for byte back), edited and broken files; Antigravity has no "waits for you" event and says so; Codex asks to trust hooks, Hermes asks per hook; no tool documents a lowest version except Claude Code (1.0.38). The buttons themselves wait for a hand check |
+| D4 | Own agents by name | new | | done (agents.own): lines for PowerShell, Python and Node; only listed names are heard |
+| D5 | Live tiles for any script or build | new | on | done (agents.tiles, tiles.done_seconds, tiles.grey_minutes, tiles.leave_minutes, tiles.path, tiles.test): hyaloctl run, push, ask, done, clear; exit codes, output, input and Ctrl+C checked against the bare commands; 10,000 random lines without a crash or a late timer; pipe refused to a token without this user |
+| D6 | Agents tab, click brings the terminal forward | new | on | done (agents.tab): window of the nearest process behind the hooks, else the one in front when the session began; checked live with the fallback; a Windows Terminal window found through the processes waits for a hand check |
 
 ## Keys (prompt 02, every prompt adds to it)
 

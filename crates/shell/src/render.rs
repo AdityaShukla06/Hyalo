@@ -174,7 +174,7 @@ fn tile_scene(st: &mut State, which: &str) {
     };
     match which {
         "one" => push(b, "deploy", "Deploying", "Uploading files", Some(0.4), 125_000),
-        "unknown" => push(b, "train", "Training the model", "Epoch 3 of 10", None, 754_000),
+        "unknown" => push(b, "train", "Training the model", "Epoch 3 of 10", None, 154_000),
         "done" => {
             push(b, "test", "cargo test", "", None, 49_000);
             done(b, "test", Status::Ok, None, 1000);
@@ -191,7 +191,7 @@ fn tile_scene(st: &mut State, which: &str) {
             push(b, "build", "cargo build --release", "", None, 73_000);
             done(b, "build", Status::Failed, Some("Exit code 101"), 1000);
             push(b, "deploy", "Deploying", "Uploading files", Some(0.62), 125_000);
-            push(b, "train", "Training the model", "Epoch 3 of 10", None, 754_000);
+            push(b, "train", "Training the model", "Epoch 3 of 10", None, 154_000);
             agent(b, "codex", "c1", Event::Working, "website", "apply_patch", 61_000);
             push(b, "test", "npm test", "", None, 31_000);
             done(b, "test", Status::Ok, None, 2000);

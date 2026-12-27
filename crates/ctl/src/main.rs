@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 
 const HELP: &str = "hyaloctl: show live progress in the Hyalo island
 
-  hyaloctl run [--id ID] [--title TEXT] -- COMMAND [ARGS...]
+  hyaloctl run [--id ID] [--title TEXT] [--after SECONDS] -- COMMAND [ARGS...]
       Runs the command as it would run without hyaloctl: input, output, colours and Ctrl+C
-      go through unchanged, and hyaloctl ends with the command's exit code.
+      go through unchanged, and hyaloctl ends with the command's exit code. With --after, the
+      tile shows only if the command is still running after that many seconds.
   hyaloctl push --id ID [--title TEXT] [--detail TEXT] [--progress 0..1|unknown] [--link https://...]
   hyaloctl ask  --id ID [--title TEXT] [--detail TEXT]
   hyaloctl done --id ID [--status ok|failed|stopped] [--detail TEXT]
@@ -203,10 +204,39 @@ fn run(args: &[String]) -> ExitCode {
     let started = Instant::now();
     let id = get("id").unwrap_or_else(|| format!("run-{}", std::process::id()));
     let title = get("title").unwrap_or_else(|| command.join(" "));
-    let mut link = pipe::name().and_then(|n| pipe::connect(&n, BUSY_MS));
-    if let Some(c) = &mut link {
-        if !c.line(&Msg::Run { id: id.clone(), title: tiles::clean(&title, tiles::MAX_TITLE) }.line()) {
-            link = None;
+    let after = match get("after").map(|a| a.parse::<f32>()) {
+        None => 0.0,
+        Some(Ok(a)) if (0.0..=86_400.0).contains(&a) => a,
+        Some(_) => {
+            eprintln!("hyaloctl: --after takes seconds, such as 20\n\n{HELP}");
+            return ExitCode::from(2);
+        }
+    };
+    // The connection stays open while the command runs: if hyaloctl is killed, the tile says "stopped".
+    let link = std::sync::Arc::new(std::sync::Mutex::new(pipe::name().and_then(|n| pipe::connect(&n, BUSY_MS))));
+    let shown = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let announce = {
+        let (link, shown, run) = (link.clone(), shown.clone(), Msg::Run { id: id.clone(), title: tiles::clean(&title, tiles::MAX_TITLE) }.line());
+        move || {
+            let mut l = link.lock().unwrap();
+            if l.as_mut().is_some_and(|c| c.line(&run)) {
+                shown.store(true, std::sync::atomic::Ordering::SeqCst);
+            } else {
+                *l = None;
+            }
+        }
+    };
+    let (stop, quiet) = std::sync::mpsc::channel::<()>();
+    if link.lock().unwrap().is_some() {
+        if after <= 0.0 {
+            announce();
+        } else {
+            // Only a command that takes its time gets a tile.
+            std::thread::spawn(move || {
+                if quiet.recv_timeout(Duration::from_secs_f32(after)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    announce();
+                }
+            });
         }
     }
     let spawn = |p: &std::ffi::OsStr| Command::new(p).args(&command[1..]).spawn();
@@ -222,14 +252,17 @@ fn run(args: &[String]) -> ExitCode {
         Err(e) => {
             // As a shell would say it.
             eprintln!("hyaloctl: {program}: {e}");
-            if let Some(c) = &mut link {
+            let _ = stop.send(());
+            if let Some(c) = link.lock().unwrap().as_mut().filter(|_| shown.load(std::sync::atomic::Ordering::SeqCst)) {
                 c.line(&Msg::Done { id, status: Status::Failed, detail: Some(format!("Could not start: {e}")) }.line());
             }
             return ExitCode::from(127);
         }
     };
     let ms = started.elapsed().as_millis() as u64;
-    if let Some(c) = &mut link {
+    let _ = stop.send(());
+    let mut guard = link.lock().unwrap();
+    if let Some(c) = guard.as_mut().filter(|_| shown.load(std::sync::atomic::Ordering::SeqCst)) {
         let ctrl_c = code as u32 == 0xC000013A;
         let (status, detail) = match code {
             0 => (Status::Ok, None),
@@ -242,7 +275,7 @@ fn run(args: &[String]) -> ExitCode {
             let _ = writeln!(e, "hyaloctl: {mark} {}", tiles::verdict(code, ms));
         }
     }
-    drop(link);
+    drop(guard);
     // The exact code, also one that does not fit into a byte.
     std::process::exit(code as i32)
 }

@@ -47,7 +47,7 @@ pub fn start(link: &Link) -> Result<Server, String> {
     let serve = pipe::serve(&name, move |e| match e {
         pipe::Event::Open(id, pid) => {
             // The processes behind it, while the first of them is surely still there.
-            let chain = (pid != 0).then(|| wins::ancestry(pid));
+            let chain = (pid != 0).then(|| below_shell(wins::ancestry(pid)));
             conns.insert(id, Conn { lines: Lines::default(), gate: Gate::new(ms()), pid, chain, runs: false });
         }
         pipe::Event::Data(id, bytes) => {
@@ -63,7 +63,7 @@ pub fn start(link: &Link) -> Result<Server, String> {
                         // The client was gone before we could look: its parent, as it said, is the place to start.
                         let mut ch = c.chain.clone().unwrap_or_default();
                         if ch.len() <= 1 && s.ppid != 0 && s.ppid != c.pid {
-                            ch = wins::ancestry(s.ppid);
+                            ch = below_shell(wins::ancestry(s.ppid));
                         }
                         Some(ch)
                     }
@@ -84,6 +84,16 @@ pub fn start(link: &Link) -> Result<Server, String> {
     })
     .map_err(|e| if e.code() == windows::Win32::Foundation::ERROR_ACCESS_DENIED.to_hresult() { tr("Another copy of Hyalo has the pipe already.").to_string() } else { e.message() })?;
     Ok(Server { _serve: serve })
+}
+
+/// The processes up to, not including, Explorer: it starts nearly everything, so its windows say nothing about
+/// where an agent runs.
+fn below_shell(chain: Vec<u32>) -> Vec<u32> {
+    let shell = |p: &u32| {
+        let exe = wins::exe_of(*p).to_ascii_lowercase();
+        exe.ends_with("\\explorer.exe") || exe.ends_with("\\services.exe") || exe.ends_with("\\svchost.exe") || exe.ends_with("\\sihost.exe")
+    };
+    chain.into_iter().take_while(|p| !shell(p)).collect()
 }
 
 /// Where `hyaloctl.exe` is: beside this program.
@@ -416,6 +426,36 @@ pub fn test_tile() {
             c.line(&tiles::Msg::Done { id: "hyalo-test".into(), status: tiles::Status::Ok, detail: Some(tr("Everything works").into()) }.line());
         }
     });
+}
+
+/// `hyalo --hooks plan|connect|disconnect|state <tool>`: the buttons of the settings, for checks on copies of real
+/// files. Refuses to run unless `HYALO_TOOLS_HOME` is set, so the real settings are never touched this way.
+pub fn check(what: &str, tool: &str) {
+    if !tests() {
+        eprintln!("HYALO_TOOLS_HOME must point at a folder of copies; the real files are only changed from the settings.");
+        std::process::exit(2);
+    }
+    let Some(t) = Tool::from_key(tool) else {
+        eprintln!("tool: claude, codex, antigravity or hermes");
+        std::process::exit(2);
+    };
+    let r = match what {
+        "state" => {
+            println!("{:?}", look(t).conn);
+            Ok(())
+        }
+        "plan" => plan(t).map(|p| {
+            println!("{}", p.file.display());
+            p.added.iter().for_each(|a| println!("{a}"));
+        }),
+        "connect" => plan(t).and_then(|p| apply(&p)),
+        "disconnect" => disconnect(t),
+        _ => Err("plan, connect, disconnect or state".into()),
+    };
+    if let Err(e) = r {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
 }
 
 #[cfg(test)]

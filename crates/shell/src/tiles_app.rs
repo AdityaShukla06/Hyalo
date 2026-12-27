@@ -62,6 +62,10 @@ impl App {
                     tiles::Msg::Agent(s) => Some(format!("{}:{}", s.tool, s.session)),
                     _ => None,
                 };
+                let tile = match &m {
+                    tiles::Msg::Push { id, .. } | tiles::Msg::Done { id, .. } | tiles::Msg::Clear { id } => Some(id.clone()),
+                    _ => id.clone(),
+                };
                 let news = self.st.tiles.board.apply(from, m, now, c.tiles.say);
                 if let (Some(id), Some(chain)) = (id, chain) {
                     if self.st.tiles.board.get(&id).is_some() {
@@ -73,6 +77,13 @@ impl App {
                     }
                 }
                 self.st.tiles.homes.retain(|k, _| self.st.tiles.board.get(k).is_some());
+                // A question that was answered is not worth saying any more.
+                if let Some(id) = &tile {
+                    if self.st.tiles.board.get(id).is_none_or(|t| t.state != S::Asks) {
+                        self.st.untoast(|t| t.to == To::Tile(id.clone()));
+                        self.dirty |= topic::NOTES;
+                    }
+                }
                 if let Some(n) = news {
                     self.tile_news(n);
                 }
@@ -110,9 +121,10 @@ impl App {
                 return;
             }
         }
-        // Looking at it already.
+        // Looking at it already: only when its window is known from its own processes, not guessed.
         let front = wins::foreground();
-        if agent.is_some() && self.tile_window(&id).is_some_and(|w| wins::root_owner(w) == wins::root_owner(front)) {
+        let surely = self.st.tiles.homes.get(&id).and_then(|h| wins::window_of(&h.0));
+        if agent.is_some() && surely.is_some_and(|w| wins::root_owner(w) == wins::root_owner(front)) {
             return;
         }
         if agent.is_some_and(|a| a.tool == tiles::T3) && self.st.t3().is_some_and(|a| self.st.owner.get(&self.st.active) == Some(&a.id)) {
@@ -167,7 +179,7 @@ impl App {
 
     /// The window of an agent's tile: the first of the processes behind its hooks with a window, else the
     /// window that was in front when it was first heard, if it is still there.
-    fn tile_window(&self, id: &str) -> Option<isize> {
+    pub fn tile_window(&self, id: &str) -> Option<isize> {
         let (chain, front) = self.st.tiles.homes.get(id)?;
         wins::window_of(chain).or_else(|| (*front != 0 && wins::exists(*front)).then_some(*front))
     }

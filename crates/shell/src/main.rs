@@ -60,7 +60,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
-    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") || args.iter().any(|a| a == "--probe-idle") {
+    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version" | "--hooks") || args.iter().any(|a| a == "--probe-idle") {
         // A program without a console can still write to the one it was started from.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
@@ -107,6 +107,8 @@ fn main() {
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
         "--claude-statusline" => install::claude_line(),
+        // For checks on copies only: refuses unless HYALO_TOOLS_HOME points somewhere else than the real files.
+        "--hooks" => tiles::check(arg(1), arg(2)),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {

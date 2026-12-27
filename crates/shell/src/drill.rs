@@ -23,6 +23,9 @@ pub enum Kind {
     /// Live tiles through the pipe as any client sends them: one, four, the open list, then 10,000 random lines
     /// while the interface's timers are timed for lateness (D5).
     Tiles,
+    /// An agent told about by its hooks from outside (`hyaloctl hook claude`): waits for it to ask, looks at the
+    /// notice, finds its window and brings it forward, then waits for its turn to end (D1, D2, D6).
+    Agents,
 }
 impl Kind {
     pub fn parse(s: &str) -> Option<Kind> {
@@ -31,6 +34,7 @@ impl Kind {
             "switcher" => Some(Kind::Switcher),
             "pour" => Some(Kind::Pour),
             "tiles" => Some(Kind::Tiles),
+            "agents" => Some(Kind::Agents),
             _ => None,
         }
     }
@@ -83,6 +87,7 @@ impl App {
             Kind::Switcher => self.switcher_drill(&mut d),
             Kind::Pour => self.pour_drill(&mut d),
             Kind::Tiles => self.tiles_drill(&mut d),
+            Kind::Agents => self.agents_drill(&mut d),
         };
         match next {
             Some(ms) => {
@@ -664,6 +669,91 @@ impl App {
                 d.log.push(format!("visuals after: {} (before {})", self.visuals(), d.base.0));
                 None
             }
+        }
+    }
+}
+
+impl App {
+    fn agents_drill(&mut self, d: &mut Drill) -> Option<u64> {
+        use smooth_core::tiles::State as S;
+        let step = d.step;
+        d.step += 1;
+        let agent = || self.st.tiles.board.tiles.iter().find(|t| t.id.starts_with("claude:")).cloned();
+        let toast = |a: &App| a.st.toast().map(|t| format!("{} | {}", t.note.title, t.note.body));
+        match step {
+            0 => {
+                d.log.push(format!("{} {}, drill: agents; pipe {}", smooth_core::APP, env!("CARGO_PKG_VERSION"), if self.tiles_pipe.is_some() { "open" } else { "closed" }));
+                d.t0 = Instant::now();
+                Some(250)
+            }
+            // Waiting for the agent to ask, at most 30 s.
+            1 => match agent() {
+                Some(t) if t.state == S::Asks => {
+                    d.log.push(format!("asks after {} ms: {} | {}", d.t0.elapsed().as_millis(), crate::views::tiles::title(&t), crate::views::tiles::line(&self.st, &t, crate::tiles::ms())));
+                    d.log.push(format!("notice: {}", toast(self).unwrap_or("(none)".into())));
+                    d.log.push(format!("in the island first: {:?}", self.st.island_tiles().first().map(|t| t.id.clone())));
+                    match self.tile_window(&t.id) {
+                        Some(w) => {
+                            let w = smooth_platform::wins::root_owner(w);
+                            d.log.push(format!("its window: {:?} of {}", smooth_platform::wins::title(w), smooth_platform::wins::exe_of(smooth_platform::wins::pid(smooth_platform::util::hwnd(w)))));
+                            d.seed = w as u64;
+                        }
+                        None => d.log.push("its window: NOT FOUND".into()),
+                    }
+                    Some(600)
+                }
+                _ if d.t0.elapsed() < Duration::from_secs(30) => {
+                    d.step = 1;
+                    Some(250)
+                }
+                _ => {
+                    d.log.push("no agent asked within 30 s".into());
+                    None
+                }
+            },
+            2 => {
+                d.t0 = Instant::now();
+                Some(250)
+            }
+            // Waiting for its turn to end.
+            3 => match agent() {
+                Some(t) if matches!(t.state, S::Done | S::Idle) => {
+                    d.log.push(format!("finished after {} ms; notice: {}", d.t0.elapsed().as_millis(), toast(self).unwrap_or("(none)".into())));
+                    // Now the click on its row.
+                    let at = self.keyboard();
+                    self.tile_open(t.id.clone(), at);
+                    let front = smooth_platform::wins::root_owner(smooth_platform::wins::foreground());
+                    d.log.push(format!("after the click the window in front is its window: {}", front as u64 == d.seed));
+                    Some(500)
+                }
+                _ if d.t0.elapsed() < Duration::from_secs(30) => {
+                    d.step = 3;
+                    Some(250)
+                }
+                _ => {
+                    d.log.push("the turn did not end within 30 s".into());
+                    None
+                }
+            },
+            4 => {
+                d.t0 = Instant::now();
+                Some(250)
+            }
+            5 => match agent() {
+                None => {
+                    d.log.push(format!("session over: the tile went after {} ms", d.t0.elapsed().as_millis()));
+                    None
+                }
+                Some(_) if d.t0.elapsed() < Duration::from_secs(30) => {
+                    d.step = 5;
+                    Some(250)
+                }
+                Some(_) => {
+                    d.log.push("the session did not end within 30 s".into());
+                    None
+                }
+            },
+            _ => None,
         }
     }
 }

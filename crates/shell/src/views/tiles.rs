@@ -96,7 +96,8 @@ pub fn mark(ui: &mut Ui, t: &Tile, r: Rect, key: &str, now: u64) {
             let fill = if stale { c.faint } else { c.accent };
             ui.out.gauges.push(GaugeWant { key: key.into(), r: sq.inset(1.0, 1.0), ring: true, at: t.progress, fill, track: c.track });
         }
-        S::Asks => sign(ui, g::HELP, c.warn, smooth_core::color::Color::BLACK.alpha(0.85)),
+        // The warning colour is bright on dark glass and deep on light glass: the mark takes the other end.
+        S::Asks => sign(ui, g::HELP, c.warn, if c.dark { smooth_core::color::Color::BLACK.alpha(0.85) } else { smooth_core::color::Color::WHITE }),
         S::Failed => sign(ui, g::CLOSE, c.bad, smooth_core::color::Color::WHITE),
         S::Done => sign(ui, g::CHECK, c.good, smooth_core::color::Color::WHITE),
         S::Stopped => {
