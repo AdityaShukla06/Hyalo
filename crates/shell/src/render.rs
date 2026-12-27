@@ -153,6 +153,54 @@ static DOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 static SCENE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// The layout decision, as a fresh install has it: the island on its own, no stat pills on the bar.
+/// Live tiles and agents as they might be on a busy afternoon (D1, D5, D6).
+fn tile_scene(st: &mut State, which: &str) {
+    use smooth_core::tiles::{Event, Msg as M, Need, Progress, Said, Status};
+    let now = crate::tiles::ms();
+    let b = &mut st.tiles.board;
+    let push = |b: &mut smooth_core::tiles::Board, id: &str, title: &str, detail: &str, p: Option<f32>, ago: u64| {
+        b.apply(1, M::Push { id: id.into(), title: Some(title.into()), detail: Some(detail.into()), progress: Some(p.map_or(Progress::Unknown, Progress::At)), link: None }, now - ago, false);
+    };
+    let agent = |b: &mut smooth_core::tiles::Board, tool: &str, session: &str, e: Event, project: &str, doing: &str, ago: u64| {
+        let s = |e| M::Agent(Said { tool: tool.into(), session: session.into(), event: e, project: project.into(), doing: doing.into(), said: "cargo test --workspace".into(), ppid: 0 });
+        b.apply(1, s(Event::Start), now - ago - 1000, false);
+        b.apply(1, s(Event::Working), now - ago, false);
+        if e != Event::Working {
+            b.apply(1, s(e), now - 1000, false);
+        }
+    };
+    let done = |b: &mut smooth_core::tiles::Board, id: &str, s: Status, detail: Option<&str>, ago: u64| {
+        b.apply(1, M::Done { id: id.into(), status: s, detail: detail.map(String::from) }, now - ago, false);
+    };
+    match which {
+        "one" => push(b, "deploy", "Deploying", "Uploading files", Some(0.4), 125_000),
+        "unknown" => push(b, "train", "Training the model", "Epoch 3 of 10", None, 754_000),
+        "done" => {
+            push(b, "test", "cargo test", "", None, 49_000);
+            done(b, "test", Status::Ok, None, 1000);
+        }
+        "agent" => agent(b, "claude", "s1", Event::Working, "HYALO", "Bash", 192_000),
+        "three" => {
+            push(b, "deploy", "Deploying", "Uploading files", Some(0.62), 125_000);
+            push(b, "build", "cargo build --release", "", None, 73_000);
+            done(b, "build", Status::Failed, Some("Exit code 101"), 1000);
+            agent(b, "claude", "s1", Event::Asks(Need::Permission), "HYALO", "Bash", 240_000);
+        }
+        _ => {
+            agent(b, "claude", "s1", Event::Asks(Need::Permission), "HYALO", "Bash", 240_000);
+            push(b, "build", "cargo build --release", "", None, 73_000);
+            done(b, "build", Status::Failed, Some("Exit code 101"), 1000);
+            push(b, "deploy", "Deploying", "Uploading files", Some(0.62), 125_000);
+            push(b, "train", "Training the model", "Epoch 3 of 10", None, 754_000);
+            agent(b, "codex", "c1", Event::Working, "website", "apply_patch", 61_000);
+            push(b, "test", "npm test", "", None, 31_000);
+            done(b, "test", Status::Ok, None, 2000);
+            agent(b, "hermes", "h1", Event::Done, "notes", "", 400_000);
+            push(b, "sync", "Backing up photos", "1,204 of 3,000", Some(0.4), 1_500_000);
+        }
+    }
+}
+
 fn on_its_own(st: &mut State) {
     st.cfg.island.alone = true;
     st.cfg.bar.order.retain(|i| !smooth_core::island::pill_stat(*i) && *i != Island::Wallpaper && *i != Island::Github);
@@ -311,6 +359,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = if clips { Tab::Stash } else { Tab::Files };
             st.cfg.island.last_tab = if clips { smooth_core::config::CardTab::Clips } else { smooth_core::config::CardTab::Files };
             What::Home
+        }
+        // Live tiles in the resting island: `island-tiles-<one|unknown|done|agent|three>`, and the open list.
+        n if n.starts_with("island-tiles") => {
+            on_its_own(st);
+            (st.track, st.agents) = (None, None);
+            st.events.clear();
+            st.timer = None;
+            st.cfg.alerts.agents = Agents::All;
+            let which = n.strip_prefix("island-tiles-").unwrap_or("open");
+            tile_scene(st, which);
+            if which == "open" {
+                st.cfg.island.open_size = 140.0;
+                st.tab = Tab::Agents;
+                st.cfg.island.last_tab = smooth_core::config::CardTab::Agents;
+                What::Home
+            } else {
+                What::Island(Island::Pill)
+            }
         }
         "island-open" | "island-open-idle" | "island-controls" | "island-today" | "island-notch-open" => {
             on_its_own(st);
@@ -675,8 +741,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 match mode {
                     "toast" => toast(st),
-                    "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
-                    "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
+                    "agent" => {
+                        st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]);
+                        st.tiles.board.t3(&[agent("Dark theme for the settings", Phase::Working)], 0);
+                        st.tiles.board.t3(st.agents.as_ref().unwrap(), crate::tiles::ms());
+                    }
+                    "agents" => {
+                        st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]);
+                        st.tiles.board.t3(st.agents.as_ref().unwrap(), crate::tiles::ms() - 95_000);
+                    }
                     "code" => {}
                     "volume" => {
                         st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Volume, "", "", Some(0.5), Said::Plain));
@@ -918,6 +991,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some(m) = &out.meter {
             smooth_compose::meter::still(p, m.r, &m.look, m.at, m.fill, m.track, m.playing);
         }
+        for g in &out.gauges {
+            views::tiles::still(p, g);
+        }
         if let Some((r, q)) = out.ring {
             p.stroke(r, q, 2.0, pal.accent);
         }
@@ -963,6 +1039,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
                 ui.c = pal;
                 views::body(&mut ui, w);
                 let o = ui.out;
+                for g in &o.gauges {
+                    views::tiles::still(p, g);
+                }
                 if let Some((r, q)) = o.ring {
                     p.stroke(r, q, 2.0, pal.accent);
                 }

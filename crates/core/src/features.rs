@@ -438,7 +438,12 @@ macro_rules! num {
         (|c: &Config| Value::Num(c.$($p).+), |c: &mut Config, v: &Value| if let Value::Num(x) = v { c.$($p).+ = *x })
     };
 }
-/// An island on the bar.
+/// A whole number shown on a slider.
+macro_rules! n32 {
+    ($($p:ident).+) => {
+        (|c: &Config| Value::Num(c.$($p).+ as f32), |c: &mut Config, v: &Value| if let Value::Num(x) = v { c.$($p).+ = x.round().max(0.0) as u32 })
+    };
+}
 /// A number kept as a fraction and shown in percent; `base` is the value at 100 % for those that start there.
 macro_rules! pct {
     ($($p:ident).+, $base:expr) => {
@@ -1539,12 +1544,59 @@ pub static ALL: &[Feature] = &[
         .parity(&["I25"])
         .words("meeting zoom teams"),
     // Agents.
-    f("alerts.agents", Agents, "Agents", "Agents in the island", "Says what your AI agents are doing: only when one needs you, or also when one is done.")
-        .choice(&[("off", "Off"), ("needed", "When needed"), ("all", "Also when done")], "off")
+    f("alerts.agents", Agents, "Agents", "Agents in the island", "Shows what your coding agents are doing: only when one needs you, or also while they work and when they finish.")
+        .choice(&[("off", "Off"), ("needed", "When one needs me"), ("all", "Also while they work")], "all")
         .io(e!(alerts.agents))
         .off(Def::P("off"))
-        .parity(&["D1", "D2"])
-        .words("t3 code claude codex"),
+        .parity(&["D1"])
+        .words("t3 code claude codex antigravity hermes needs answer permission"),
+    f("agents.finished", Agents, "Agents", "Say when one finishes", "A notice when an agent finishes its turn, or stops because of an error.")
+        .switch(true)
+        .io(b!(tiles.finished))
+        .feature()
+        .needs(&["alerts.agents"])
+        .parity(&["D2"])
+        .words("done finished turn"),
+    f("agents.tab", Agents, "Agents", "Agents tab", "A tab in the open island with every agent session and live tile. A click on an agent brings its terminal or window forward.")
+        .switch(true)
+        .io(b!(tiles.tab))
+        .feature()
+        .parity(&["D6"])
+        .words("sessions list"),
+    f("agents.say", Agents, "Agents", "Show what it says", "Shows the prompt, command or file an agent works on. Off, only the tool's name, the project folder and what kind of step it takes are shown, and nothing of what it says is kept.")
+        .switch(false)
+        .io(b!(tiles.say))
+        .words("privacy prompt command"),
+    f("agents.connect", Agents, "Connect agents", "Connect agents", "Adds a small hook to the settings of Claude Code, Codex, Antigravity or Hermes, so the island hears what the agent does. You see exactly what changes first; a copy of the file is kept and Disconnect removes only these lines.")
+        .parity(&["D3"])
+        .words("hooks claude code codex antigravity hermes"),
+    f("agents.own", Agents, "Connect agents", "Own agents", "Agents of your own, by name. Each gets lines to paste into PowerShell, Python or Node. Only names on this list are heard.")
+        .list()
+        .io(l!(tiles.own))
+        .parity(&["D4"]),
+    f("agents.tiles", Agents, "Live tiles", "Live tiles", "Any script or build can show its progress in the island with hyaloctl. Off, the pipe it talks to does not exist.")
+        .switch(true)
+        .io(b!(tiles.on))
+        .feature()
+        .cost(Cost::Low, "a pipe only you can open")
+        .parity(&["D5"])
+        .words("hyaloctl progress build script pipe"),
+    f("tiles.done_seconds", Agents, "Live tiles", "Finished tiles stay", "How long a tile stays after it finished. A failed one stays until you have seen it.")
+        .slider(3.0, 60.0, 1.0, "s", 8.0)
+        .io(n32!(tiles.done_seconds))
+        .needs(&["agents.tiles"]),
+    f("tiles.grey_minutes", Agents, "Live tiles", "Grey without news after", "A tile that hears nothing for this long turns grey. A command started with hyaloctl run never does while it runs.")
+        .slider(1.0, 60.0, 1.0, "min", 10.0)
+        .io(n32!(tiles.grey_minutes))
+        .needs(&["agents.tiles"]),
+    f("tiles.leave_minutes", Agents, "Live tiles", "Gone without news after", "A tile that hears nothing for this long leaves.")
+        .slider(10.0, 240.0, 5.0, "min", 60.0)
+        .io(n32!(tiles.leave_minutes))
+        .needs(&["agents.tiles"]),
+    f("tiles.path", Agents, "Live tiles", "hyaloctl in the PATH", "Lets you type hyaloctl in any new terminal. Asks first, changes only your own PATH, and is undone when Hyalo is uninstalled.")
+        .needs(&["agents.tiles"])
+        .words("path terminal command line"),
+    f("tiles.test", Agents, "Live tiles", "Send a test tile", "Shows a tile that counts to ten, then finishes.").needs(&["agents.tiles"]),
     f("ai.claude", Agents, "AI limits", "Claude Code", "Reads your limits from the status line of Claude Code, never your account.").parity(&["D3"]),
     f("ai.t3", Agents, "AI limits", "T3 Code", "Reads the limits T3 Code knows of all accounts you use in it.").switch(true).io(b!(ai.t3)).feature(),
     f("ai.codex", Agents, "AI limits", "Codex", "Reads what Codex writes down on this PC about its limits.").switch(true).io(b!(ai.codex)).feature(),
@@ -1557,12 +1609,6 @@ pub static ALL: &[Feature] = &[
         .choice(&[("fullest", "The most used"), ("session", "Session"), ("week", "Week")], "fullest")
         .io(e!(ai.number)),
     f("ai.warn", Agents, "AI limits", "Tell me about my limits", "The island says when a limit is nearly used up, and when it is back.").switch(true).io(b!(ai.warn)).feature(),
-    f("agents.connect", Agents, "Agents", "Connect agents", "A button each for Claude Code, Codex, Antigravity and Hermes, with a backup of their settings and clean removal.")
-        .parity(&["D3"])
-        .planned(),
-    f("agents.own", Agents, "Agents", "Own agents", "Agents of your own, by name.").list().parity(&["D4"]).planned(),
-    f("agents.tiles", Agents, "Agents", "Live tiles", "Live tiles for any script or build that reports what it is doing.").switch(true).feature().parity(&["D5"]).planned(),
-    f("agents.tab", Agents, "Agents", "Agents tab", "A tab in the island with every agent. A click brings its terminal forward.").switch(true).feature().parity(&["D6"]).planned(),
     // Keys.
     f("general.win_key", Keys, "Taken over from Windows", "Windows key", "Opens our Start, and Win+1 to 9 open the apps on the bar.")
         .switch(true)
@@ -1904,8 +1950,8 @@ mod tests {
         assert!(set(&mut c, "island.no_capture", &Value::Bool(false)));
         assert!(c.more.is_empty(), "a default is not written down");
         // A wrong value in the file falls back alone.
-        let c = Config::parse("[more]\n\"island.no_capture\" = 3\n\"agents.tiles\" = false\n");
-        assert_eq!((f.get(&c), find("agents.tiles").unwrap().get(&c)), (Value::Bool(false), Value::Bool(false)));
+        let c = Config::parse("[more]\n\"island.no_capture\" = 3\n\"island.glass_capture\" = true\n");
+        assert_eq!((f.get(&c), find("island.glass_capture").unwrap().get(&c)), (Value::Bool(false), Value::Bool(true)));
     }
 
     #[test]

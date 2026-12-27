@@ -26,6 +26,8 @@ mod shelf;
 mod state;
 mod surface;
 mod take;
+mod tiles;
+mod tiles_app;
 mod ui;
 mod uia;
 mod update;

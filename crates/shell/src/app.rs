@@ -9,7 +9,7 @@ use crate::update::Answer;
 use crate::views::topic;
 use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
-use smooth_core::agents::{Agent, Phase};
+use smooth_core::agents::Agent;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Follow, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
@@ -96,6 +96,8 @@ pub enum Tick {
     TrayClick,
     /// Decide again whether the live wallpaper plays.
     Live,
+    /// A live tile finishes its time, turns grey or leaves.
+    Tiles,
     /// The live wallpaper host may end now.
     LiveEnd,
     /// Keep a still of the live wallpaper as the Windows wallpaper.
@@ -302,6 +304,8 @@ pub struct App {
     pub shelf_loaded: bool,
     /// The server for the phone, while its panel is open (P8).
     pub phone: Option<crate::phone::Server>,
+    /// The pipe of the live tiles, while it is wanted.
+    pub tiles_pipe: Option<crate::tiles::Server>,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// The ordinary settings window, while it is open, and whether it should show its mark.
@@ -504,6 +508,7 @@ impl App {
             stash_loaded,
             shelf_loaded: false,
             phone: None,
+            tiles_pipe: None,
             reveal: false,
             window: None,
             lyrics_win: None,
@@ -782,6 +787,7 @@ impl App {
                 self.desk_levels(&[0.0; 5], Duration::from_millis(250));
             }
         }
+        self.tiles_demand();
     }
 
     fn tick(&mut self, t: Tick) {
@@ -798,7 +804,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | topic::TILES | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -924,7 +930,9 @@ impl App {
             Tick::Probe => self.probe(),
             Tick::Drill => self.drill_step(),
             Tick::Pour => self.screens.iter_mut().for_each(|s| s.poured()),
-            Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
+            // T3 Code writes its threads into a database that says nothing when it changes, so it is looked at every
+            // two seconds; only where T3 Code is used at all. A new app or a change of settings looks again.
+            Tick::Agents if self.st.cfg.alerts.agents != Agents::Off && smooth_platform::agents::root().is_some_and(|r| r.join("userdata").is_dir()) => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {
                     self.agents_at = now;
@@ -947,6 +955,7 @@ impl App {
             Tick::Save => self.save(),
             Tick::Exports => self.tidy_exports(),
             Tick::PhoneIdle => self.phone_idle(),
+            Tick::Tiles => self.tiles_tick(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
@@ -1300,6 +1309,11 @@ impl App {
             Msg::Downloads(v) => self.downloads(v),
             Msg::Captured(v) => self.captured(v),
             Msg::Phone(e) => self.phone_event(e),
+            Msg::Tile(e) => self.tile_event(e),
+            Msg::Tools(v) => {
+                st.tiles.tools = v;
+                self.dirty |= topic::VIEW;
+            }
             Msg::ShelfGone(v) => self.shelf_gone(v),
             Msg::Bluetooth(b) => {
                 // A device that comes or goes; the "+" in the key lights its picture (I13).
@@ -1414,6 +1428,10 @@ impl App {
             }
             Msg::AppsChanged => {
                 self.apps_changed(1200);
+                // T3 Code may just have been installed.
+                if !self.waiting(Tick::Agents) {
+                    self.after(Tick::Agents, 3000);
+                }
             }
             Msg::Uninstalled(_, name, Err(e)) => self.say(&format!("{}: {name}", tr("That did not work")), &e),
             Msg::Uninstalled(id, name, Ok(())) => {
@@ -2595,6 +2613,11 @@ impl App {
     pub fn say(&mut self, title: &str, body: &str) {
         self.say_to(title, body, String::new(), To::Sender);
     }
+    /// What a live tile or an agent wants said; a click leads to it.
+    pub fn say_tile(&mut self, title: &str, body: &str, id: String) {
+        let from = if id.starts_with("t3:") { self.st.t3().map_or(String::new(), |a| a.id.clone()) } else { String::new() };
+        self.say_to(title, body, from, To::Tile(id));
+    }
     fn say_to(&mut self, title: &str, body: &str, from: String, to: To) {
         let app = if from.is_empty() { smooth_core::APP.to_string() } else { "T3 Code".into() };
         let n = notify::Note { id: 0, app, aumid: from, title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
@@ -2794,21 +2817,11 @@ impl App {
             }
         }
     }
-    /// Agents have moved on. What matters most is told, unless the user is looking at T3 Code anyway.
+    /// T3 Code's threads were read again: they go through the board like every agent (D1).
     fn agents(&mut self, now: Option<Vec<Agent>>) {
-        let was = std::mem::replace(&mut self.st.agents, now);
+        self.st.agents = now;
         self.dirty |= topic::APPS | topic::PILL;
-        let (Some(was), Some(now)) = (was, &self.st.agents) else { return };
-        let mut news = smooth_core::agents::news(&was, now);
-        news.retain(|a| a.phase.wanted(self.st.cfg.alerts.agents));
-        let Some(a) = news.into_iter().max_by_key(|a| (a.phase.waits(), a.phase == Phase::Failed)).cloned() else { return };
-        let app = self.st.t3().map_or(String::new(), |a| a.id.clone());
-        let looking = !app.is_empty() && self.st.owner.get(&self.st.active) == Some(&app);
-        if looking || self.quiet() {
-            return;
-        }
-        let body = [crate::views::bar::doing(a.phase), a.project.as_str()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
-        self.say_to(&a.title, &body, app, To::Thread(a.id));
+        self.t3_threads();
     }
     // New versions.
 
@@ -3201,6 +3214,7 @@ impl App {
         }
         self.stash_rules();
         self.shelf_services();
+        self.tiles_services();
         // "Copied" needs to hear of copies, but not to read them.
         let watch = clips || copied;
         if watch != self.clip_watch {
@@ -3228,7 +3242,7 @@ impl App {
         let up = |b: bool| if b { "on" } else { "off" };
         let s = &self.to;
         let text = format!(
-            "{} {}, {}\nthreads: {}\n  {}\ntimers: {}\n  {}\nservices: notifications {}, music {}, clipboard {}, stats {}, keys {}, tray {}\nlistening ports: {:?}, phone server {}\n",
+            "{} {}, {}\nthreads: {}\n  {}\ntimers: {}\n  {}\nservices: notifications {}, music {}, clipboard {}, stats {}, keys {}, tray {}\nlistening ports: {:?}, phone server {}, tiles pipe {}\n",
             smooth_core::APP,
             env!("CARGO_PKG_VERSION"),
             if self.run.probe == 3 { "after switching everything off" } else { "as started" },
@@ -3244,6 +3258,7 @@ impl App {
             up(tray::running()),
             os::lan::listening_ports(),
             up(self.phone.is_some()),
+            up(self.tiles_pipe.is_some()),
         );
         let seen = self.seen_widgets();
         let text = format!(

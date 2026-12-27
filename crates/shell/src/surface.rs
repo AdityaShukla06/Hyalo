@@ -32,6 +32,48 @@ pub struct Cx<'a> {
 }
 
 const TILE: f32 = 480.0;
+
+/// How far live tiles have got (D5), kept by key: a new value springs from where the last one is, in the
+/// compositor. A gauge whose key is no longer declared goes.
+#[derive(Default)]
+struct Gauges(HashMap<String, (crate::ui::GaugeWant, smooth_compose::meter::Gauge)>);
+impl Gauges {
+    fn sync(&mut self, cx: &Cx, kids: &VisualCollection, want: &[crate::ui::GaugeWant]) -> Result<()> {
+        let k = cx.scale;
+        self.0.retain(|key, (_, g)| {
+            let keep = want.iter().any(|w| &w.key == key);
+            if !keep {
+                let _ = kids.Remove(&g.visual);
+            }
+            keep
+        });
+        // Calmer than a selection: progress is read, not followed.
+        let spring = cx.motion.follow().map(|_| Spring::new(9.0, 1.0));
+        for w in want {
+            let same = self.0.get(&w.key).is_some_and(|(o, _)| o.r == w.r && o.ring == w.ring && o.fill == w.fill && o.track == w.track);
+            if same {
+                let (o, g) = self.0.get_mut(&w.key).unwrap();
+                g.set(w.at, spring, cx.motion.reduced)?;
+                o.at = w.at;
+                continue;
+            }
+            let old = self.0.remove(&w.key);
+            if let Some((_, g)) = &old {
+                let _ = kids.Remove(&g.visual);
+            }
+            let line = if w.ring { (w.r.w * 0.13).clamp(2.5, 4.0) } else { w.r.h };
+            let g = smooth_compose::meter::Gauge::new(cx.gfx, px(w.r, k), w.ring, (line * k).round().max(2.0), w.fill, w.track)?;
+            kids.InsertAtTop(&g.visual)?;
+            // A new look of the same tile starts where the old one was.
+            if let Some((o, _)) = &old {
+                g.set(o.at, None, cx.motion.reduced)?;
+            }
+            g.set(w.at, spring.filter(|_| old.is_some()), cx.motion.reduced)?;
+            self.0.insert(w.key.clone(), (w.clone(), g));
+        }
+        Ok(())
+    }
+}
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
     rect(x, y, (r.right() * k).round() - x, (r.bottom() * k).round() - y)
@@ -58,6 +100,7 @@ struct Body {
     total: f32,
     scroll: f32,
     out: Out,
+    gauges: Gauges,
 }
 
 impl Body {
@@ -78,7 +121,7 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         clip.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default() })
+        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, out: Out::default(), gauges: Gauges::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -122,6 +165,8 @@ impl Body {
                 kids.InsertAtBottom(&l.visual)?;
             }
         }
+        let want = self.out.gauges.clone();
+        self.gauges.sync(cx, &kids, &want)?;
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
@@ -248,6 +293,7 @@ pub struct Page {
     spectrum: Option<((Rect, Color, smooth_compose::parts::SpectrumStyle, usize), smooth_compose::parts::Spectrum)>,
     /// The record: where, for which cover, its picture.
     record: Option<((Rect, usize), Layer)>,
+    gauges: Gauges,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -285,6 +331,7 @@ impl Page {
             pet: None,
             spectrum: None,
             record: None,
+            gauges: Gauges::default(),
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -409,6 +456,8 @@ impl Page {
                 self.chrome.visual.SetShadow(None::<&CompositionShadow>)?;
             }
         }
+        let want = self.out.gauges.clone();
+        self.gauges.sync(cx, &kids, &want)?;
         let area = (self.size.w, self.size.h);
         match self.out.ring {
             Some((r, q)) => {

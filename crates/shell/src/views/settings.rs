@@ -538,6 +538,64 @@ fn rules(l: &mut List, f: &'static Feature, x: &Extra) {
     l.button(tr("Another program"), tr("Pick its program file."), tr("Choose a file"), Act::RuleFromFile, &Extra::default());
 }
 
+/// A row for each coding tool: how it stands, and a button to connect or disconnect it. Connecting first shows
+/// the exact lines and the file they go into (D3).
+fn connect(l: &mut List, f: &'static Feature, x: &Extra) {
+    use crate::tiles::Conn;
+    use smooth_core::tiles::Tool;
+    let st = l.ui.st;
+    l.card(tr(f.title), tr(f.desc), 0.0, 0.0, x);
+    if x.why_not.is_some() {
+        return;
+    }
+    if st.tiles.tools.is_empty() {
+        l.note(tr("Looking for the tools on this PC…"));
+        return;
+    }
+    for ts in &st.tiles.tools {
+        let t = ts.tool;
+        let file = ts.file.display().to_string();
+        let caveat = match t {
+            Tool::Antigravity => format!(" {}", tr("Antigravity has no hook for when an agent waits for you, so the island shows its work and finished turns, but cannot say when it needs you.")),
+            Tool::Codex => format!(" {}", tr("Codex asks you once to trust new hooks, in /hooks.")),
+            Tool::Hermes => format!(" {}", tr("Hermes asks once for each new hook when it starts.")),
+            Tool::Claude => String::new(),
+        };
+        let e = Extra::default();
+        match &ts.conn {
+            Conn::Connected => l.button(t.name(), &format!("{} · {file}", tr("Connected")), tr("Disconnect"), Act::ToolDisconnect(t), &e),
+            Conn::NotConnected => l.button(t.name(), &format!("{} · {file}.{caveat}", tr("Not connected")), tr("Connect"), Act::ToolConnect(t), &e),
+            Conn::NotFound => drop(l.card(t.name(), tr("Not found on this PC."), 0.0, 0.0, &e)),
+            Conn::Older(v, min) => drop(l.card(t.name(), &format!("{} {v}. {} {min} {}", tr("Needs a newer version: this PC has"), tr("Hooks came with"), tr("and later.")), 0.0, 0.0, &e)),
+            Conn::Unreadable(why) => drop(l.card(t.name(), &format!("{why} {} {file}", tr("Nothing will be changed in")), 0.0, 0.0, &e)),
+            Conn::InToml => drop(l.card(
+                t.name(),
+                tr("Codex keeps its hooks in config.toml on this PC. A second file would make it warn at every start, so Hyalo leaves this one to you: see docs/tiles.md."),
+                0.0,
+                0.0,
+                &e,
+            )),
+        }
+        if let Some(p) = st.tiles.asking.as_ref().filter(|p| p.tool == t) {
+            let what = if p.before.is_some() { tr("These lines are added to") } else { tr("This file is made:") };
+            l.note(&format!("{what} {}", p.file.display()));
+            for a in &p.added {
+                l.note(a);
+            }
+            if p.before.is_some() {
+                let mut copy = p.file.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                copy.push_str(".hyalo-backup");
+                l.note(&format!("{} {copy}. {}", tr("Everything else stays as it is. A copy of the file is kept beside it as"), tr("Disconnect removes exactly these lines again.")));
+            }
+            l.buttons(tr("Connect now?"), "", &[(tr("Connect"), Act::ToolConnecting(true)), (tr("Cancel"), Act::ToolConnecting(false))], &e);
+        }
+        if let Some((_, said)) = st.tiles.said.as_ref().filter(|s| s.0 == t) {
+            l.note(said);
+        }
+    }
+    l.note(tr("A hook only tells Hyalo what happened; it never answers, approves or sends anything to an agent. It ends at once, with success, also when Hyalo is not running."));
+}
+
 /// Settings whose control is more than one value. Returns false for the ordinary ones.
 fn custom(l: &mut List, f: &'static Feature) -> bool {
     let st = l.ui.st;
@@ -731,6 +789,36 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
                 }
             }
         }
+        "agents.connect" => connect(l, f, &x),
+        "agents.own" => {
+            l.field(title, desc, Field::OwnAgent, tr("my-agent"), &x);
+            for name in &cfg.tiles.own {
+                let n = name.clone();
+                let mut acts: Vec<(&str, Act)> = crate::tiles::snippets(name).into_iter().map(|(lang, code)| (lang, Act::Copy(code))).collect();
+                acts.push((tr("Remove"), Act::OwnAgentRemove(n)));
+                l.buttons(name, tr("Copy the lines for your language and call them where your agent works, waits or ends."), &acts, &Extra::default());
+            }
+        }
+        "agents.tiles" => {
+            let on = cfg.tiles.on;
+            let sub = match &st.tiles.problem {
+                Some(p) if on => format!("{desc} {p}"),
+                _ => desc.to_string(),
+            };
+            l.switch(title, &sub, on, Act::Feature(f.id, Value::Bool(!on)), &x);
+        }
+        "tiles.path" => {
+            if st.tiles.in_path {
+                l.button(title, tr("hyaloctl works in every new terminal."), tr("Remove from PATH"), Act::PathRemove, &x);
+            } else if st.tiles.path_asking {
+                let dir = crate::tiles::ctl().and_then(|c| c.parent().map(|d| d.display().to_string())).unwrap_or_default();
+                let sub = format!("{} {dir} {}", tr("Adds"), tr("to your own PATH, nobody else's. Terminals that are open now do not see it; new ones do. Uninstalling Hyalo takes it out again."));
+                l.buttons(tr("Add hyaloctl to your PATH?"), &sub, &[(tr("Add"), Act::PathAnswer(true)), (tr("Cancel"), Act::PathAnswer(false))], &x);
+            } else {
+                l.button(title, desc, tr("Add to PATH"), Act::PathAsk, &x);
+            }
+        }
+        "tiles.test" => l.button(title, desc, tr("Send"), Act::TileTest, &x),
         "keys.table" => keys(l),
         "wallpaper.library" => library(l, f),
         // Chosen in the library.

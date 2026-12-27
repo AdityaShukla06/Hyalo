@@ -20,7 +20,7 @@ const LIST: f32 = 186.0;
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
     let files = smooth_core::features::effective(&st.cfg, "panels.files");
-    [(h.stash, Tab::Stash), (files, Tab::Files), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    [(h.stash, Tab::Stash), (files, Tab::Files), (h.todo, Tab::Todo), (h.notifications, Tab::Notes), (agents_tab(st), Tab::Agents)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -44,7 +44,16 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
-/// The tabs of the open island on its own that are on and built. Agents come in a later prompt.
+/// The Agents tab is there while it is switched on and something can come into it (D6).
+fn agents_tab(st: &State) -> bool {
+    let c = &st.cfg;
+    smooth_core::features::effective(c, "agents.tab") && (c.tiles.on || c.alerts.agents != smooth_core::config::Agents::Off)
+}
+/// Tiles that need the user, for the count on the tab.
+fn asking(st: &State) -> usize {
+    super::tiles::listed(st).iter().filter(|t| t.state == smooth_core::tiles::State::Asks).count()
+}
+/// The tabs of the open island on its own that are on and built.
 pub fn card_tabs(st: &State) -> Vec<CardTab> {
     let h = &st.cfg.home;
     st.cfg
@@ -59,7 +68,7 @@ pub fn card_tabs(st: &State) -> Vec<CardTab> {
             CardTab::Clips => smooth_core::features::effective(&st.cfg, "home.stash"),
             CardTab::Todo => h.todo,
             CardTab::Files => smooth_core::features::effective(&st.cfg, "panels.files"),
-            CardTab::Agents => false,
+            CardTab::Agents => agents_tab(st),
         })
         .collect()
 }
@@ -75,6 +84,7 @@ pub fn list_of(t: CardTab) -> Option<Tab> {
         CardTab::Clips => Some(Tab::Stash),
         CardTab::Files => Some(Tab::Files),
         CardTab::Todo => Some(Tab::Todo),
+        CardTab::Agents => Some(Tab::Agents),
         _ => None,
     }
 }
@@ -187,6 +197,7 @@ pub fn draw(ui: &mut Ui) {
                     Tab::Files => (tr("Files"), 0),
                     Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
                     Tab::Notes => (tr("Notifications"), st.unread()),
+                    Tab::Agents => (tr("Agents"), asking(st)),
                 };
                 (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
             })
@@ -273,6 +284,7 @@ fn tab_row(ui: &mut Ui, r: Rect, on: CardTab) {
             let n = match t {
                 CardTab::Notes => st.unread(),
                 CardTab::Todo => st.todos.iter().filter(|t| !t.done).count(),
+                CardTab::Agents => asking(st),
                 _ => 0,
             };
             let name = tab_name(*t).0;
@@ -362,6 +374,11 @@ fn lists(ui: &mut Ui, on: Tab, mut list: Rect) {
                 ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
             }
             Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+            Tab::Agents => {
+                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::CODE, tr("Nothing running"), tr("Try hyaloctl run -- cargo build, or connect an agent in the settings"));
+                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+                ui.button(b, None, tr("Agent settings"), Kind::Normal, Act::Open(What::Settings(smooth_core::features::Page::Agents)));
+            }
         }
     } else {
         let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
@@ -536,6 +553,7 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Files => st.shelf.items.len(),
         Tab::Todo => st.todos.len(),
         Tab::Notes => st.history.items.len(),
+        Tab::Agents => super::tiles::listed(st).len(),
     }
 }
 fn row_height(t: Tab) -> f32 {
@@ -543,6 +561,7 @@ fn row_height(t: Tab) -> f32 {
         Tab::Stash | Tab::Files => 46.0,
         Tab::Todo => 36.0,
         Tab::Notes => 62.0,
+        Tab::Agents => super::tiles::ROW,
     }
 }
 /// When a notification came: the clock time, or how long ago (P5). Repainted with the minute, and only when seen.
@@ -601,6 +620,7 @@ pub fn body(ui: &mut Ui) {
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Files => shelf(ui, a, h),
+        Tab::Agents => super::tiles::body(ui, a),
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
                 let mut r = a.cut_top(h);

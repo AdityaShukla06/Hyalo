@@ -98,6 +98,7 @@ pub mod g {
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';
+    pub const HELP: char = '\u{E897}';
     pub const BATTERY: [char; 11] = ['\u{E850}', '\u{E851}', '\u{E852}', '\u{E853}', '\u{E854}', '\u{E855}', '\u{E856}', '\u{E857}', '\u{E858}', '\u{E859}', '\u{E83F}'];
     pub const CHARGING: [char; 11] = ['\u{E85A}', '\u{E85B}', '\u{E85C}', '\u{E85D}', '\u{E85E}', '\u{E85F}', '\u{E860}', '\u{E861}', '\u{E862}', '\u{E83E}', '\u{EA93}'];
 }
@@ -206,6 +207,21 @@ pub struct Out {
     pub spectrum: Option<(Rect, Color, smooth_compose::parts::SpectrumStyle, usize, bool)>,
     /// A record turned by the compositor while music plays: where, and whether it turns.
     pub spin: Option<(Rect, bool)>,
+    /// How far live tiles have got, moved by the compositor (D5).
+    pub gauges: Vec<GaugeWant>,
+}
+
+/// A progress ring or bar of a live tile. The same key keeps the same one between repaints, so a new value
+/// springs from the old.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GaugeWant {
+    pub key: String,
+    pub r: Rect,
+    pub ring: bool,
+    /// `None`: nobody knows how far it is.
+    pub at: Option<f32>,
+    pub fill: Color,
+    pub track: Color,
 }
 
 /// A progress bar of a song: what it looks like, and where it is.

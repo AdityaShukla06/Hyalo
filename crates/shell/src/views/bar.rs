@@ -3,7 +3,6 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
-use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, Resting, Stat};
 use smooth_core::date::{countdown, minutes, span, Date};
@@ -318,14 +317,21 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                     match &t.to {
                         To::Sender => Act::NoteOpen(t.note.id),
                         To::Thread(id) => Act::Agent(id.clone()),
+                        To::Tile(id) => Act::TileOpen(id.clone()),
                         To::Update => Act::Open(What::Update),
                     },
                 )
             }
-            Pill::Agents => match st.busy_agents()[..] {
-                [a] => (format!("{}: {}", a.title, doing(a.phase)), Act::Agent(a.id.clone())),
-                _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
-            },
+            Pill::Tiles => {
+                let list = st.island_tiles();
+                let t = list.first()?;
+                let mut label = format!("{}: {}", super::tiles::title(t), super::tiles::line(st, t, crate::tiles::ms()));
+                if list.len() > 1 {
+                    label += &format!(", {}", plural(list.len() as u64 - 1, "more", "more"));
+                }
+                // The island grows into the list of all of them.
+                (label, Act::TileOpen(String::new()))
+            }
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Notice => {
                 let n = st.notices.showing.as_ref()?;
@@ -1111,16 +1117,6 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
-/// What an agent is up to.
-pub fn doing(p: Phase) -> &'static str {
-    match p {
-        Phase::Question => tr("Waiting for your answer"),
-        Phase::Approval => tr("Waiting for your permission"),
-        Phase::Failed => tr("Stopped by an error"),
-        Phase::Done => tr("Finished"),
-        Phase::Working | Phase::Idle => tr("At work"),
-    }
-}
 pub fn greeting(st: &State) -> String {
     let hello = match minutes(st.now) / 60 {
         5..=11 => tr("Good morning"),
@@ -1158,31 +1154,40 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&greeting(st), 13.5, 600, c.text);
             f.gap(20.0);
         }
-        Pill::Agents => {
-            let list = st.busy_agents();
-            let Some(a) = list.first() else { return };
-            let waits = a.phase.waits();
-            f.gap(11.0);
-            f.add(26.0, |ui, r| match st.t3() {
-                Some(a) => ui.picture(&IconRef::App(a.id.clone()), r.center(26.0, 26.0)),
-                None => ui.p.icon(g::CODE, r, 16.0, c.dim),
-            });
+        Pill::Tiles => {
+            let list = st.island_tiles();
+            let Some(t) = list.first() else { return };
+            let now = crate::tiles::ms();
+            let warn = matches!(t.state, smooth_core::tiles::State::Asks | smooth_core::tiles::State::Failed);
             f.gap(10.0);
-            let n = list.len() as u64;
-            let title = match n {
-                1 => a.title.clone(),
-                _ if waits => plural(n, "agent waits for you", "agents wait for you"),
-                _ => plural(n, "agent at work", "agents at work"),
-            };
-            let w = f.sh.measure(&title, 13.0, 600, None).0.ceil() + 2.0;
+            f.add(26.0, |ui, r| super::tiles::mark(ui, t, r.center(24.0, 24.0), &format!("pill:{}", t.id), now));
+            f.gap(10.0);
+            let title = super::tiles::title(t);
+            let sub = super::tiles::line(st, t, now);
+            let w = f.sh.measure(&title, 13.0, 600, None).0.max(f.sh.measure(&sub, 11.5, 400, None).0).ceil() + 2.0;
             f.add(w.clamp(60.0, 230.0), |ui, r| {
-                if n > 1 {
-                    return ui.text(&title, r, 13.0, 600, if waits { c.warn } else { c.text });
-                }
                 ui.text(&title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                ui.text(doing(a.phase), rect(r.x, 23.0, r.w, 16.0), 11.5, 400, if waits { c.warn } else { c.dim });
+                ui.text(&sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, if warn { c.warn } else { c.dim });
             });
-            f.gap(18.0);
+            let time = super::tiles::time(t, now);
+            if !time.is_empty() {
+                f.gap(10.0);
+                // As wide as the longest time of that many digits, so it does not jitter every second.
+                let wide: String = time.chars().map(|ch| if ch.is_ascii_digit() { '0' } else { ch }).collect();
+                let tw = f.sh.measure(&wide, 12.0, 500, None).0.ceil() + 2.0;
+                f.add(tw, |ui, r| ui.right(&time, r, 12.0, 500, c.dim));
+            }
+            if list.len() > 1 {
+                f.gap(8.0);
+                let more = format!("+{}", list.len() - 1);
+                let mw = f.sh.measure(&more, 11.5, 600, None).0.ceil() + 14.0;
+                f.add(mw.max(24.0), |ui, r| {
+                    let b = r.center(r.w, 20.0);
+                    ui.p.fill(b, 10.0, c.track);
+                    ui.center(&more, b, 11.5, 600, c.text);
+                });
+            }
+            f.gap(16.0);
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };

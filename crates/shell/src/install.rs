@@ -76,6 +76,11 @@ pub fn install() -> Done {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
         std::fs::copy(&from, &to).map_err(wrong)?;
+        // The small console program for live tiles goes along, if it is there.
+        let ctl = from.with_file_name("hyaloctl.exe");
+        if ctl.is_file() {
+            std::fs::copy(&ctl, home().join("hyaloctl.exe")).map_err(wrong)?;
+        }
     }
     let path = to.to_string_lossy();
     apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 11"))?;
@@ -126,6 +131,9 @@ pub fn uninstall() -> Done {
     taskbar::restore();
     crate::live::restore_wallpaper();
     let _ = claude_undo();
+    // Hooks that were added to coding tools, and hyaloctl in the PATH, go too.
+    crate::tiles::disconnect_all();
+    let _ = crate::tiles::remove_from_path();
     set_autostart(false)?;
     let _ = std::fs::remove_file(shortcut());
     if exe() == to {
@@ -141,10 +149,11 @@ pub fn uninstall() -> Done {
     if exe() == to {
         // A running program cannot delete itself, so a command does it a moment later:
         // this one file, and its folder if nothing else is in it.
-        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q \"{}\" & rmdir \"{}\"", to.display(), home().display());
+        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q \"{}\" & del /q \"{}\" & rmdir \"{}\"", to.display(), home().join("hyaloctl.exe").display(), home().display());
         Command::new("cmd.exe").raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn().map_err(wrong)?;
     } else {
         let _ = std::fs::remove_file(&to);
+        let _ = std::fs::remove_file(home().join("hyaloctl.exe"));
         let _ = std::fs::remove_dir(home());
     }
     Ok(())

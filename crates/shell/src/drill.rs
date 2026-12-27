@@ -20,6 +20,9 @@ pub enum Kind {
     /// A window put away from the bar pouring into it, with Windows' own animation off for that window: time to the
     /// first movement, pictures, frames, and twenty pours cut short by the next (T11).
     Pour,
+    /// Live tiles through the pipe as any client sends them: one, four, the open list, then 10,000 random lines
+    /// while the interface's timers are timed for lateness (D5).
+    Tiles,
 }
 impl Kind {
     pub fn parse(s: &str) -> Option<Kind> {
@@ -27,6 +30,7 @@ impl Kind {
             "drop" => Some(Kind::Drop),
             "switcher" => Some(Kind::Switcher),
             "pour" => Some(Kind::Pour),
+            "tiles" => Some(Kind::Tiles),
             _ => None,
         }
     }
@@ -48,10 +52,13 @@ pub struct Drill {
     ready: bool,
     /// The helper process with windows to switch between.
     helper: Option<std::process::Child>,
+    /// While a flood of lines goes through the pipe: when the next timer is due, how late each came, and whether
+    /// the flood is over.
+    flood: Option<(Instant, Vec<u64>, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
 }
 impl Drill {
     pub fn new(kind: Kind) -> Drill {
-        Drill { kind, step: 0, log: vec![], base: (0, (0, 0)), pacer: None, t0: Instant::now(), seed: 0x9E37_79B9_7F4A_7C15, look: None, ready: false, helper: None }
+        Drill { kind, step: 0, log: vec![], base: (0, (0, 0)), pacer: None, t0: Instant::now(), seed: 0x9E37_79B9_7F4A_7C15, look: None, ready: false, helper: None, flood: None }
     }
     /// The same "random" waits every run, between `lo` and `hi` milliseconds.
     fn wait(&mut self, lo: u64, hi: u64) -> u64 {
@@ -75,6 +82,7 @@ impl App {
             Kind::Drop => self.drop_drill(&mut d),
             Kind::Switcher => self.switcher_drill(&mut d),
             Kind::Pour => self.pour_drill(&mut d),
+            Kind::Tiles => self.tiles_drill(&mut d),
         };
         match next {
             Some(ms) => {
@@ -473,6 +481,187 @@ impl App {
                 if let Some(mut c) = d.helper.take() {
                     let _ = c.kill();
                 }
+                None
+            }
+        }
+    }
+}
+
+/// One line for the flood: valid, almost valid, or nothing like it.
+fn noise(seed: &mut u64) -> Vec<u8> {
+    let mut r = || {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        *seed
+    };
+    let mut b = match r() % 4 {
+        0 => (0..r() % 300).map(|_| r() as u8).collect::<Vec<u8>>(),
+        1 => {
+            format!("{{\"v\":1,\"op\":\"push\",\"id\":\"f{}\",\"title\":\"{}\\u0007\\u202e\",\"progress\":{}}}", r() % 40, "x".repeat((r() % 120) as usize), (r() % 1300) as f64 / 1000.0).into_bytes()
+        }
+        2 => format!("{{\"v\":1,\"op\":\"agent\",\"tool\":\"claude\",\"session\":\"s{}\",\"state\":\"{}\"}}", r() % 30, ["working", "answer", "done", "end", "permission"][(r() % 5) as usize])
+            .into_bytes(),
+        _ => vec![b'{'; (r() % 9000) as usize],
+    };
+    b.push(b'\n');
+    b
+}
+
+impl App {
+    fn tiles_drill(&mut self, d: &mut Drill) -> Option<u64> {
+        use smooth_core::tiles::{Msg as M, Progress, Status};
+        if !d.ready {
+            d.ready = true;
+            self.aside();
+            self.paint_now();
+            return Some(1500);
+        }
+        let name = smooth_platform::pipe::name()?;
+        let send = |m: M| {
+            if let Some(mut c) = smooth_platform::pipe::connect(&name, 200) {
+                c.line(&m.line());
+            }
+        };
+        let push = |id: &str, title: &str, detail: &str, p: Option<f32>| M::Push {
+            id: id.into(),
+            title: Some(title.into()),
+            detail: Some(detail.into()),
+            progress: Some(p.map_or(Progress::Unknown, Progress::At)),
+            link: None,
+        };
+        let step = d.step;
+        d.step += 1;
+        let pill_look = |a: &App| a.screens.first().and_then(|s| s.island(Island::Pill)).and_then(|r| a.around(r));
+        match step {
+            0 => {
+                d.base = (self.visuals(), check::memory());
+                d.log.push(format!("{} {}, drill: tiles; pipe {}", smooth_core::APP, env!("CARGO_PKG_VERSION"), if self.tiles_pipe.is_some() { "open" } else { "closed" }));
+                d.log.push(format!("visuals before: {}", d.base.0));
+                self.memory_say(d, "memory before");
+                send(push("deploy", "Deploying", "Uploading files", Some(0.4)));
+                Some(600)
+            }
+            1 => {
+                d.look = pill_look(self);
+                self.picture(d, "one-40");
+                self.frames_from(d);
+                d.t0 = Instant::now();
+                send(push("deploy", "Deploying", "Uploading files", Some(0.8)));
+                Some(40)
+            }
+            2..=5 => {
+                self.picture(d, &format!("one-80-after-{:03}ms", d.t0.elapsed().as_millis()));
+                Some(80)
+            }
+            6 => {
+                self.frames_say(d, "progress springing from 40 to 80 %");
+                send(push("train", "Training the model", "Epoch 3 of 10", None));
+                send(M::Ask { id: "agent".into(), title: Some("Claude needs an answer".into()), detail: Some("HYALO".into()) });
+                send(push("build", "cargo build --release", "", None));
+                send(M::Done { id: "build".into(), status: Status::Failed, detail: Some("Exit code 101".into()) });
+                Some(700)
+            }
+            7 => {
+                d.look = pill_look(self);
+                self.picture(d, "four");
+                let ids: Vec<&str> = self.st.tiles.board.tiles.iter().map(|t| t.id.as_str()).collect();
+                d.log.push(format!("tiles on the board: {} {ids:?}; in the island: {}", ids.len(), self.st.island_tiles().len()));
+                self.open(What::Home, None, None);
+                self.card_to(smooth_core::config::CardTab::Agents);
+                self.paint_now();
+                Some(700)
+            }
+            8 => {
+                d.look = self.screens.first().and_then(|s| s.surface(crate::overlay::Slot::Bar(Island::Pill))).map(|p| p.rect).and_then(|r| self.around(r));
+                self.picture(d, "open-list");
+                d.log.push(format!("visuals with the list open: {}", self.visuals()));
+                self.close(false);
+                self.paint_now();
+                self.memory_say(d, "memory before the flood");
+                // First the same timers without a flood, to compare with.
+                let calm = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                d.flood = Some((Instant::now() + Duration::from_millis(20), vec![], calm));
+                d.step = 20;
+                Some(20)
+            }
+            20 => {
+                let (due, late, _) = d.flood.as_mut()?;
+                late.push(Instant::now().saturating_duration_since(*due).as_micros() as u64);
+                if late.len() < 25 {
+                    d.step = 20;
+                    *due = Instant::now() + Duration::from_millis(20);
+                    return Some(20);
+                }
+                let mut l = late.clone();
+                l.sort();
+                let q = |f: f32| l[((l.len() - 1) as f32 * f) as usize] as f64 / 1000.0;
+                d.log.push(format!("timer lateness without a flood, {} looks: median {:.2} ms, 95% {:.2} ms, worst {:.2} ms", l.len(), q(0.5), q(0.95), q(1.0)));
+                // 10,000 lines over twenty connections, as fast as the pipe takes them.
+                let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let (flag, name) = (done.clone(), name.clone());
+                std::thread::spawn(move || {
+                    let mut seed = 0x2545F4914F6CDD1Du64;
+                    for _ in 0..20 {
+                        if let Some(mut c) = smooth_platform::pipe::connect(&name, 500) {
+                            for _ in 0..500 {
+                                c.bytes(&noise(&mut seed));
+                            }
+                        }
+                    }
+                    flag.store(true, Relaxed);
+                });
+                d.flood = Some((Instant::now() + Duration::from_millis(20), vec![], done));
+                d.t0 = Instant::now();
+                d.step = 9;
+                Some(20)
+            }
+            9 => {
+                // Every 20 ms a timer is due; how late it comes says whether the interface is kept busy.
+                let (due, late, done) = d.flood.as_mut()?;
+                late.push(Instant::now().saturating_duration_since(*due).as_micros() as u64);
+                if !done.load(Relaxed) || late.len() < 25 {
+                    d.step = 9;
+                    *due = Instant::now() + Duration::from_millis(20);
+                    return Some(20);
+                }
+                let mut l = late.clone();
+                l.sort();
+                let q = |f: f32| l[((l.len() - 1) as f32 * f) as usize] as f64 / 1000.0;
+                d.log.push(format!(
+                    "flood of 10,000 lines over 20 connections: sent in {} ms; timer lateness over {} looks: median {:.2} ms, 95% {:.2} ms, worst {:.2} ms",
+                    d.t0.elapsed().as_millis(),
+                    l.len(),
+                    q(0.5),
+                    q(0.95),
+                    q(1.0)
+                ));
+                d.step = 10;
+                Some(1500)
+            }
+            10 => {
+                d.step = 11;
+                d.log.push(format!("after the flood: {} tiles on the board (at most {}), still running", self.st.tiles.board.tiles.len(), smooth_core::tiles::MAX_TILES));
+                for t in &self.st.tiles.board.tiles {
+                    if t.title.chars().any(|c| c.is_control()) || t.title.chars().count() > smooth_core::tiles::MAX_TITLE {
+                        d.log.push(format!("BAD TITLE in {}", t.id));
+                    }
+                }
+                self.memory_say(d, "memory after the flood");
+                d.look = pill_look(self);
+                self.picture(d, "after-flood");
+                self.st.tiles.board.tiles.clear();
+                self.tiles_changed();
+                self.paint_now();
+                Some(1500)
+            }
+            11 => {
+                d.step = 12;
+                Some(10)
+            }
+            _ => {
+                self.memory_say(d, "memory with the board empty again");
+                d.log.push(format!("visuals after: {} (before {})", self.visuals(), d.base.0));
                 None
             }
         }

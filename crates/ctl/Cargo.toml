@@ -1,0 +1,20 @@
+[package]
+name = "smooth-ctl"
+description = "hyaloctl: show the progress of any script, build or coding agent in the Hyalo island"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+# A console program, apart from hyalo.exe: that one is a window program, so a terminal would not wait for it and
+# its output would be lost. No graphics here; the pipe and the console come from the platform crate.
+[[bin]]
+name = "hyaloctl"
+path = "src/main.rs"
+
+[dependencies]
+smooth-core.workspace = true
+smooth-platform.workspace = true
+# Already used by smooth-core; here it builds the line of an own agent.
+serde_json.workspace = true

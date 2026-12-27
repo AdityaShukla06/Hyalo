@@ -1,6 +1,6 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
-use smooth_core::agents::{Agent, Phase};
+use smooth_core::agents::Agent;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, AppsOn, Config, Island};
 use smooth_core::date::Date;
@@ -112,6 +112,8 @@ pub enum Tab {
     Notes,
     /// The file shelf (P6).
     Files,
+    /// Live tiles and agent sessions (D6).
+    Agents,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -137,6 +139,8 @@ pub enum Field {
     Profile,
     /// What is written in a widget: a note, a sum, an option of a copy (`id * 16 + option`).
     Widget(u32),
+    /// The name of a new agent of one's own (D4).
+    OwnAgent,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -250,6 +254,23 @@ pub enum Act {
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
+    /// A live tile or agent was clicked: its window, its link or the list (D6).
+    TileOpen(String),
+    /// Open the link of a tile, which only a click may do.
+    TileLink(String),
+    TileDismiss(String),
+    /// Every tile that is over.
+    TilesClear,
+    TileTest,
+    /// Connecting a coding tool: show what changes, then yes or no; and disconnecting (D3).
+    ToolConnect(smooth_core::tiles::Tool),
+    ToolConnecting(bool),
+    ToolDisconnect(smooth_core::tiles::Tool),
+    /// hyaloctl in the PATH: ask, yes or no, and take it out again.
+    PathAsk,
+    PathAnswer(bool),
+    PathRemove,
+    OwnAgentRemove(String),
     NoteDismiss(u32),
     NotesClear,
     /// A line of what the island said: open it, dismiss it, or mute its app (by index into the history).
@@ -462,6 +483,8 @@ pub enum To {
     Sender,
     /// A thread of T3 Code.
     Thread(String),
+    /// A live tile or an agent's tile.
+    Tile(String),
     Update,
 }
 
@@ -514,8 +537,8 @@ pub struct Shot {
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
-    /// Agents that wait or work, when there is nothing else to tell.
-    Agents,
+    /// Live tiles and agents (D1, D5).
+    Tiles,
     Volume,
     Toast,
     /// Something from the queue of notices that is not the volume or a message.
@@ -528,6 +551,25 @@ pub enum Pill {
     Media,
     Next(usize),
     Idle,
+}
+
+/// Live tiles and agents (prompt 12).
+#[derive(Default)]
+pub struct TilesView {
+    pub board: smooth_core::tiles::Board,
+    /// For an agent's tile: the processes its hooks ran from, nearest first, and the window in front when it
+    /// was first heard. A click looks for its terminal there.
+    pub homes: HashMap<String, (Vec<u32>, isize)>,
+    /// Why the pipe could not be opened.
+    pub problem: Option<String>,
+    /// How each coding tool stands, while the Agents page has looked.
+    pub tools: Vec<crate::tiles::ToolState>,
+    /// A connection waiting for yes or no.
+    pub asking: Option<crate::tiles::Plan>,
+    /// What the last connect or disconnect said, for that tool.
+    pub said: Option<(smooth_core::tiles::Tool, String)>,
+    pub in_path: bool,
+    pub path_asking: bool,
 }
 
 /// Lyrics of the song that plays.
@@ -664,6 +706,8 @@ pub struct State {
     pub downloads: notices::Downloads,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
+    /// Live tiles and agents (prompt 12).
+    pub tiles: TilesView,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub tray: Vec<os::tray::Icon>,
@@ -803,6 +847,7 @@ impl State {
             active: 0,
             attention: Default::default(),
             agents: None,
+            tiles: TilesView::default(),
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
@@ -1060,12 +1105,15 @@ impl State {
             Pill::Timer
         } else if self.call().is_some() {
             Pill::Call
+        } else if self.island_tiles().first().is_some_and(|t| t.state != smooth_core::tiles::State::Running) {
+            // Needs an answer, failed, or just finished: before the music.
+            Pill::Tiles
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
-        } else if !self.busy_agents().is_empty() {
-            Pill::Agents
+        } else if !self.island_tiles().is_empty() {
+            Pill::Tiles
         } else if self.track.is_some() {
             Pill::Media
         } else {
@@ -1101,15 +1149,25 @@ impl State {
     pub fn t3(&self) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
     }
-    /// The agents that wait for the user, or else those at work, if that is of interest.
-    pub fn busy_agents(&self) -> Vec<&Agent> {
-        let all = || self.agents.iter().flatten();
-        let waiting: Vec<_> = all().filter(|a| a.phase.waits()).collect();
-        if waiting.is_empty() && self.cfg.alerts.agents == Agents::All {
-            all().filter(|a| a.phase == Phase::Working).collect()
-        } else {
-            waiting
-        }
+    /// The tiles the resting island shows, most important first: live tiles while they are on, agents as the
+    /// settings say (D1).
+    pub fn island_tiles(&self) -> Vec<&smooth_core::tiles::Tile> {
+        use smooth_core::tiles::State as S;
+        let times = self.cfg.tiles.times();
+        let now = crate::tiles::ms();
+        self.tiles
+            .board
+            .island(now, &times)
+            .into_iter()
+            .filter(|t| match &t.agent {
+                None => self.cfg.tiles.on,
+                Some(_) => match self.cfg.alerts.agents {
+                    Agents::Off => false,
+                    Agents::Needed => matches!(t.state, S::Asks | S::Failed),
+                    Agents::All => true,
+                },
+            })
+            .collect()
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {

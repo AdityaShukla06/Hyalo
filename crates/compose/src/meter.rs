@@ -2,7 +2,7 @@
 //! a playing song is one linear animation from where it is to its end, started again only when the player says
 //! something new (pause, seek, another speed). Sizes are physical pixels.
 use crate::gfx::{Gfx, Layer};
-use crate::glass::{fade, put, span};
+use crate::glass::{fade, go, put, span};
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
 use std::rc::Rc;
@@ -338,6 +338,137 @@ pub fn still(p: &mut crate::Painter, r: Rect, look: &Look, at: f32, fill: Color,
             };
             bars(p, track);
             played(p, at, &|p| bars(p, fill));
+        }
+    }
+}
+
+/// How far a piece of work has got (live tiles, D5): a bar or a ring. The length springs to each new value in the
+/// compositor; while nobody knows how far it is, a short piece goes slowly round or back and forth, started once
+/// and run by the compositor alone. Sizes are physical pixels.
+pub struct Gauge {
+    pub visual: ShapeVisual,
+    /// The bar's fill, or the ring's arc.
+    fill: CompositionSpriteShape,
+    bar: Option<CompositionRoundedRectangleGeometry>,
+    arc: Option<CompositionEllipseGeometry>,
+    r: Rect,
+    line: f32,
+    /// `Some(None)`: unknown; `None`: not shown yet.
+    at: std::cell::Cell<Option<Option<f32>>>,
+}
+
+/// One turn, or one way and back, of the piece that says "unknown".
+const CALM: Duration = Duration::from_millis(2400);
+
+impl Gauge {
+    /// A ring when `ring`, else a bar; `line` is its thickness.
+    pub fn new(gfx: &Rc<Gfx>, r: Rect, ring: bool, line: f32, fill: Color, track: Color) -> Result<Gauge> {
+        let c = &gfx.compositor;
+        let visual = c.CreateShapeVisual()?;
+        visual.SetOffset(v3(r.x, r.y))?;
+        visual.SetSize(v2(r.w, r.h))?;
+        let brush = |col: Color| c.CreateColorBrushWithColor(crate::glass::ui_color(col));
+        let shapes = visual.Shapes()?;
+        if ring {
+            let d = r.w.min(r.h);
+            let make = || -> Result<(CompositionEllipseGeometry, CompositionSpriteShape)> {
+                let g = c.CreateEllipseGeometry()?;
+                g.SetCenter(v2(r.w / 2.0, r.h / 2.0))?;
+                g.SetRadius(v2((d - line) / 2.0, (d - line) / 2.0))?;
+                let s = c.CreateSpriteShapeWithGeometry(&g)?;
+                s.SetStrokeThickness(line)?;
+                s.SetCenterPoint(v2(r.w / 2.0, r.h / 2.0))?;
+                Ok((g, s))
+            };
+            let (_, t) = make()?;
+            t.SetStrokeBrush(&brush(track)?)?;
+            shapes.Append(&t)?;
+            let (g, s) = make()?;
+            s.SetStrokeBrush(&brush(fill)?)?;
+            s.SetStrokeStartCap(CompositionStrokeCap::Round)?;
+            s.SetStrokeEndCap(CompositionStrokeCap::Round)?;
+            // From the top, clockwise.
+            s.SetRotationAngleInDegrees(-90.0)?;
+            g.SetTrimEnd(0.0)?;
+            shapes.Append(&s)?;
+            return Ok(Gauge { visual, fill: s, bar: None, arc: Some(g), r, line, at: Default::default() });
+        }
+        let q = line / 2.0;
+        let y = (r.h - line) / 2.0;
+        let t = c.CreateRoundedRectangleGeometry()?;
+        t.SetOffset(v2(0.0, y))?;
+        t.SetSize(v2(r.w, line))?;
+        t.SetCornerRadius(v2(q, q))?;
+        let ts = c.CreateSpriteShapeWithGeometry(&t)?;
+        ts.SetFillBrush(&brush(track)?)?;
+        shapes.Append(&ts)?;
+        let g = c.CreateRoundedRectangleGeometry()?;
+        g.SetOffset(v2(0.0, y))?;
+        g.SetSize(v2(0.0, line))?;
+        g.SetCornerRadius(v2(q, q))?;
+        let s = c.CreateSpriteShapeWithGeometry(&g)?;
+        s.SetFillBrush(&brush(fill)?)?;
+        shapes.Append(&s)?;
+        Ok(Gauge { visual, fill: s, bar: Some(g), arc: None, r, line, at: Default::default() })
+    }
+
+    /// Show `at` (0–1), or that it is not known. Known values spring there from wherever the last one is.
+    pub fn set(&self, at: Option<f32>, spring: Option<smooth_motion::Spring>, reduced: bool) -> Result<()> {
+        let was = self.at.replace(Some(at));
+        if was == Some(at) {
+            return Ok(());
+        }
+        let spring = spring.filter(|_| was.is_some() && !reduced);
+        let c = self.visual.Compositor()?;
+        let lin = c.CreateLinearEasingFunction()?;
+        let calm = |a: &ScalarKeyFrameAnimation| -> Result<()> {
+            a.SetDuration(span(CALM))?;
+            a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+            Ok(())
+        };
+        match (&self.arc, &self.bar, at) {
+            (Some(g), _, Some(p)) => {
+                if was.is_some_and(|w| w.is_none()) {
+                    // The turning piece stops where the ring starts.
+                    put(&self.fill, h!("RotationAngleInDegrees"), -90.0)?;
+                    put(g, h!("TrimEnd"), 0.25)?;
+                }
+                go(g, h!("TrimEnd"), None, p.clamp(0.0, 1.0), spring, Duration::ZERO)
+            }
+            (Some(g), _, None) => {
+                put(g, h!("TrimEnd"), 0.25)?;
+                if reduced {
+                    return put(&self.fill, h!("RotationAngleInDegrees"), -90.0);
+                }
+                let a = c.CreateScalarKeyFrameAnimation()?;
+                a.InsertKeyFrameWithEasingFunction(0.0, -90.0, &lin)?;
+                a.InsertKeyFrameWithEasingFunction(1.0, 270.0, &lin)?;
+                calm(&a)?;
+                self.fill.StartAnimation(h!("RotationAngleInDegrees"), &a)
+            }
+            (_, Some(g), Some(p)) => {
+                if was.is_some_and(|w| w.is_none()) {
+                    put(g, h!("Offset.X"), 0.0)?;
+                }
+                // Never shorter than its own roundness, unless there is nothing at all.
+                let w = if p <= 0.0 { 0.0 } else { (self.r.w * p.min(1.0)).max(self.line) };
+                go(g, h!("Size.X"), None, w, spring, Duration::ZERO)
+            }
+            (_, Some(g), None) => {
+                let piece = (self.r.w * 0.3).round();
+                put(g, h!("Size.X"), piece)?;
+                if reduced {
+                    return put(g, h!("Offset.X"), 0.0);
+                }
+                let ease = c.CreateCubicBezierEasingFunction(v2(0.45, 0.0), v2(0.55, 1.0))?;
+                let a = c.CreateScalarKeyFrameAnimation()?;
+                a.InsertKeyFrameWithEasingFunction(0.0, 0.0, &ease)?;
+                a.InsertKeyFrameWithEasingFunction(0.5, self.r.w - piece, &ease)?;
+                a.InsertKeyFrameWithEasingFunction(1.0, 0.0, &ease)?;
+                calm(&a)?;
+                g.StartAnimation(h!("Offset.X"), &a)
+            }
+            _ => Ok(()),
         }
     }
 }

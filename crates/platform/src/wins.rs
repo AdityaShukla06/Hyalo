@@ -593,6 +593,81 @@ pub fn describe(exe: &str) -> String {
     read().unwrap_or_else(|| file_stem(exe))
 }
 
+/// When a process began, in the units of FILETIME; 0 when it cannot be asked.
+fn born(pid: u32) -> u64 {
+    // SAFETY: the process handle is ours and closed; the times are plain structs filled by the call.
+    unsafe {
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return 0 };
+        let (mut a, mut b, mut k, mut u) = Default::default();
+        let ok = GetProcessTimes(p, &mut a, &mut b, &mut k, &mut u).is_ok();
+        let _ = CloseHandle(p);
+        if ok {
+            (a.dwHighDateTime as u64) << 32 | a.dwLowDateTime as u64
+        } else {
+            0
+        }
+    }
+}
+
+/// A process and those that started it, nearest first, at most 16. A parent that began after its child is not
+/// the parent: its number was given again to another process.
+pub fn ancestry(pid: u32) -> Vec<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut parent: HashMap<u32, u32> = HashMap::new();
+    // SAFETY: the snapshot handle is ours and closed; the entry is a plain struct with its size set.
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return vec![pid] };
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(s, &mut e).is_ok();
+        while more {
+            parent.insert(e.th32ProcessID, e.th32ParentProcessID);
+            more = Process32NextW(s, &mut e).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    let mut out = vec![pid];
+    let mut at = (pid, born(pid));
+    while out.len() < 16 {
+        let Some(&p) = parent.get(&at.0) else { break };
+        let b = born(p);
+        if p <= 4 || out.contains(&p) || b == 0 || (at.1 != 0 && b > at.1) {
+            break;
+        }
+        out.push(p);
+        at = (p, b);
+    }
+    out
+}
+
+/// The first of these processes, in order, with a window of its own on the screen: the terminal or editor an
+/// agent runs in.
+pub fn window_of(pids: &[u32]) -> Option<isize> {
+    let mut found: Vec<(u32, isize)> = vec![];
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+        // SAFETY: `l` is the address of `found`, alive for the whole enumeration.
+        let found = unsafe { &mut *(l.0 as *mut Vec<(u32, isize)>) };
+        // SAFETY: plain questions about a window Windows just named.
+        unsafe {
+            let shown = IsWindowVisible(h).as_bool() && GetWindow(h, GW_OWNER).is_err() && GetWindowTextLengthW(h) > 0;
+            let tool = GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+            if shown && !tool {
+                found.push((pid(h), id(h)));
+            }
+        }
+        true.into()
+    }
+    // SAFETY: the callback only touches `found`, which outlives the call.
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&mut found as *mut _ as isize));
+    }
+    pids.iter().find_map(|p| found.iter().find(|f| f.0 == *p).map(|f| f.1))
+}
+
+/// The program file of a process, or empty.
+pub fn exe_of(pid: u32) -> String {
+    process_path(pid).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

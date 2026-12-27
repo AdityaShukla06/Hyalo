@@ -277,6 +277,7 @@ pub struct Config {
     pub clip: ClipCfg,
     pub shelf: ShelfCfg,
     pub phone: PhoneCfg,
+    pub tiles: TilesCfg,
     /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
     pub keys: BTreeMap<String, String>,
     /// Settings of the registry that have no field of their own yet, by id.
@@ -944,7 +945,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 5, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 5, agents: Agents::All, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -992,6 +993,39 @@ pub struct ShelfCfg {
 impl Default for ShelfCfg {
     fn default() -> Self {
         Self { on: true, keep: true, shots: true }
+    }
+}
+
+/// Live tiles and agents (prompt 12).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TilesCfg {
+    /// Scripts and builds may show tiles (D5): the pipe is open.
+    pub on: bool,
+    /// The Agents tab of the open island (D6).
+    pub tab: bool,
+    /// A notice when an agent finishes its turn (D2).
+    pub finished: bool,
+    /// Prompts, commands and files an agent names are shown, and kept while it runs.
+    pub say: bool,
+    /// Agents of one's own that are heard, by name (D4).
+    pub own: Vec<String>,
+    /// How long a finished tile stays.
+    pub done_seconds: u32,
+    /// Without news, grey after…
+    pub grey_minutes: u32,
+    /// …and gone after.
+    pub leave_minutes: u32,
+}
+impl Default for TilesCfg {
+    fn default() -> Self {
+        Self { on: true, tab: true, finished: true, say: false, own: vec![], done_seconds: 8, grey_minutes: 10, leave_minutes: 60 }
+    }
+}
+impl TilesCfg {
+    pub fn times(&self) -> crate::tiles::Times {
+        let grey = self.grey_minutes.clamp(1, 120) as u64 * 60_000;
+        crate::tiles::Times { done: self.done_seconds.clamp(2, 120) as u64 * 1000, grey, leave: (self.leave_minutes.clamp(5, 24 * 60) as u64 * 60_000).max(grey) }
     }
 }
 
@@ -1074,6 +1108,7 @@ impl Config {
             clip: section(&t, "clip"),
             shelf: section(&t, "shelf"),
             phone: section(&t, "phone"),
+            tiles: section(&t, "tiles"),
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };

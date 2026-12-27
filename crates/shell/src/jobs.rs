@@ -80,6 +80,10 @@ pub enum Msg {
     Updated(Result<(), String>),
     /// The threads of T3 Code, if they could be read.
     Agents(Option<Vec<Agent>>),
+    /// From the pipe of the live tiles.
+    Tile(crate::tiles::Ev),
+    /// How the coding tools stand (D3).
+    Tools(Vec<crate::tiles::ToolState>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),

@@ -313,6 +313,31 @@ impl App {
                     self.act(Act::Url(link), at);
                 }
             }
+            Act::TileOpen(id) => self.tile_open(id, at),
+            Act::TileLink(id) => self.tile_link(&id, at),
+            Act::TileDismiss(id) => {
+                self.st.tiles.board.dismiss(&id);
+                self.tiles_changed();
+            }
+            Act::TilesClear => {
+                self.st.tiles.board.dismiss_finished();
+                self.tiles_changed();
+            }
+            Act::TileTest if self.tiles_pipe.is_some() && self.st.cfg.tiles.on => crate::tiles::test_tile(),
+            Act::TileTest => self.say(tr("Live tiles are off"), tr("Switch them on first.")),
+            Act::ToolConnect(t) => self.tool_connect(t),
+            Act::ToolConnecting(yes) => self.tool_answer(yes),
+            Act::ToolDisconnect(t) => self.tool_disconnect(t),
+            Act::PathAsk => {
+                self.st.tiles.path_asking = true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::PathAnswer(yes) => self.path_answer(yes),
+            Act::PathRemove => self.path_remove(),
+            Act::OwnAgentRemove(n) => {
+                self.set(|c| c.tiles.own.retain(|x| *x != n));
+                self.tiles_services();
+            }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast().map(|t| &t.note)).cloned();
                 self.dismiss(id);
@@ -727,6 +752,22 @@ impl App {
                 }
             }
             Field::Profile => self.prefs(Act::Profile(Prof::Save)),
+            Field::OwnAgent => match smooth_core::tiles::agent_name(&text) {
+                Some(n) if smooth_core::tiles::Tool::from_key(&n).is_some() || n == smooth_core::tiles::T3 => {
+                    self.say(tr("That name is taken"), tr("Claude Code, Codex, Antigravity, Hermes and T3 Code are connected with their own buttons."))
+                }
+                Some(n) => {
+                    clear(self);
+                    self.set_field(None);
+                    self.set(|c| {
+                        if !c.tiles.own.contains(&n) {
+                            c.tiles.own.push(n)
+                        }
+                    });
+                    self.tiles_services();
+                }
+                None => self.say(tr("Not a name that can be used"), tr("Letters, digits, - and _, at most 24.")),
+            },
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };

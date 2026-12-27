@@ -11,6 +11,7 @@ pub mod quick;
 pub mod settings;
 pub mod start;
 pub mod switcher;
+pub mod tiles;
 pub mod update;
 pub mod welcome;
 pub mod widget;
@@ -51,6 +52,8 @@ pub mod topic {
     pub const WIDGETS: u32 = 1 << 25;
     /// The keyboard language of the window in front.
     pub const LANG: u32 = 1 << 26;
+    /// Live tiles and agents.
+    pub const TILES: u32 = 1 << 27;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -109,7 +112,7 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
+        What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS | TILES,
         What::Island(I::Status) => CLOCK | WEATHER,
         What::Island(I::Quick) => NET | SOUND | POWER | PRIVACY,
         What::Island(I::Bell) => NOTES,
@@ -126,7 +129,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
         What::Widget(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE | TILES,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
@@ -185,6 +188,8 @@ pub fn key(st: &State, w: &What) -> Key {
                 // The same thing again changes in place; something else comes in its own page.
                 Pill::Notice => st.notices.showing.as_ref().map_or(String::new(), |n| format!("n{:?}{}", n.kind, n.key)),
                 Pill::Toast => st.toast().map_or(String::new(), |t| format!("t{}{}", t.note.id, t.note.title)),
+                // Another tile, or the same one done or failed, comes in as a page of its own; progress is in place.
+                Pill::Tiles => st.island_tiles().first().map_or(String::new(), |t| format!("l{}{:?}", t.id, t.state)),
                 p => format!("{p:?}"),
             },
             String::new(),

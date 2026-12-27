@@ -110,6 +110,11 @@ impl Drop for Prefs {
 impl App {
     /// Show the settings on page `p`: the window comes forward, or is made.
     pub fn show_settings(&mut self, p: Page) {
+        if p == Page::Agents {
+            // How the coding tools stand is looked at when the page is shown, never in between.
+            crate::tiles::look_all(&self.link);
+            self.st.tiles.in_path = crate::tiles::in_path();
+        }
         if let Some(w) = &mut self.window {
             if w.page != p {
                 w.page = p;

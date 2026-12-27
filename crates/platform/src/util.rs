@@ -441,6 +441,31 @@ pub fn give_back() {
     }
 }
 
+/// The user's own PATH as written, with its `%VARIABLES%` not filled in; `None` when there is none.
+pub fn user_path() -> Option<String> {
+    let (key, name) = (HSTRING::from("Environment"), HSTRING::from("Path"));
+    // SAFETY: the buffer is sized by the first call and outlives the second.
+    unsafe {
+        let mut n = 0u32;
+        let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+        RegGetValueW(HKEY_CURRENT_USER, &key, &name, flags, None, None, Some(&mut n)).ok().ok()?;
+        let mut v = vec![0u16; (n as usize).div_ceil(2)];
+        RegGetValueW(HKEY_CURRENT_USER, &key, &name, flags, None, Some(v.as_mut_ptr() as _), Some(&mut n)).ok().ok()?;
+        v.truncate(n as usize / 2);
+        Some(text(&v))
+    }
+}
+/// Write the user's PATH, as text with `%VARIABLES%` kept, and tell running programs that it changed.
+pub fn set_user_path(value: &str) -> Result<()> {
+    let v: Vec<u16> = value.encode_utf16().chain([0]).collect();
+    // SAFETY: the value lives for the call; the broadcast waits at most a second for each window.
+    unsafe {
+        RegSetKeyValueW(HKEY_CURRENT_USER, w!("Environment"), w!("Path"), REG_EXPAND_SZ.0, Some(v.as_ptr() as _), v.len() as u32 * 2).ok()?;
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("Environment").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
