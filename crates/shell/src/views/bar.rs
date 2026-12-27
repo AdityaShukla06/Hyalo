@@ -289,27 +289,23 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
-}
-
+/// The tray icons on the bar, and an arrow to the rest (T21).
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
-    let pins: Vec<_> = pinned_tray(st).collect();
-    if pins.is_empty() {
+    let (bar, rest) = st.tray_split(ctx.w);
+    if bar.is_empty() && rest.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
-    let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
+    let c = f.c;
     f.gap(5.0);
-    for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
-    }
-    if visible < pins.len() {
-        f.add(36.0, |ui, r| {
-            let q = r.center(36.0, 32.0);
-            ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+    if !rest.is_empty() {
+        f.add(30.0, |ui, r| {
+            let q = r.center(28.0, 32.0);
+            ui.p.icon(if ui.st.cfg.bar.edge == smooth_core::config::Edge::Bottom { g::UP } else { g::DOWN }, q, 11.0, c.dim);
+            ui.spot(q, &format!("{}, {}", tr("Show hidden icons"), rest.len()), 11.0, Act::Toggle(What::Quick(Quick::Tray)));
         });
+    }
+    for &i in &bar {
+        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
     }
     f.gap(5.0);
 }

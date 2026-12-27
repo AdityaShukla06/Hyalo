@@ -581,6 +581,9 @@ pub struct State {
     pub tray: Vec<os::tray::Icon>,
     /// What Windows' own taskbar is set to show on each screen, for "as in Windows" (T5).
     pub windows_apps: AppsOn,
+    /// Tray icons that blink or showed a balloon, and the programs Windows shows on its own taskbar (T21).
+    pub calls: smooth_core::taskbar::Calls,
+    pub promoted: Vec<String>,
     /// Keyboard languages, while the bar shows them (T17).
     pub langs: Vec<os::lang::Layout>,
 
@@ -740,6 +743,8 @@ impl State {
             shot: None,
             tray: vec![],
             langs: vec![],
+            calls: Default::default(),
+            promoted: vec![],
             windows_apps: AppsOn::Everywhere,
             weather: None,
             towns: vec![],
@@ -900,6 +905,21 @@ impl State {
         let b = &self.cfg.bar;
         let on = b.apps_on.resolve(self.windows_apps);
         b.all_screens && (on == AppsOn::Own || on == AppsOn::MainAndOwn && monitor != self.main)
+    }
+    /// Which tray icons stand on the bar of a screen `w` wide, in their order, and which wait behind the arrow (T21).
+    pub fn tray_split(&self, w: f32) -> (Vec<usize>, Vec<usize>) {
+        let now = os::util::now_ms() as u64;
+        let list: Vec<usize> = self.tray.iter().enumerate().filter(|(_, t)| t.available()).map(|(i, _)| i).collect();
+        let icons: Vec<smooth_core::taskbar::TrayIcon> = list
+            .iter()
+            .map(|i| {
+                let t = &self.tray[*i];
+                smooth_core::taskbar::TrayIcon { key: t.pin_key.clone(), promoted: !t.exe.is_empty() && self.promoted.contains(&t.exe), calling: self.calls.calling(&t.pin_key, now) }
+            })
+            .collect();
+        let slots = ((w * 0.18 / 32.0) as usize).max(2);
+        let (bar, rest) = smooth_core::taskbar::tray_split(&icons, &self.cfg.bar.tray_pins, self.cfg.bar.tray, slots);
+        (bar.into_iter().map(|i| list[i]).collect(), rest.into_iter().map(|i| list[i]).collect())
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {

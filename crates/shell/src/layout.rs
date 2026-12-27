@@ -182,6 +182,14 @@ mod tests {
         }
         let width = bar::size(&st, &sh, ctx, Island::Tray).0;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
+        // None chosen: only the arrow to the rest. All: as many as fit, the rest behind the arrow.
+        st.cfg.bar.tray_pins.clear();
+        let arrow = bar::size(&st, &sh, ctx, Island::Tray).0;
+        assert!(arrow > 0.0 && arrow < 50.0, "{arrow}");
+        st.cfg.bar.tray = smooth_core::config::TrayShows::All;
+        let (on, rest) = st.tray_split(ctx.w);
+        assert_eq!(on.len() + rest.len(), 30);
+        assert!(!rest.is_empty() && bar::size(&st, &sh, ctx, Island::Tray).0 <= ctx.w * 0.2 + 40.0);
     }
 
     #[test]

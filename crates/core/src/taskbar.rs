@@ -179,6 +179,85 @@ pub fn why_not(c: &crate::config::Config, id: &str) -> Option<&'static str> {
     }
 }
 
+/// A tray icon as the bar sees it (T21).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TrayIcon {
+    pub key: String,
+    /// Windows itself shows it on its taskbar.
+    pub promoted: bool,
+    /// It blinks or shows a balloon: it comes out for a moment.
+    pub calling: bool,
+}
+
+/// Which tray icons stand on the bar, in their order, and which wait behind the arrow. At most `slots` stand on
+/// the bar; the rest go behind the arrow too. Calling icons come out whatever the choice is.
+pub fn tray_split(icons: &[TrayIcon], pins: &[String], mode: crate::config::TrayShows, slots: usize) -> (Vec<usize>, Vec<usize>) {
+    use crate::config::TrayShows;
+    let mut bar: Vec<usize> = match mode {
+        TrayShows::All => (0..icons.len()).collect(),
+        TrayShows::Chosen => pins.iter().filter_map(|k| icons.iter().position(|i| i.key == *k)).collect(),
+        TrayShows::Windows => (0..icons.len()).filter(|i| icons[*i].promoted).collect(),
+    };
+    for (i, t) in icons.iter().enumerate() {
+        if t.calling && !bar.contains(&i) {
+            bar.push(i);
+        }
+    }
+    if bar.len() > slots {
+        // Calling ones keep their place; the last chosen give way.
+        let mut keep: Vec<usize> = bar.iter().copied().filter(|i| icons[*i].calling).take(slots).collect();
+        for i in bar.iter().copied().filter(|i| !icons[*i].calling) {
+            if keep.len() < slots {
+                keep.push(i);
+            }
+        }
+        bar.retain(|i| keep.contains(i));
+    }
+    let rest = (0..icons.len()).filter(|i| !bar.contains(i)).collect();
+    (bar, rest)
+}
+
+/// Tray icons that call for attention: one that changes its picture again and again, or shows a balloon, comes out
+/// of the arrow for a while (T21). Times in milliseconds.
+#[derive(Clone, Debug, Default)]
+pub struct Calls {
+    /// When each icon last changed its picture, the last few times.
+    flips: std::collections::BTreeMap<String, Vec<u64>>,
+    /// Until when each one is out.
+    out: std::collections::BTreeMap<String, u64>,
+}
+impl Calls {
+    /// Three changes within this long are blinking.
+    pub const WINDOW: u64 = 4000;
+    /// How long a calling icon stays out after it last called.
+    pub const OUT: u64 = 10_000;
+    /// The picture of an icon changed.
+    pub fn flipped(&mut self, key: &str, now: u64) {
+        let v = self.flips.entry(key.to_owned()).or_default();
+        v.retain(|t| now.saturating_sub(*t) < Self::WINDOW);
+        v.push(now);
+        if v.len() >= 3 {
+            self.out.insert(key.to_owned(), now + Self::OUT);
+        }
+    }
+    /// It showed a balloon.
+    pub fn called(&mut self, key: &str, now: u64) {
+        self.out.insert(key.to_owned(), now + Self::OUT);
+    }
+    pub fn calling(&self, key: &str, now: u64) -> bool {
+        self.out.get(key).is_some_and(|t| *t > now)
+    }
+    /// When the next one goes back behind the arrow, to look again then and not before.
+    pub fn next(&self, now: u64) -> Option<u64> {
+        self.out.values().filter(|t| **t > now).min().map(|t| t - now)
+    }
+    /// Forget icons that are gone and calls that are over.
+    pub fn tidy(&mut self, keys: &[&str], now: u64) {
+        self.flips.retain(|k, v| keys.contains(&k.as_str()) && v.iter().any(|t| now.saturating_sub(*t) < Self::WINDOW));
+        self.out.retain(|k, t| keys.contains(&k.as_str()) && *t > now);
+    }
+}
+
 /// What a click on an app button does (T14).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
@@ -383,6 +462,41 @@ hide = "
         assert!(why_not(&c, "bar.style").is_some());
         c.island.alone = false;
         assert!(why_not(&c, "bar.style").is_none(), "without the island on its own, our taskbar is there");
+    }
+    #[test]
+    fn tray_icons_stand_on_the_bar_as_chosen_and_calling_ones_come_out() {
+        use crate::config::TrayShows;
+        let t = |k: &str, promoted: bool, calling: bool| TrayIcon { key: k.into(), promoted, calling };
+        let icons = [t("a", false, false), t("b", true, false), t("c", false, false), t("d", true, true)];
+        let pins = vec!["c".to_string(), "a".to_string()];
+        assert_eq!(tray_split(&icons, &pins, TrayShows::Chosen, 9), (vec![2, 0, 3], vec![1]));
+        assert_eq!(tray_split(&icons, &pins, TrayShows::All, 9), (vec![0, 1, 2, 3], vec![]));
+        assert_eq!(tray_split(&icons, &pins, TrayShows::Windows, 9), (vec![1, 3], vec![0, 2]));
+        // Too many: the calling one keeps its place, the last chosen go behind the arrow.
+        assert_eq!(tray_split(&icons, &pins, TrayShows::All, 2), (vec![0, 3], vec![1, 2]));
+        // A pin of an icon that is not there takes no place.
+        assert_eq!(tray_split(&icons[..1], &["zz".to_string()], TrayShows::Chosen, 9), (vec![], vec![0]));
+    }
+    #[test]
+    fn a_blinking_icon_comes_out_for_a_while() {
+        let mut c = Calls::default();
+        c.flipped("chat", 0);
+        c.flipped("chat", 1000);
+        assert!(!c.calling("chat", 1500), "two changes are an update, not a blink");
+        c.flipped("chat", 2000);
+        assert!(c.calling("chat", 2500));
+        assert_eq!(c.next(2500), Some(Calls::OUT - 500));
+        assert!(!c.calling("chat", 2000 + Calls::OUT));
+        // Slow changes never add up.
+        let mut c = Calls::default();
+        for t in [0, 5000, 10_000, 15_000] {
+            c.flipped("clock", t);
+        }
+        assert!(!c.calling("clock", 15_001));
+        c.called("mail", 100);
+        assert!(c.calling("mail", 200));
+        c.tidy(&[], 200);
+        assert!(!c.calling("mail", 200) && c.next(200).is_none());
     }
     #[test]
     fn keyboard_languages_are_short_and_go_round() {

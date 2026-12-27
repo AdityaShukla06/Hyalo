@@ -100,6 +100,8 @@ pub enum Tick {
     TrayMenu,
     /// Look at the keyboard language again (T17).
     Lang,
+    /// A tray icon that called for attention goes back behind the arrow (T21).
+    TrayCall,
     /// The pointer has rested on the island on its own long enough: it opens.
     IsleOpen,
     /// The next thing a widget that can be seen shows: a second hand, or a source that is due.
@@ -907,6 +909,10 @@ impl App {
             Tick::SolidDone => self.screens.iter().for_each(|s| s.solid_tick()),
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Lang => self.langs(),
+            Tick::TrayCall => {
+                self.calls_due(util::now_ms() as u64);
+                self.dirty |= topic::TRAY;
+            }
             Tick::Widgets => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::WIDGETS;
@@ -1251,6 +1257,7 @@ impl App {
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
+                self.langs();
                 self.tray_foreground(false);
                 self.desk_front();
             }
@@ -2530,6 +2537,20 @@ impl App {
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(v) => {
+                // A picture that changes again and again is blinking for attention (T21).
+                let now = util::now_ms() as u64;
+                for t in &v {
+                    let was = self.st.tray.iter().find(|o| o.pin_key == t.pin_key);
+                    if was.is_some_and(|o| o.image != t.image) {
+                        self.st.calls.flipped(&t.pin_key, now);
+                    }
+                }
+                let keys: Vec<&str> = v.iter().map(|t| t.pin_key.as_str()).collect();
+                self.st.calls.tidy(&keys, now);
+                if self.st.cfg.bar.tray == smooth_core::config::TrayShows::Windows {
+                    self.st.promoted = tray::promoted();
+                }
+                self.calls_due(now);
                 let mut icons = self.st.icons.borrow_mut();
                 icons.retain(|k, _| !k.starts_with("tray:"));
                 for (i, t) in v.iter().enumerate() {
@@ -2541,6 +2562,12 @@ impl App {
                 self.dirty |= topic::TRAY;
             }
             tray::Event::Balloon { hwnd, title, body } => {
+                let now = util::now_ms() as u64;
+                if let Some(k) = self.st.tray.iter().find(|i| i.hwnd == hwnd).map(|i| i.pin_key.clone()) {
+                    self.st.calls.called(&k, now);
+                    self.calls_due(now);
+                    self.dirty |= topic::TRAY;
+                }
                 let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
@@ -2548,6 +2575,12 @@ impl App {
                     self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
                 }
             }
+        }
+    }
+    /// Look again when the next calling tray icon goes back behind the arrow, and not before.
+    fn calls_due(&mut self, now: u64) {
+        if let Some(ms) = self.st.calls.next(now) {
+            self.after(Tick::TrayCall, ms + 20);
         }
     }
     /// Say when a limit is nearly used up, and when it is back.

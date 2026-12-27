@@ -47,6 +47,8 @@ pub enum Grab {
     Tile(usize),
     /// A window hanging on the pointer by its picture.
     Window,
+    /// A tray icon, by its key, on its way between the bar and the arrow (T21).
+    Tray(String),
 }
 
 /// Pointer travel that turns a click into a drag.
@@ -162,6 +164,12 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    (Slot::Bar(Island::Tray) | Slot::Pop, Some(key)) if far > APP_DRAG && key.starts_with("tray:") => {
+                        let (place, slot) = (*place, *slot);
+                        self.hide_tip();
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::Tray(key[5..].to_string());
+                    }
                     (Slot::Bar(Island::Pill), Some(key)) if far > APP_DRAG && key.starts_with("tab:") => {
                         let Some(t) = key[4..].parse::<usize>().ok().and_then(|k| smooth_core::config::CardTab::ALL.get(k)).copied() else { return };
                         let place = *place;
@@ -228,8 +236,36 @@ impl App {
                 let i = *i;
                 self.drag_island(n, i, x);
             }
-            Grab::Window => {}
+            Grab::Window | Grab::Tray(_) => {}
         }
+    }
+
+    /// A tray icon was let go: on the bar's tray icons it stands there, at the place it was dropped; anywhere else it
+    /// goes behind the arrow (T21). Moving one makes the choice the user's own from then on.
+    fn drop_tray(&mut self, n: usize, key: &str, x: f32, y: f32) {
+        use smooth_core::config::TrayShows;
+        let on_bar = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Tray), _)));
+        let mut pins = if self.st.cfg.bar.tray == TrayShows::Chosen {
+            self.st.cfg.bar.tray_pins.clone()
+        } else {
+            let (bar, _) = self.st.tray_split(self.screens[n].ctx.w);
+            bar.iter().map(|i| self.st.tray[*i].pin_key.clone()).collect()
+        };
+        pins.retain(|k| k != key);
+        if on_bar {
+            // Among the icons on the bar, before the first whose middle is right of the pointer.
+            let at = self.screens[n]
+                .surface(Slot::Bar(Island::Tray))
+                .map(|s| s.page.out.spots.iter().filter_map(|p| Some((p.drag.as_ref()?.strip_prefix("tray:")?.to_string(), p.r.cx() + s.rect.x))).filter(|(k, cx)| k != key && *cx < x).count())
+                .unwrap_or(pins.len());
+            pins.insert(at.min(pins.len()), key.to_string());
+        }
+        self.set(|c| {
+            c.bar.tray = TrayShows::Chosen;
+            c.bar.tray_pins = pins;
+            smooth_core::taskbar::put(&mut c.bar.order, Island::Tray);
+        });
+        self.dirty |= topic::TRAY | topic::VIEW;
     }
 
     /// The window on the pointer follows it, and where it would go is marked.
@@ -561,6 +597,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
+            Grab::Tray(key) => self.drop_tray(n, &key, x, y),
             Grab::Tab(_) | Grab::Isle | Grab::Tile(_) => self.dirty |= topic::VIEW,
             _ => {}
         }
@@ -595,7 +632,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) | Grab::Tab(_) | Grab::Isle | Grab::Tile(_) => {}
+            Grab::Text(..) | Grab::Tab(_) | Grab::Isle | Grab::Tile(_) | Grab::Tray(_) => {}
         }
     }
 

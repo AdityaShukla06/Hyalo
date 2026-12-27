@@ -23,6 +23,8 @@ pub struct Icon {
     pub tip: String,
     pub image: Option<std::sync::Arc<Pixels>>,
     pub hidden: bool,
+    /// The file name of its program without the extension, lower case; empty when Windows would not say.
+    pub exe: String,
     callback: u32,
     version: u32,
 }
@@ -36,6 +38,24 @@ impl Icon {
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
     }
+}
+
+/// The programs whose icons Windows itself shows on its taskbar (T21, "as in Windows"). Windows 11 keeps one key per
+/// icon under `Control Panel\NotifyIconSettings`, with the program and whether it is promoted. File names, lower case.
+pub fn promoted() -> Vec<String> {
+    use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+    let root = r"Control Panel\NotifyIconSettings";
+    crate::util::reg_keys(HKEY_CURRENT_USER, root)
+        .into_iter()
+        .filter_map(|k| {
+            let key = format!(r"{root}\{k}");
+            if crate::util::reg_u32(HKEY_CURRENT_USER, &key, "IsPromoted") != Some(1) {
+                return None;
+            }
+            crate::util::reg_text(HKEY_CURRENT_USER, &key, "ExecutablePath")
+        })
+        .map(|p| crate::util::file_stem(&p).to_lowercase())
+        .collect()
 }
 
 fn pin_key(r: &Request, by_guid: bool) -> String {
@@ -128,7 +148,8 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 return None;
             }
             let i = at.unwrap_or_else(|| {
-                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid: if by_guid { r.guid } else { 0 }, pin_key: pin_key(r, by_guid), ..Default::default() });
+                let exe = crate::util::process_path(crate::wins::pid(hwnd(r.hwnd))).map(|p| crate::util::file_stem(&p).to_lowercase()).unwrap_or_default();
+                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid: if by_guid { r.guid } else { 0 }, pin_key: pin_key(r, by_guid), exe, ..Default::default() });
                 list.len() - 1
             });
             let before = list[i].clone();
