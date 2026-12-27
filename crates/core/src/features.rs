@@ -1179,6 +1179,11 @@ pub static ALL: &[Feature] = &[
         .online()
         .parity(&["W4"])
         .words("weather forecast"),
+    f("weather.auto", Widgets, "Weather", "Follow this PC's location", "The town comes from Windows' location service, and changes when you travel. Its name is looked up once at OpenStreetMap; only the position is sent.")
+        .switch(false)
+        .io(b!(weather.auto))
+        .online()
+        .words("location gps auto detect current place where"),
     f("weather.units", Widgets, "Weather", "Units", "Temperatures in degrees Celsius or Fahrenheit.").choice(&[("celsius", "°C"), ("fahrenheit", "°F")], "celsius").io(e!(weather.units)),
     f("feeds.calendars", Widgets, "Calendars", "Calendars", "Private .ics addresses from Google, Outlook or Apple. Each is asked every half hour.")
         .list()

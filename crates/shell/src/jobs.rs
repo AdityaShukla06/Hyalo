@@ -62,6 +62,8 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
+    /// Where this PC is, with the name of its town, or why it is not known.
+    Located(Result<Town, os::gadgets::NoPlace>),
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
@@ -329,6 +331,22 @@ pub fn weather(link: &Link, t: &Town) {
     );
     let link = link.clone();
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
+}
+/// Ask Windows where this PC is, then OpenStreetMap what the town there is called. Without an answer from the
+/// latter the position is still used, under a plain name.
+pub fn locate(link: &Link) {
+    let link = link.clone();
+    thread("location", move || {
+        let r = os::gadgets::locate().map(|(lat, lon)| {
+            let url = format!("https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat={lat:.4}&lon={lon:.4}&zoom=10&accept-language=en");
+            let name = os::web::ask(&url, concat!("Hyalo/", env!("CARGO_PKG_VERSION"), " (desktop widgets; github.com/AdityaShukla06/Hyalo)"))
+                .ok()
+                .filter(|r| r.code == 200)
+                .and_then(|r| feeds::place(&String::from_utf8_lossy(&r.body), lat, lon));
+            name.unwrap_or(Town { name: tr("This PC's location").into(), region: format!("{lat:.2}, {lon:.2}"), lat, lon })
+        });
+        link.send(Msg::Located(r));
+    });
 }
 pub fn towns(link: &Link, name: &str) {
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&name={}", smooth_core::search::encode(name));

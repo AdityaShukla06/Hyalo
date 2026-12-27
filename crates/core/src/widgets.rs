@@ -586,7 +586,7 @@ pub mod opt {
 }
 
 /// The five styles of the day clock.
-pub const DAY_STYLES: [(&str, &str); 5] = [("spaced", "Spaced capitals"), ("day", "Large day number"), ("stacked", "Three lines"), ("outline", "Outlined"), ("digits", "Even digits")];
+pub const DAY_STYLES: [(&str, &str); 5] = [("spaced", "Weekday and time"), ("day", "Large day number"), ("stacked", "Three lines"), ("outline", "Outlined"), ("digits", "Even digits")];
 
 /// Most widgets on the island card at once.
 pub const ISLAND_MAX: usize = 4;

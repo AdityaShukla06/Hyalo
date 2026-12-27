@@ -96,6 +96,23 @@ pub fn weather(json: &str) -> Option<Weather> {
     })
 }
 
+/// The town OpenStreetMap's Nominatim names for a position: its city, town or village, and the state and country.
+pub fn place(json: &str, lat: f64, lon: f64) -> Option<Town> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let a = v.get("address")?;
+    let s = |k: &str| a.get(k).and_then(Value::as_str).filter(|x| !x.is_empty());
+    let name = ["city", "town", "village", "municipality", "suburb", "county", "state_district", "state"].iter().find_map(|k| s(k))?.to_string();
+    let region = [s("state"), s("country")].into_iter().flatten().filter(|r| *r != name).collect::<Vec<_>>().join(", ");
+    Some(Town { name, region, lat, lon })
+}
+/// How far apart two places are, in kilometres.
+pub fn km(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (la1, la2) = (a.0.to_radians(), b.0.to_radians());
+    let (dla, dlo) = ((b.0 - a.0).to_radians(), (b.1 - a.1).to_radians());
+    let h = (dla / 2.0).sin().powi(2) + la1.cos() * la2.cos() * (dlo / 2.0).sin().powi(2);
+    6371.0 * 2.0 * h.sqrt().asin()
+}
+
 /// Reference rates as Frankfurter hands them over: the base, the working day they are from, and each currency.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rates {
@@ -256,6 +273,19 @@ mod tests {
         assert!(rates_stale(Date::new(2026, 12, 24), at(Date::new(2026, 12, 28), 16)));
         assert_eq!(currencies("usd, inr,xyz ,usd"), vec!["USD".to_string(), "INR".into()]);
         assert!(CURRENCIES.contains(&"INR"));
+    }
+
+    #[test]
+    fn a_position_gets_its_town() {
+        let j = r#"{"name":"Lucknow","address":{"city":"Lucknow","county":"Lucknow","state":"Uttar Pradesh","country":"India","country_code":"in"}}"#;
+        let t = place(j, 26.76, 80.94).unwrap();
+        assert_eq!((t.name.as_str(), t.region.as_str(), t.lat), ("Lucknow", "Uttar Pradesh, India", 26.76));
+        let village = r#"{"address":{"village":"Ruhpolding","state":"Bavaria","country":"Germany"}}"#;
+        assert_eq!(place(village, 47.7, 12.6).unwrap().name, "Ruhpolding");
+        assert_eq!(place("{}", 0.0, 0.0), None);
+        // Lucknow to Kanpur is about 73 km; the same place is no distance.
+        assert!((km((26.8467, 80.9462), (26.4499, 80.3319)) - 73.0).abs() < 3.0);
+        assert!(km((10.0, 10.0), (10.0, 10.0)) < 1e-9);
     }
 
     #[test]

@@ -107,7 +107,6 @@ pub const CITIES: &[(&str, &str)] = &[
     ("Karachi", "Pakistan Standard Time"),
     ("Kathmandu", "Nepal Standard Time"),
     ("Kolkata", "India Standard Time"),
-    ("Kraków", "Central European Standard Time"),
     ("Kyiv", "FLE Standard Time"),
     ("Lagos", "W. Central Africa Standard Time"),
     ("Lisbon", "GMT Standard Time"),

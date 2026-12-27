@@ -469,7 +469,15 @@ impl App {
             Act::Town(t) => {
                 self.st.drafts.insert(Field::Town, TextBox::default());
                 self.set_field(None);
-                self.set(|c| c.weather.town = Some(t));
+                // A town chosen by hand stays, wherever the PC goes.
+                self.set(|c| {
+                    c.weather.town = Some(t);
+                    c.weather.auto = false;
+                });
+            }
+            Act::Locate => {
+                self.set(|c| c.weather.auto = true);
+                self.locate();
             }
             Act::Set(f) => self.set(|c| f(c)),
             Act::Autostart(on) => self.act_autostart(on),

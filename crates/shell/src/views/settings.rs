@@ -617,15 +617,57 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             }
         }
         "alerts.banners" => l.button(title, desc, tr("Open settings"), Act::Url("ms-settings:notifications".into()), &x),
-        "weather.town" => match &cfg.weather.town {
-            Some(t) => l.button(&t.name, &format!("{} · {}", t.region, desc), tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None)), &x),
-            None => {
-                l.field(title, desc, Field::Town, tr("Search for a town"), &x);
+        "weather.town" => {
+            // Where the weather, the air and the sun are for: found by this PC, or chosen by hand.
+            let auto = cfg.weather.auto;
+            let how = if st.locating {
+                tr("Looking up where this PC is…")
+            } else if auto {
+                tr("From this PC's location; it follows when you travel.")
+            } else {
+                tr("Chosen by hand.")
+            };
+            let mut acts: Vec<(&str, Act)> = vec![];
+            if !auto {
+                acts.push((tr("Use this PC's location"), Act::Locate));
+            }
+            acts.push((tr("Change town"), Act::Field(Field::Town)));
+            match &cfg.weather.town {
+                Some(t) => {
+                    acts.push((
+                        tr("Remove"),
+                        Act::Set(Rc::new(|c| {
+                            c.weather.town = None;
+                            c.weather.auto = false;
+                        })),
+                    ));
+                    l.buttons(&t.name, &format!("{} · {how}", t.region), &acts, &x);
+                }
+                None => {
+                    acts.retain(|a| !matches!(a.1, Act::Field(_)));
+                    l.buttons(title, if st.locating { how } else { desc }, &acts, &x);
+                }
+            }
+            match st.place_problem {
+                Some(smooth_platform::gadgets::NoPlace::Denied) => l.buttons(
+                    tr("Location is off"),
+                    tr("Windows does not let desktop apps know where this PC is. Switch on location and “Let desktop apps access your location”, or search for your town."),
+                    &[(tr("Open location settings"), Act::Url("ms-settings:privacy-location".into()))],
+                    &Extra::default(),
+                ),
+                Some(smooth_platform::gadgets::NoPlace::Unknown) => l.note(tr("Windows could not tell where this PC is right now. Try again in a moment, or search for your town.")),
+                None => {}
+            }
+            if cfg.weather.town.is_none() || st.field == Some(Field::Town) {
+                l.field(tr("Search for a town"), tr("Type its name; pick it from the list."), Field::Town, tr("Lucknow, Mumbai, London…"), &Extra::default());
                 for t in st.towns.iter().take(6) {
                     l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()), &Extra::default());
                 }
             }
-        },
+            if auto || st.place_problem.is_some() {
+                l.note(tr("Place names © OpenStreetMap contributors."));
+            }
+        }
         "feeds.calendars" => {
             for (i, u) in cfg.feeds.calendars.iter().enumerate() {
                 let gone = Rc::new(move |c: &mut Config| {

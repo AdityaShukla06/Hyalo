@@ -287,6 +287,8 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// When this PC's position was last looked up.
+    located: Option<Instant>,
     /// The widgets on the desktop, one pair of windows for each screen that has some.
     pub desks: Vec<crate::desk::DeskScreen>,
     pub desk_grab: Option<crate::desk::DeskGrab>,
@@ -462,6 +464,7 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            located: None,
             desks: vec![],
             desk_grab: None,
             desk_hover: None,
@@ -827,6 +830,10 @@ impl App {
                 }
             }
             Tick::Weather => {
+                // Following the PC: look where it is now and then, at most every three hours.
+                if self.st.cfg.weather.auto && self.located.is_none_or(|t| t.elapsed() > Duration::from_secs(3 * 3600)) {
+                    self.locate();
+                }
                 if let Some(t) = &self.st.cfg.weather.town {
                     jobs::weather(&self.link, t);
                     self.after(Tick::Weather, 30 * 60_000);
@@ -1332,6 +1339,22 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
+            Msg::Located(r) => {
+                self.st.locating = false;
+                self.located = Some(Instant::now());
+                match r {
+                    Ok(t) => {
+                        self.st.place_problem = None;
+                        // Only a real move changes the town: positions wander a little.
+                        let far = self.st.cfg.weather.town.as_ref().is_none_or(|o| smooth_core::feeds::km((o.lat, o.lon), (t.lat, t.lon)) > 5.0);
+                        if self.st.cfg.weather.auto && far {
+                            self.set(|c| c.weather.town = Some(t));
+                        }
+                    }
+                    Err(e) => self.st.place_problem = Some(e),
+                }
+                self.dirty |= topic::VIEW | topic::WEATHER;
+            }
             Msg::Towns(v) => {
                 st.towns = v;
                 self.dirty |= topic::VIEW;
@@ -2558,6 +2581,15 @@ impl App {
         if let Some(s) = self.st.notices.showing.as_mut().filter(|s| matches!(&s.data, Said::Toast(t) if t.to == To::Update)) {
             s.until += 6000;
         }
+    }
+    /// Look up where this PC is; the answer sets the town while the town follows the PC.
+    pub fn locate(&mut self) {
+        if self.st.locating {
+            return;
+        }
+        self.st.locating = true;
+        self.dirty |= topic::VIEW;
+        jobs::locate(&self.link);
     }
     pub fn look_for_update(&mut self) {
         if UPDATES && !self.st.update.busy() {

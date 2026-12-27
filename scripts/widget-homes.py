@@ -10,9 +10,6 @@ import os
 SCREEN = "'\\\\.\\DISPLAY1'"
 HEAD = """[general]
 welcomed = true
-
-[weather]
-town = { name = "Kraków", region = "Małopolskie, Polska", lat = 50.06, lon = 19.94 }
 """
 
 

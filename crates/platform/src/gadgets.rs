@@ -119,6 +119,35 @@ pub fn displays() -> Vec<Display> {
     out
 }
 
+/// Why the position of this PC could not be had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoPlace {
+    /// Location is switched off in Windows, or not allowed for desktop apps.
+    Denied,
+    /// Windows could not tell, or took too long.
+    Unknown,
+}
+
+/// Where this PC is, by Windows' own location service: latitude and longitude. Asks Windows for permission the first
+/// time. Blocks for up to a few seconds; call it from a worker thread.
+pub fn locate() -> std::result::Result<(f64, f64), NoPlace> {
+    use windows::Devices::Geolocation::*;
+    let access = Geolocator::RequestAccessAsync().and_then(|a| a.join()).map_err(|_| NoPlace::Unknown)?;
+    if access != GeolocationAccessStatus::Allowed {
+        return Err(NoPlace::Denied);
+    }
+    let g = Geolocator::new().map_err(|_| NoPlace::Unknown)?;
+    // A town is all that is wanted: the coarse position Windows has at hand is enough.
+    let _ = g.SetDesiredAccuracy(PositionAccuracy::Default);
+    let p = g.GetGeopositionAsync().and_then(|a| a.join()).map_err(|_| NoPlace::Unknown)?;
+    let b = p.Coordinate().and_then(|c| c.Point()).and_then(|pt| pt.Position()).map_err(|_| NoPlace::Unknown)?;
+    if b.Latitude.is_finite() && b.Longitude.is_finite() && (b.Latitude != 0.0 || b.Longitude != 0.0) {
+        Ok((b.Latitude, b.Longitude))
+    } else {
+        Err(NoPlace::Unknown)
+    }
+}
+
 /// Is this window the desktop with its icons? Show desktop (Win+D) brings it to the front.
 pub fn is_desktop(h: isize) -> bool {
     let mut name = [0u16; 32];

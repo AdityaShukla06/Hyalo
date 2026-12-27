@@ -24,6 +24,9 @@ pub enum Align {
     Right,
 }
 
+/// The weight that stands for the wide display face in `Painter::lettering`.
+pub const WIDE: u16 = 0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub size: f32,
@@ -47,6 +50,8 @@ pub struct Shared {
     widths: RefCell<Widths>,
     /// Font faces of the display family by weight, for lettering drawn from glyph outlines.
     faces: RefCell<HashMap<u16, IDWriteFontFace>>,
+    /// The wide display face of the day clock, once it was needed.
+    wide: RefCell<Option<IDWriteFontFace>>,
 }
 
 /// The size of a line of text, by its text, size and weight.
@@ -64,6 +69,7 @@ impl Shared {
                 tabular,
                 widths: Default::default(),
                 faces: Default::default(),
+                wide: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
@@ -143,10 +149,42 @@ impl Shared {
         self.faces.borrow_mut().insert(weight, f.clone());
         Some(f)
     }
+    /// The wide display face: Anurati when it is installed, else Michroma, which comes with Hyalo (SIL Open Font
+    /// License) and is read from memory for Hyalo's own drawing only; nothing is installed.
+    fn wide_face(&self) -> Option<IDWriteFontFace> {
+        if let Some(f) = self.wide.borrow().as_ref() {
+            return Some(f.clone());
+        }
+        const MICHROMA: &[u8] = include_bytes!("../fonts/Michroma-Regular.ttf");
+        // SAFETY: DirectWrite calls on objects this struct owns; the font data is a static that outlives the face.
+        let f = unsafe {
+            let installed = (|| {
+                let mut c = None;
+                self.dwrite.GetSystemFontCollection(&mut c, false).ok()?;
+                let c: IDWriteFontCollection = c?;
+                let (mut i, mut ok) = (0, BOOL(0));
+                c.FindFamilyName(w!("Anurati"), &mut i, &mut ok).ok()?;
+                ok.as_bool().then_some(())?;
+                c.GetFontFamily(i).ok()?.GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL).ok()?.CreateFontFace().ok()
+            })();
+            match installed {
+                Some(f) => f,
+                None => {
+                    let f5: IDWriteFactory5 = self.dwrite.cast().ok()?;
+                    let loader = f5.CreateInMemoryFontFileLoader().ok()?;
+                    f5.RegisterFontFileLoader(&loader).ok()?;
+                    let file = loader.CreateInMemoryFontFileReference(&self.dwrite, MICHROMA.as_ptr() as _, MICHROMA.len() as u32, None).ok()?;
+                    self.dwrite.CreateFontFace(DWRITE_FONT_FACE_TYPE_TRUETYPE, &[Some(file)], 0, DWRITE_FONT_SIMULATIONS_NONE).ok()?
+                }
+            }
+        };
+        *self.wide.borrow_mut() = Some(f.clone());
+        Some(f)
+    }
     /// The glyphs of a line, their advances (with `spacing` em between letters), the cap height and the font's
-    /// units per em, at `size`.
+    /// units per em, at `size`. Weight 0 asks for the wide display face.
     fn glyphs(&self, text: &str, size: f32, weight: u16, spacing: f32) -> Option<(IDWriteFontFace, Vec<u16>, Vec<f32>, f32)> {
-        let face = self.face(weight)?;
+        let face = if weight == 0 { self.wide_face()? } else { self.face(weight)? };
         let points: Vec<u32> = text.chars().map(|c| c as u32).collect();
         let mut idx = vec![0u16; points.len()];
         let mut fm = DWRITE_FONT_METRICS::default();
@@ -453,7 +491,8 @@ impl<'a> Painter<'a> {
         self.gfx.shared.measure(s, size, weight, None).0
     }
     /// Large lettering drawn from the outlines of its letters: `spacing` em between them, capitals and figures
-    /// centred on `a` by their cap height, filled or, with `outline`, only traced with a line that wide.
+    /// centred on `a` by their cap height, filled or, with `outline`, only traced with a line that wide. Weight 0 is
+    /// the wide display face (see `WIDE`).
     #[allow(clippy::too_many_arguments)]
     pub fn lettering(&self, s: &str, a: Rect, size: f32, weight: u16, align: Align, spacing: f32, outline: Option<f32>, col: Color) {
         if s.is_empty() || !self.sees(a) {

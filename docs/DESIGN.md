@@ -275,6 +275,13 @@ the desktop and in the gallery. A *copy* has its own size, look and options, so 
   again only once the bank should have published newer ones. Air quality comes from Open-Meteo for the weather's town.
   Website checks may use plain `http://`; nothing but the request is sent.
 - **The gallery** paints from made-up data (`render::gallery_state`) and starts nothing.
+- **The town** for weather, air and sun is searched by name, or follows this PC: Windows' location service gives the
+  position (`gadgets::locate`, which asks Windows' permission), and Nominatim (OpenStreetMap) names the town once, with
+  an identifying user agent as its policy asks. A move of less than 5 km changes nothing; it looks again at most every three
+  hours. A town chosen by hand switches the following off.
+- **The wide lettering** of the day clock's first style is Michroma (SIL OFL), bundled in `compose/fonts` and loaded from
+  memory only when that clock is drawn; Anurati is preferred when installed. A written reason, as for any dependency: the
+  look the user asked for needs a wide display face, and Windows has none.
 
 ### On the desktop
 

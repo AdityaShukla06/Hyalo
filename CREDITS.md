@@ -12,3 +12,9 @@ Hyalo stands on the work of others.
   and `Playback.cs` (commit `bbffe03`) and written again in Rust (see docs/wallpaper.md). None of its video players is used.
 - **[Open-Meteo](https://open-meteo.com)**. Weather data, used only when the weather is switched on.
 - **[LRCLIB](https://lrclib.net)**. Timed lyrics, asked for once per song and only after the user agreed to it.
+- **[Michroma](https://github.com/googlefonts/Michroma-font)** by Vernon Adams (SIL Open Font License 1.1, `crates/compose/fonts/OFL-Michroma.txt`).
+  The wide lettering of the day clock; loaded from memory for Hyalo's own drawing, never installed. Anurati is used instead when it is
+  installed, since it is not free to pass on.
+- **[OpenStreetMap](https://www.openstreetmap.org/copyright)** through Nominatim. The name of the town at this PC's position, asked once
+  when the town follows the PC's location. Place names © OpenStreetMap contributors (ODbL).
+- **[Frankfurter](https://frankfurter.dev)**. Reference rates of the European Central Bank for the currency widget, once a day.

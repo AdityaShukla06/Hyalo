@@ -297,6 +297,8 @@ pub enum Act {
     Preview(Pv),
     Autostart(bool),
     ClaudeSetup,
+    /// Take the town from where this PC is, and keep following it.
+    Locate,
     /// Ask for a new version now.
     LookForUpdate,
     Update,
@@ -637,6 +639,9 @@ pub struct State {
     /// Why the island is not where its setting says, on the main screen.
     pub island_moved: Option<smooth_core::island::Moved>,
     pub gadgets: Gadgets,
+    /// Where this PC is being looked up; why the last look failed.
+    pub locating: bool,
+    pub place_problem: Option<os::gadgets::NoPlace>,
 }
 
 /// Which part of the interface a view belongs to, for its surface.
@@ -769,6 +774,8 @@ impl State {
             neighbours: Default::default(),
             island_moved: None,
             gadgets: Gadgets::default(),
+            locating: false,
+            place_problem: None,
         }
     }
     /// How long a notice stays: twice as long when the settings ask for it.

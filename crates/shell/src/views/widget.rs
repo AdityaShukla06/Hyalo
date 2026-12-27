@@ -174,18 +174,21 @@ fn day_clock(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
             p.lettering(&time, big, h * 0.68, 200, Align::Center, 0.0, None, k.text);
             p.lettering(&format!("{day}, {date}"), a, h * 0.12, 400, Align::Center, 0.04, None, k.dim);
         }
-        // Spaced capitals: the day across the middle, the date and the time under it.
+        // The weekday wide across the top in the wide display face, the date and then the time under it.
         _ => {
+            use smooth_compose::painter::WIDE;
             let mut a = r;
-            let big = a.cut_top(h * 0.62);
+            let big = a.cut_top(h * 0.52);
             let up = day.to_uppercase();
-            // Narrow screens or long names: smaller, so that the spacing still fits.
-            let mut size = h * 0.42;
-            while size > 10.0 && p.shared().lettering_width(&up, size, 300, 0.32) > r.w {
-                size *= 0.92;
+            // Long names or narrow places: smaller, so that the wide spacing still fits.
+            let mut size = h * 0.36;
+            while size > 10.0 && p.shared().lettering_width(&up, size, WIDE, 0.32) > r.w {
+                size *= 0.94;
             }
-            p.lettering(&up, big, size, 300, Align::Center, 0.32, None, k.text);
-            p.lettering(&format!("{}  ·  {}", date.to_uppercase(), time), a, h * 0.11, 500, Align::Center, 0.26, None, k.dim);
+            p.lettering(&up, big, size, WIDE, Align::Center, 0.32, None, k.text);
+            let line = a.cut_top(a.h * 0.42);
+            p.lettering(&format!("{}, {}", date.to_uppercase(), today.y), line, h * 0.085, WIDE, Align::Center, 0.28, None, k.text);
+            p.lettering(&format!("- {} -", time.to_uppercase()), a, h * 0.1, WIDE, Align::Center, 0.2, None, k.text);
         }
     }
 }
@@ -321,7 +324,7 @@ fn focus(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
 fn weather(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
     let Some(town) = st.cfg.weather.town.as_ref() else {
-        return note(ui, r, k, g::SUN, tr("Which town?"), tr("Choose one for the weather"), (host != Host::Gallery).then(|| (tr("Choose"), Act::Mark(Page::Widgets, "weather.town"))));
+        return note(ui, r, k, g::SUN, tr("Which town?"), tr("Choose one for the weather"), (host != Host::Gallery).then(|| (tr("Use my location"), Act::Locate)));
     };
     let Some(wx) = &st.weather else {
         let offline = !st.net.online;
@@ -912,7 +915,7 @@ fn screen_time(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
 fn air(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
     let Some(town) = st.cfg.weather.town.as_ref() else {
-        return note(ui, r, k, g::LEAF, tr("Which town?"), tr("It uses the town of the weather"), (host != Host::Gallery).then(|| (tr("Choose"), Act::Mark(Page::Widgets, "weather.town"))));
+        return note(ui, r, k, g::LEAF, tr("Which town?"), tr("It uses the town of the weather"), (host != Host::Gallery).then(|| (tr("Use my location"), Act::Locate)));
     };
     let us = c.get(opt::INDEX) != "eu";
     let Some(v) = st.gadgets.air.and_then(|a| if us { a.us } else { a.eu }) else {
@@ -942,7 +945,7 @@ fn air(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
 fn sun_moon(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
     let Some(town) = st.cfg.weather.town.as_ref() else {
-        return note(ui, r, k, g::SUN, tr("Which town?"), tr("It uses the town of the weather"), (host != Host::Gallery).then(|| (tr("Choose"), Act::Mark(Page::Widgets, "weather.town"))));
+        return note(ui, r, k, g::SUN, tr("Which town?"), tr("It uses the town of the weather"), (host != Host::Gallery).then(|| (tr("Use my location"), Act::Locate)));
     };
     let today = st.today();
     let offset = st.gadgets.offset;
