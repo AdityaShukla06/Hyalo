@@ -504,7 +504,7 @@ pub fn downloads_line(sizes: &[(u64, Option<u64>)]) -> (String, Option<f32>) {
     let total: Option<u64> = sizes.iter().map(|s| s.1).sum();
     let share = total.filter(|t| *t > 0).map(|t| (got as f32 / t as f32).clamp(0.0, 1.0));
     let n = sizes.len() as u64;
-    (plural(n, "download", "downloads", ["pobieranie", "pobierania", "pobierań"]), share)
+    (plural(n, "download", "downloads"), share)
 }
 
 // The battery (I12, I22).
@@ -574,7 +574,7 @@ pub fn ago(seconds: i64) -> String {
         3600..=86399 => format!("{} {}", s / 3600, tr("h ago")),
         _ => {
             let d = (s / 86400) as u64;
-            plural(d, "day ago", "days ago", ["dzień temu", "dni temu", "dni temu"])
+            plural(d, "day ago", "days ago")
         }
     }
 }

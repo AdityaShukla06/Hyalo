@@ -1112,7 +1112,7 @@ mod tests {
     use super::*;
     #[test]
     fn floating_panels_leave_their_islands_in_place() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false };
         let mut st = State::new(Default::default(), look);
         // This one is about the pill in the bar.
         st.cfg.island.alone = false;
@@ -1138,7 +1138,7 @@ mod tests {
     }
     #[test]
     fn who_grows_out_of_what_in_both_placements() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false };
         let mut st = State::new(Default::default(), look);
         for alone in [false, true] {
             st.cfg.island.alone = alone;
@@ -1160,7 +1160,7 @@ mod tests {
     }
     #[test]
     fn the_rings_show_only_on_the_music_tab() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false };
         let mut st = State::new(Default::default(), look);
         use smooth_core::config::CardTab;
         assert!(views::home::rings_shown(&st));

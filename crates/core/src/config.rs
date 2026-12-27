@@ -75,7 +75,6 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 choice!(
@@ -511,7 +510,6 @@ impl Access {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
-    pub language: Lang,
     pub name: String,
     /// Only read, from older files: `scale` took its place.
     #[serde(skip_serializing)]
@@ -705,7 +703,6 @@ pub struct Ai {
 impl Default for General {
     fn default() -> Self {
         Self {
-            language: Lang::Auto,
             name: String::new(),
             size: Size::Normal,
             scale: 1.0,

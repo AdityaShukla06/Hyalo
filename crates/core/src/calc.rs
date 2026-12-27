@@ -2,7 +2,7 @@
 //! and units: `5 km in mi`, `100 f to c`, `2 GiB in MB`, `90 min in h`.
 
 pub fn eval(src: &str) -> Option<f64> {
-    let s = src.trim().trim_end_matches('=').replace(',', ".").replace('×', "*").replace('÷', "/").replace(" of ", "*").replace(" z ", "*");
+    let s = src.trim().trim_end_matches('=').replace(',', ".").replace('×', "*").replace('÷', "/").replace(" of ", "*");
     if !s.chars().any(|c| c.is_ascii_digit()) && !s.contains("pi") {
         return None;
     }

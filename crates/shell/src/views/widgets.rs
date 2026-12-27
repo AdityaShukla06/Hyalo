@@ -178,11 +178,10 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 /// Small loads with a digit after the point, or everything would be 0%.
 fn share(v: f32) -> String {
     let p = v * 100.0;
-    let s = if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") };
-    if smooth_core::i18n::polish() {
-        s.replace('.', ",")
+    if p < 9.95 {
+        format!("{p:.1}%")
     } else {
-        s
+        format!("{p:.0}%")
     }
 }
 fn top(ui: &mut Ui, mut a: Rect, memory: bool) {
@@ -355,13 +354,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         ui.text(&t, q.cut_top(LINE), 12.0, 400, c.warn);
     }
     if p.spare > 0 {
-        ui.text(
-            &plural(p.spare as u64, "reset left to use", "resets left to use", ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"]),
-            q.cut_top(LINE),
-            12.0,
-            400,
-            c.dim,
-        );
+        ui.text(&plural(p.spare as u64, "reset left to use", "resets left to use"), q.cut_top(LINE), 12.0, 400, c.dim);
     }
 }
 
@@ -599,10 +592,7 @@ mod tests {
     use super::*;
 
     fn example() -> State {
-        let mut st = State::new(
-            Default::default(),
-            smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false },
-        );
+        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false });
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {

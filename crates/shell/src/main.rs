@@ -64,7 +64,6 @@ fn main() {
         }
     };
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-    smooth_core::i18n::set_polish(util::system_look().polish);
     match first {
         "" | "--try" | "--settings" => {
             run(args.iter().any(|a| a == "--try"), args.iter().any(|a| a == "--settings"), if args.iter().any(|a| a == "--probe-idle") { 1 + args.iter().any(|a| a == "off") as u8 } else { 0 })

@@ -4,7 +4,6 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 
 ## Prompt 02 (control centre)
 - Text size (C1) applies only to the settings window and first start, not to the bar and panels.
-- About 400 registry titles and descriptions have no Polish translation; add them and a test.
 - Memory after closing the settings window: +2.5 MB in release, target 2 MB.
 - Untested: a recorded key another program already holds, screen reader use of the settings window, a second monitor with a different DPI.
 
@@ -29,7 +28,6 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - "Clear" cannot be lightly tinted and stay readable over a white window; the contrast rule won. Decide if that is acceptable.
 - Offscreen renders cannot show blur: clear, frosted and liquid look alike in `--render` pictures.
 - Section 6 motion audit, frame times with a busy main thread, proof that idle draws nothing on every surface, GPU numbers.
-- Polish lines for the new texts.
 - The Notepad started for the maximise test (pid 27600) was left open; closing it was blocked.
 
 ## Prompt 05 (the island on its own)
@@ -86,4 +84,3 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - Sun and moon use the time zone of this PC for the weather town's sunrise; a town in another zone shows its times in this PC's time.
 - The colour "wheel" is three rings of swatches with a brightness row and a hex field, not a continuous wheel.
 - Several monitors, different scaling per screen, and a screen being unplugged with widgets on it were only tested as logic (`widgets::place`).
-- Polish texts for the 25 widget rows of the registry are missing (as for other registry rows, see prompt 02).

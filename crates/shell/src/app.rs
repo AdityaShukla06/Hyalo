@@ -11,7 +11,7 @@ use crate::win::{self, Call, Ev};
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, Config, Edge, Follow, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Agents, Config, Edge, Follow, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version, UPDATES};
@@ -1423,14 +1423,9 @@ impl App {
 
     // The desktop around.
 
-    /// Everything about how it looks: language, colours, motion.
+    /// Everything about how it looks: colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_polish(match cfg.general.language {
-            Lang::Auto => sys.polish,
-            Lang::En => false,
-            Lang::Pl => true,
-        });
         let dark = match cfg.look.theme {
             Theme::Dark => true,
             Theme::Light => false,
@@ -2632,7 +2627,7 @@ impl App {
         self.unsaved.config = true;
         self.unsaved.history |= was.notices.keep_history != now.notices.keep_history;
         self.after(Tick::Save, 400);
-        if was.look != now.look || was.general.language != now.general.language || was.access != now.access {
+        if was.look != now.look || was.access != now.access {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }

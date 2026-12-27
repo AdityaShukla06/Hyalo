@@ -325,7 +325,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 ## Trying things
 
 - `hyalo --try` starts beside the taskbar and takes no keys.
-- `hyalo --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+- `hyalo --render <view> out.png [light] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - Widgets: `w-<kind>[-s|-m|-l][-bare][-<style>]` (`w-day-clock-l-outline`, `w-clock-m-tokyo`), `desk` and `desk-bare` (a desktop with eight), `island-widgets`.
   `python scripts/widget-sheets.py [light] [wall=…]` puts every widget in every size on one sheet.

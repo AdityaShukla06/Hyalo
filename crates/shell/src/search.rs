@@ -182,7 +182,7 @@ pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
 mod tests {
     use super::*;
     fn state() -> State {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None, text_scale: 1.0, contrast: false };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false };
         let mut st = State::new(Default::default(), look);
         st.apps = ["Notepad", "Notion", "Steam", "Calculator"].iter().map(|n| smooth_platform::apps::App { id: n.to_lowercase(), name: n.to_string(), ..Default::default() }).collect();
         st
@@ -224,26 +224,6 @@ mod tests {
         (st.apps[1].id, st.apps[1].place) = ("Notion_x!App".into(), r"C:\Apps\Notion".into());
         assert!([at, "App settings"].iter().all(|t| what(&st, "Notion_x!App").contains(t)));
         assert!(what(&st, r"D:\tool.exe").contains(&at));
-    }
-    /// Reads the sources, so that no text of the interface is forgotten.
-    #[test]
-    fn everything_has_a_translation() {
-        fn walk(dir: &std::path::Path, out: &mut Vec<String>) {
-            for f in std::fs::read_dir(dir).unwrap().flatten() {
-                if f.path().is_dir() {
-                    walk(&f.path(), out);
-                } else if f.path().extension().is_some_and(|e| e == "rs") {
-                    let s = std::fs::read_to_string(f.path()).unwrap();
-                    out.extend(s.split("tr(\"").skip(1).filter_map(|t| Some(t[..t.find("\")")?].to_string())));
-                }
-            }
-        }
-        let mut all: Vec<String> = PAGES.iter().map(|p| p.0.to_string()).collect();
-        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
-        all.retain(|t| !t.contains("\").skip"));
-        assert!(all.len() > 300);
-        let missing: Vec<_> = all.iter().filter(|t| !smooth_core::i18n::known(t)).collect();
-        assert!(missing.is_empty(), "{missing:?}");
     }
     #[test]
     fn the_web_is_always_an_option() {

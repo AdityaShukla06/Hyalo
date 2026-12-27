@@ -10,7 +10,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| G1 | Language: same as Windows or chosen, applies at once | partly | Windows | done (general.language) |
+| G1 | Language: English only (the user's decision; Polish and the language setting were removed) | removed | English | removed |
 | G2 | Start with Windows | has | off | done (general.autostart) |
 | G3 | Over a maximised window the island shrinks to a thin line and opens on touch | new | on | done (island.over_max) |
 | G4 | Rules for one app: hide the island, keep it, or thin line | new | none | done (island.rules) |

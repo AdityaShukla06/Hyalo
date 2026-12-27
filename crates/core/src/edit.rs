@@ -122,7 +122,7 @@ impl TextBox {
 mod tests {
     use super::*;
     #[test]
-    fn typing_and_deleting_polish() {
+    fn typing_and_deleting_accents() {
         let mut t = TextBox::default();
         for s in ["ż", "ó", "ł", "w", "\n"] {
             t.insert(s);

@@ -525,11 +525,6 @@ use Page::*;
 /// The table. Order within a page is the order of the rows.
 pub static ALL: &[Feature] = &[
     // General.
-    f("general.language", General, "Basics", "Language", "The language of every text. Follows Windows unless you pick one, and changes at once.")
-        .choice(&[("auto", "Like Windows"), ("en", "English"), ("pl", "Polski")], "auto")
-        .io(e!(general.language))
-        .parity(&["G1"])
-        .words("translation polish english"),
     f("general.name", General, "Basics", "What to call you", "The name used in greetings. Empty uses your Windows name.").text("").io(s!(general.name)),
     f("general.clock", General, "Basics", "Clock", "Show times with 24 hours or with AM and PM. Automatic follows Windows.")
         .choice(&[("auto", "Automatic"), ("h24", "24 h"), ("h12", "12 h")], "auto")
@@ -1472,7 +1467,7 @@ pub fn changes(a: &Config, b: &Config) -> Vec<&'static str> {
     ALL.iter().filter(|f| f.kind != Kind::Action && f.get(a) != f.get(b)).map(|f| f.id).collect()
 }
 
-/// Settings that match a search, best first. `tr` translates the English texts, so both languages are found.
+/// Settings that match a search, best first.
 pub fn search(q: &str, tr: impl Fn(&'static str) -> &'static str) -> Vec<&'static Feature> {
     let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
     if words.is_empty() {
@@ -1604,6 +1599,7 @@ mod tests {
         let text = include_str!("../../../prompts/PARITY.md");
         let rows: Vec<&str> = text
             .lines()
+            .filter(|l| !l.ends_with("| removed |"))
             .filter_map(|l| l.strip_prefix("| ")?.split(" |").next())
             .filter(|id| id.len() <= 4 && id.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && id[1..].chars().all(|c| c.is_ascii_digit()))
             .collect();
@@ -1710,7 +1706,8 @@ mod tests {
     fn old_config_files_load() {
         let old = "[general]\nlanguage = \"pl\"\nsize = \"large\"\n[look]\ntint = 0.5\n[bar]\norder = [\"pill\", \"apps\", \"status\"]\n";
         let c = Config::parse(old);
-        assert_eq!(find("general.language").unwrap().get(&c), Value::Pick("pl".into()));
+        // A setting that is gone, such as the language, is left out without harm.
+        assert_eq!(c.general.scale, Size::Large.factor());
         assert_eq!(c.access, Access::default());
         assert!(c.keys.is_empty() && c.more.is_empty());
     }

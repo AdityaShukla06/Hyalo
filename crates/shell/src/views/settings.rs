@@ -546,11 +546,7 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
         "general.backup" => l.button(title, desc, tr("Save a copy"), Act::Backup, &x),
         "general.restore" => match &st.restoring {
             Some((_, n)) => {
-                let sub = format!(
-                    "{} {}",
-                    plural(*n as u64, "setting will change.", "settings will change.", ["ustawienie się zmieni.", "ustawienia się zmienią.", "ustawień się zmieni."]),
-                    tr("A copy of the current ones is kept.")
-                );
+                let sub = format!("{} {}", plural(*n as u64, "setting will change.", "settings will change."), tr("A copy of the current ones is kept."));
                 l.buttons(tr("Restore this copy?"), &sub, &[(tr("Restore"), Act::Restoring(true)), (tr("Cancel"), Act::Restoring(false))], &x)
             }
             None => l.button(title, desc, tr("Choose a file"), Act::Restore, &x),
@@ -654,7 +650,7 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
                 let sub = match st.found.own.get(i) {
                     Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]),
+                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits"),
                     None => String::new(),
                 };
                 let gone = s.clone();
@@ -777,11 +773,7 @@ fn profiles(l: &mut List, f: &'static Feature) {
     }
     for p in &st.profiles.list {
         let n = smooth_core::profiles::count(&st.cfg, &st.profiles.using(&p.name, &st.cfg).unwrap_or_default());
-        let sub = if n == 0 {
-            tr("Like the settings now").to_string()
-        } else {
-            plural(n as u64, "setting would change", "settings would change", ["ustawienie by się zmieniło", "ustawienia by się zmieniły", "ustawień by się zmieniło"])
-        };
+        let sub = if n == 0 { tr("Like the settings now").to_string() } else { plural(n as u64, "setting would change", "settings would change") };
         let mut list = vec![(tr("Use"), Act::Profile(Prof::Use(p.name.clone()))), (tr("Copy"), Act::Profile(Prof::Copy(p.name.clone())))];
         if named {
             list.push((tr("Rename"), Act::Profile(Prof::Rename(p.name.clone()))));
@@ -849,7 +841,7 @@ fn keys(l: &mut List) {
 fn rows(l: &mut List, p: Page) {
     let st = l.ui.st;
     if let Some((_, n)) = &st.undo {
-        let sub = plural(*n as u64, "setting changed.", "settings changed.", ["ustawienie się zmieniło.", "ustawienia się zmieniły.", "ustawień się zmieniło."]);
+        let sub = plural(*n as u64, "setting changed.", "settings changed.");
         l.buttons(tr("Done"), &sub, &[(tr("Undo"), Act::Undo)], &Extra::default());
     }
     if let Some(s) = &st.said {
