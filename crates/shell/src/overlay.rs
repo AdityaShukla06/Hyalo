@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumb, Thumbs, Tilt};
+use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumb, Thumbs, Tilt, Towards};
 use smooth_core::config::{Edge, Island};
 use smooth_core::island::{Show, Side4};
 use smooth_core::{rect, Rect};
@@ -950,6 +950,27 @@ impl Overlay {
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
+    }
+    /// Pour the window `h` into the button at `button` on this screen's bar (T11). Returns how many strips it took,
+    /// 0 when it could not start.
+    pub fn pour(&mut self, st: &State, h: isize, button: Rect) -> usize {
+        let Some((seen, inset)) = smooth_platform::wins::seen_place(h) else { return 0 };
+        let seen = seen.offset(-self.m.x as f32, -self.m.y as f32);
+        let towards = match self.edge(st) {
+            Edge::Bottom => Towards::Down,
+            Edge::Top => Towards::Up,
+            Edge::Left => Towards::Left,
+            Edge::Right => Towards::Right,
+        };
+        self.thumbs.pour(h, seen, inset, px(button, self.scale), towards)
+    }
+    /// Take away what a pour left behind.
+    pub fn poured(&mut self) {
+        self.thumbs.poured();
+    }
+    /// How many thumbnails a pour still holds, for the drills.
+    pub fn pouring(&self) -> usize {
+        self.thumbs.pouring()
     }
     /// How many live pictures of windows this screen shows, for the drills.
     pub fn pictures_shown(&self) -> usize {

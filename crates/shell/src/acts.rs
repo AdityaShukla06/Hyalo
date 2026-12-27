@@ -130,7 +130,7 @@ impl App {
             }
             Act::Close => self.close(true),
 
-            Act::App(id) => self.app(&id, at.monitor),
+            Act::App(id) => self.app(&id, at.monitor, at.from),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false, at.monitor),
             Act::Admin(id) => self.launch(id, true, at.monitor),
@@ -596,7 +596,7 @@ impl App {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
-    fn app(&mut self, id: &str, monitor: isize) {
+    fn app(&mut self, id: &str, monitor: isize, button: Rect) {
         use smooth_core::taskbar::Click;
         let w = self.windows_of(id, monitor);
         let front = w.iter().position(|h| *h == self.st.active);
@@ -607,7 +607,9 @@ impl App {
             Click::Minimize => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
-                wins::minimize(w[front.unwrap_or(0)]);
+                let h = w[front.unwrap_or(0)];
+                self.pour(h, monitor, button);
+                wins::minimize(h);
             }
             Click::Activate(i) => {
                 self.close(false);
@@ -620,6 +622,19 @@ impl App {
                 self.open(What::Windows(id.to_string()), Some(monitor), from);
             }
         }
+    }
+    /// A window put away from the bar pours into its button (T11), when that is on and Windows does not animate it
+    /// itself. The pour starts before the window goes, so nothing is seen in between.
+    pub fn pour(&mut self, h: isize, monitor: isize, button: Rect) -> usize {
+        if !smooth_core::features::effective(&self.st.cfg, "bar.pour") || self.motion.reduced || wins::minimise_animated() {
+            return 0;
+        }
+        let Some(s) = self.screens.iter_mut().find(|s| s.m.id == monitor) else { return 0 };
+        let n = s.pour(&self.st, h, button);
+        if n > 0 {
+            self.after(Tick::Pour, 700);
+        }
+        n
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
     fn show(&mut self, id: &str) {

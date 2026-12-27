@@ -1229,8 +1229,13 @@ pub static ALL: &[Feature] = &[
         .io(b!(bar.drop))
         .parity(&["T10"])
         .words("liquid animation blob"),
-    // Tried and left out: docs/liquid-minimise.md. Stays planned, so it is never shown in a release.
-    f("bar.pour", Taskbar, "Motion", "Minimise into the button", "Minimised windows pour into their button on the bar. Experimental.").switch(false).feature().parity(&["T11"]).planned(),
+    // Why only from the bar and only without Windows' own animation: docs/liquid-minimise.md.
+    f("bar.pour", Taskbar, "Motion", "Minimise into the button", "A window you put away by clicking its button on the bar pours into that button. Experimental.")
+        .switch(false)
+        .io(b!(bar.pour))
+        .feature()
+        .parity(&["T11"])
+        .words("liquid animation genie"),
     f("bar.song", Taskbar, "Islands", "Song on the bar", "What is playing, with a small cover, on the bar. Off by default while the island is on its own, because the island shows it.")
         .switch(false)
         .io(b!(bar.song))

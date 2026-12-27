@@ -1,7 +1,8 @@
-# Liquid minimise (T11): tried, not good enough
+# Liquid minimise (T11): an option with limits
 
 The idea: when a window is minimised, the picture of it pours into its button on the bar instead of the usual
-shrink. Setting `bar.pour`, row T11. Spiked on 2026-12-27 with three tries, as prompt 10 asks. The code is left out.
+shrink. Setting `bar.pour`, row T11. Spiked on 2026-12-27 with three tries, as prompt 10 asks; not good enough in
+general, so it was then built only where it works (see the end).
 
 ## How it was built
 - Notice: `EVENT_SYSTEM_MINIMIZESTART` through the out-of-context event hook the shell already has
@@ -36,3 +37,17 @@ shrink. Setting `bar.pour`, row T11. Spiked on 2026-12-27 with three tries, as p
 
 If someone picks this up again: start with the funnel (try 2), gated on `iMinAnimate = 0`, and only for minimises that
 start on the bar.
+
+## Built as an option (2026-12-27)
+At the owner's request, the funnel (try 2) was built where it works, off by default:
+- Only for a window put away by a click on its button on Hyalo's bar. The pour is handed to the compositor before
+  `ShowWindowAsync`, so there is no delay and nothing is seen in between.
+- Only while "Animate windows when minimising and maximising" is off in Windows. Otherwise the setting is greyed out
+  and says why; Hyalo never changes that setting.
+- Never with reduced motion. It works with the bar on every edge (strips become columns at a side).
+- The paths are worked out in `crates/motion/src/pour.rs` (tested), played in `compose/thumbs.rs`, and taken away
+  700 ms later. Nothing runs while it is off.
+- Drill: `HYALO_TEST=1 hyalo --try --drill pour`. Its helper window turns Windows' animation off for itself, so the
+  owner's Windows setting stays as it is. Measured: 32 to 40 strips handed over in 1.7 to 2.4 ms after the click,
+  frame median 6.9 ms at 144 Hz, no thumbnail left after twenty pours each cut short by the next.
+- Not tried: with the Windows setting itself switched off, and on a second screen.

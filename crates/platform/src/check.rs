@@ -78,8 +78,9 @@ pub fn memory() -> (u64, u64) {
 }
 
 /// Opens `n` plain windows, each its own colour with its number, cascaded over the main screen, for the switcher drill
-/// to switch between. Returns after `secs` seconds or when they are all closed; the process should end then.
-pub fn plain_windows(n: usize, secs: u64) {
+/// to switch between. Returns after `secs` seconds or when they are all closed; the process should end then. `still`:
+/// Windows does not animate them when they are minimised, as if its own animation were turned off.
+pub fn plain_windows(n: usize, secs: u64, still: bool) {
     use windows::core::w;
     use windows::Win32::Foundation::*;
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -122,6 +123,10 @@ pub fn plain_windows(n: usize, secs: u64) {
             if let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("HyaloDrillWindow"), windows::core::PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW, x, y, 720, 460, None, None, Some(inst.into()), None)
             {
                 SetWindowLongPtrW(h, GWLP_USERDATA, i as isize);
+                if still {
+                    let on = windows::core::BOOL::from(true);
+                    let _ = DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &on as *const _ as _, size_of::<windows::core::BOOL>() as u32);
+                }
                 let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
                 all.push(h);
             }

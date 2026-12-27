@@ -694,6 +694,8 @@ pub struct Bar {
     pub magnify: bool,
     /// Start, menus and hidden icons rise out of the bar like a drop (T10).
     pub drop: bool,
+    /// A window put away from the bar pours into its button (T11). Only while Windows itself does not animate it.
+    pub pour: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -908,6 +910,7 @@ impl Default for Bar {
             icon_size: 26.0,
             magnify: true,
             drop: true,
+            pour: false,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,

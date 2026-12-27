@@ -291,6 +291,27 @@ pub fn move_to(h: isize, l: &Landing) -> bool {
 fn id_of(m: HMONITOR) -> isize {
     m.0 as isize
 }
+/// Whether Windows itself animates windows as they are minimised ("Animate windows when minimising and maximising").
+pub fn minimise_animated() -> bool {
+    let mut a = ANIMATIONINFO { cbSize: size_of::<ANIMATIONINFO>() as u32, iMinAnimate: 1 };
+    // SAFETY: the structure is ours, with its size set, as the call asks.
+    unsafe {
+        let _ = SystemParametersInfoW(SPI_GETANIMATION, a.cbSize, Some(&mut a as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
+    }
+    a.iMinAnimate != 0
+}
+/// Where a window is on the desktop as it is seen, without the invisible frame, and how far that is inside its
+/// whole rectangle; in pixels.
+pub fn seen_place(h: isize) -> Option<(Rect, (f32, f32))> {
+    let (mut seen, mut whole) = (RECT::default(), RECT::default());
+    // SAFETY: plain queries into structures of ours.
+    unsafe {
+        DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut seen as *mut _ as _, size_of::<RECT>() as u32).ok()?;
+        GetWindowRect(hwnd(h), &mut whole).ok()?;
+    }
+    let r = rect(seen.left as f32, seen.top as f32, (seen.right - seen.left) as f32, (seen.bottom - seen.top) as f32);
+    (r.w > 0.0 && r.h > 0.0).then_some((r, ((seen.left - whole.left) as f32, (seen.top - whole.top) as f32)))
+}
 pub fn minimize(h: isize) {
     unsafe {
         // A program that runs as administrator does not take this from us, but it does take the command of its own menu.

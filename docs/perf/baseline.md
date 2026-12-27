@@ -33,3 +33,32 @@ Not measured yet. Measuring it needs music playing on this machine, which was le
 
 Not measured yet. Opening Start from the bar means clicking on the live screen, which was left to the owner. Open and close Start ten
 times from the bar, then run: `.\scripts\measure.ps1 -Seconds 120 -Label "After Start x10" -Out docs\perf\baseline.md`
+
+## After prompt 10 (2026-12-27)
+
+Same way as above: release build, `--try`, a fresh `HYALO_HOME`, 120 s after 15 s to settle. "Every new feature off" is a
+first start switched off with `--probe-idle off`, then started again.
+### Idle after prompt 10
+
+Sampled for 120 s from 2026-12-27 17:56. CPU is a share of one core (100 % = one core busy; this machine has 28 logical processors). GPU is summed over the engines a process uses.
+
+| Process | Samples | PWS med MB | PWS max MB | Priv med MB | Priv max MB | CPU med % | CPU max % | GPU med % | GPU max % | Handles med | Handles max |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| hyalo (21856) | 121 | 25.9 | 26.2 | 39.5 | 39.7 | 3.08 | 9.13 | 0 | 0 | 791 | 805 |
+| total | 121 | 25.9 | 26.2 | 39.5 | 39.7 | 3.08 | 9.13 | 0 | 0 | 791 | 805 |
+
+### Idle after prompt 10, every new feature off
+
+Sampled for 120 s from 2026-12-27 17:59. CPU is a share of one core (100 % = one core busy; this machine has 28 logical processors). GPU is summed over the engines a process uses.
+
+| Process | Samples | PWS med MB | PWS max MB | Priv med MB | Priv max MB | CPU med % | CPU max % | GPU med % | GPU max % | Handles med | Handles max |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| hyalo (22924) | 121 | 17.7 | 23 | 27.2 | 35.2 | 0 | 13.69 | 0 | 0 | 639 | 734 |
+| total | 121 | 17.7 | 23 | 27.2 | 35.2 | 0 | 13.69 | 0 | 0 | 639 | 734 |
+
+
+- With every new feature off it is below the fork baseline (17.7 MB against 21.6 MB working set, no processor time):
+  within the budget of CLAUDE.md.
+- With the defaults, processor time is 3.1 % of one core against 1.55 % at the fork, over the 1 % budget. It comes from
+  features that are on by default since prompts 02-09 (nothing of prompt 10 runs at idle); a target for the optimisation
+  prompt.

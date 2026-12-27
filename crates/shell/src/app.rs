@@ -86,6 +86,8 @@ pub enum Tick {
     Probe,
     /// The next step of a drill.
     Drill,
+    /// A window has poured into the bar; what it left behind can go.
+    Pour,
     /// The song of the preview in the settings moved on.
     Preview,
     /// The next line of lyrics begins.
@@ -896,6 +898,7 @@ impl App {
             }
             Tick::Probe => self.probe(),
             Tick::Drill => self.drill_step(),
+            Tick::Pour => self.screens.iter_mut().for_each(|s| s.poured()),
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {

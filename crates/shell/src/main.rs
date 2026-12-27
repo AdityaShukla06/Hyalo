@@ -41,7 +41,7 @@ const HELP: &str = "hyalo [option]
   --try         start beside the Windows taskbar: nothing is hidden, and only keys you recorded are taken
   --probe-idle [off]  with --try: after a few seconds write what still runs to probe.txt and end;
                 with off, every feature is switched off first
-  --drill <name>  with --try: do something on a timetable, measure it, write drill.txt and end (drop, switcher)
+  --drill <name>  with --try: do something on a timetable, measure it, write drill.txt and end (drop, switcher, pour)
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -79,7 +79,7 @@ fn main() {
         }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         // Plain windows for the switcher drill to switch between; they close by themselves.
-        "--drill-windows" => drill::windows(arg(1).parse().unwrap_or(20)),
+        "--drill-windows" => drill::windows(arg(1).parse().unwrap_or(20), args.iter().any(|a| a == "still")),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         taskbar::PLACE => taskbar::place(&args[1..]),
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),

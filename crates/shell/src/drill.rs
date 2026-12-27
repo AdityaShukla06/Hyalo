@@ -17,12 +17,16 @@ pub enum Kind {
     /// Alt+Tab in every style over plain windows of a helper process: time to the first picture, frames, memory, and
     /// the next window chosen twenty times while the pictures still travel (T20).
     Switcher,
+    /// A window put away from the bar pouring into it, with Windows' own animation off for that window: time to the
+    /// first movement, pictures, frames, and twenty pours cut short by the next (T11).
+    Pour,
 }
 impl Kind {
     pub fn parse(s: &str) -> Option<Kind> {
         match s {
             "drop" => Some(Kind::Drop),
             "switcher" => Some(Kind::Switcher),
+            "pour" => Some(Kind::Pour),
             _ => None,
         }
     }
@@ -70,6 +74,7 @@ impl App {
         let next = match d.kind {
             Kind::Drop => self.drop_drill(&mut d),
             Kind::Switcher => self.switcher_drill(&mut d),
+            Kind::Pour => self.pour_drill(&mut d),
         };
         match next {
             Some(ms) => {
@@ -277,8 +282,8 @@ impl App {
 pub const SETTLE: Duration = Duration::from_secs(3);
 
 /// `hyalo --drill-windows <n>`: the switcher drill's helper. Its windows close after two minutes at the latest.
-pub fn windows(n: usize) {
-    check::plain_windows(n, 120);
+pub fn windows(n: usize, still: bool) {
+    check::plain_windows(n, 120, still);
 }
 
 const STYLES: [SwitchStyle; 4] = [SwitchStyle::Grid, SwitchStyle::Ring, SwitchStyle::Fan, SwitchStyle::Flip];
@@ -373,6 +378,102 @@ impl App {
                 self.memory_say(d, "memory after");
                 d.step = (si as u32 + 1) * 100;
                 Some(600)
+            }
+        }
+    }
+}
+
+/// When pictures of a pour are taken, in milliseconds after it starts.
+const POURING: [u64; 6] = [16, 60, 120, 200, 300, 450];
+
+impl App {
+    fn pour_drill(&mut self, d: &mut Drill) -> Option<u64> {
+        if !d.ready {
+            d.ready = true;
+            d.helper = std::env::current_exe().ok().and_then(|exe| std::process::Command::new(exe).args(["--drill-windows", "1", "still"]).spawn().ok());
+            d.log.push(format!("{} {}, drill: pour; Windows animates minimising: {}", smooth_core::APP, env!("CARGO_PKG_VERSION"), smooth_platform::wins::minimise_animated()));
+            self.aside();
+            return Some(2500);
+        }
+        let step = d.step;
+        d.step += 1;
+        fn target(app: &mut App) -> Option<(isize, isize, Rect)> {
+            app.windows();
+            let s = app.screens.first()?;
+            let a = s.island(Island::Apps)?;
+            let w = app.st.wins.iter().find(|w| w.title == "Drill window 1")?;
+            Some((w.hwnd, s.m.id, smooth_core::rect(a.cx() - 20.0, a.cy() - 20.0, 40.0, 40.0)))
+        }
+        // The pour as a click on the bar starts it, without asking whether Windows animates: the helper's window has
+        // that turned off for itself. Says how many strips and how long it took to hand them over.
+        fn pour(app: &mut App) -> Option<(usize, f32)> {
+            let (h, m, button) = target(app)?;
+            let t = Instant::now();
+            let n = app.screens.iter_mut().find(|s| s.m.id == m)?.pour(&app.st, h, button);
+            let ms = t.elapsed().as_secs_f32() * 1000.0;
+            smooth_platform::wins::minimize(h);
+            app.after(Tick::Pour, 700);
+            Some((n, ms))
+        }
+        match step {
+            0 => {
+                let Some((h, _, button)) = target(self) else {
+                    d.log.push("the helper's window was not found".into());
+                    d.step = 1000;
+                    return Some(10);
+                };
+                d.base = (self.visuals(), check::memory());
+                self.memory_say(d, "memory before");
+                smooth_platform::wins::activate(h);
+                d.look = self.around(button.inset(-420.0, -420.0));
+                Some(800)
+            }
+            1 => {
+                self.picture(d, "pour-before");
+                self.frames_from(d);
+                d.t0 = Instant::now();
+                match pour(self) {
+                    Some((n, ms)) => d.log.push(format!("{n} strips handed to the compositor {ms:.1} ms after the click, before the window went")),
+                    None => d.log.push("the pour did not start".into()),
+                }
+                Some(POURING[0])
+            }
+            n @ 2..=7 => {
+                self.picture(d, &format!("pour-{:03}ms", d.t0.elapsed().as_millis()));
+                match POURING.get((n - 1) as usize) {
+                    Some(t) => Some(t.saturating_sub(d.t0.elapsed().as_millis() as u64).max(1)),
+                    None => Some(800),
+                }
+            }
+            8 => {
+                self.frames_say(d, "pouring");
+                self.memory_say(d, "memory after one pour");
+                d.log.push(format!("thumbnails left after it: {}", self.screens.iter().map(|s| s.pouring()).sum::<usize>()));
+                self.frames_from(d);
+                Some(10)
+            }
+            // Twenty times: back, and put away again before the last pour has finished.
+            n if n < 9 + ROUNDS * 2 => {
+                let Some((h, _, _)) = target(self) else { return Some(50) };
+                if n % 2 == 1 {
+                    smooth_platform::wins::activate(h);
+                    Some(120)
+                } else {
+                    pour(self);
+                    Some(d.wait(8, 220))
+                }
+            }
+            n if n == 9 + ROUNDS * 2 => {
+                self.frames_say(d, "twenty pours, each cut short by the next");
+                Some(1200)
+            }
+            _ => {
+                d.log.push(format!("thumbnails left after twenty: {}", self.screens.iter().map(|s| s.pouring()).sum::<usize>()));
+                self.memory_say(d, "memory after");
+                if let Some(mut c) = d.helper.take() {
+                    let _ = c.kill();
+                }
+                None
             }
         }
     }

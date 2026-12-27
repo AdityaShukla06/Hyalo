@@ -295,6 +295,8 @@ fn extra(st: &State, f: &Feature) -> Extra<'static> {
         x.why_not = Some(format!("{} “{}”.", tr("Needs"), tr(n.title)));
     } else if let Some(why) = smooth_core::taskbar::why_not(&st.cfg, f.id) {
         x.why_not = Some(tr(why).into());
+    } else if f.id == "bar.pour" && smooth_platform::wins::minimise_animated() {
+        x.why_not = Some(tr("Windows animates minimised windows itself, and the two would show at once. Turn off “Animate windows when minimising and maximising” in Windows (System › About › Advanced system settings › Performance) to use this.").into());
     }
     if f.online {
         x.tags.push(tr("Uses internet"));

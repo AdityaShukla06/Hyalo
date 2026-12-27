@@ -54,7 +54,10 @@ pub struct Thumb {
 
 struct Tree {
     dev: IDCompositionDesktopDevice,
+    /// The pictures, back to front.
     host: IDCompositionVisual2,
+    /// A window pouring into the bar, above the pictures.
+    pours: IDCompositionVisual2,
     _target: IDCompositionTarget,
 }
 
@@ -62,6 +65,17 @@ pub struct Thumbs {
     win: HWND,
     tree: Option<Tree>,
     shown: Vec<Pic>,
+    /// The thumbnails of a pour that is playing.
+    poured: Vec<isize>,
+}
+
+/// Which way the bar is from the window that pours into it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Towards {
+    Down,
+    Up,
+    Left,
+    Right,
 }
 
 struct Pic {
@@ -94,7 +108,7 @@ struct Moving {
 
 impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
-        Thumbs { win: HWND(win as _), tree: None, shown: vec![] }
+        Thumbs { win: HWND(win as _), tree: None, shown: vec![], poured: vec![] }
     }
     fn tree(&mut self) -> Option<&Tree> {
         if self.tree.is_none() {
@@ -102,9 +116,12 @@ impl Thumbs {
                 (|| -> Result<Tree> {
                     let dev: IDCompositionDesktopDevice = DCompositionCreateDevice2(None)?;
                     let _target = dev.CreateTargetForHwnd(self.win, true)?;
-                    let host = dev.CreateVisual()?;
-                    _target.SetRoot(&host)?;
-                    Ok(Tree { dev, host, _target })
+                    let root = dev.CreateVisual()?;
+                    let (host, pours) = (dev.CreateVisual()?, dev.CreateVisual()?);
+                    root.AddVisual(&host, false, None)?;
+                    root.AddVisual(&pours, true, &host)?;
+                    _target.SetRoot(&root)?;
+                    Ok(Tree { dev, host, pours, _target })
                 })()
                 .ok()
             };
@@ -160,6 +177,101 @@ impl Thumbs {
         }
         if let Some(t) = &self.tree {
             unsafe {
+                let _ = t.dev.Commit();
+            }
+        }
+    }
+    /// Pour the window `source`, seen at `seen` with the part of it that is seen starting `inset` into its whole
+    /// picture, into the button at `to`; all in pixels of our window. The compositor plays it in about 0.45 s; call
+    /// `poured` after that. Returns how many strips it is made of, 0 when it could not start.
+    pub fn pour(&mut self, source: isize, seen: Rect, inset: (f32, f32), to: Rect, towards: Towards) -> usize {
+        self.poured_now();
+        let (Some(f), Some(t)) = (shared(), self.tree()) else { return 0 };
+        let (dev, pours) = (t.dev.clone(), t.pours.clone());
+        let win = self.win;
+        let area = |r: Rect| smooth_motion::pour::Area { x: r.x, y: r.y, w: r.w, h: r.h };
+        let plan = smooth_motion::pour::plan(area(seen), area(to), towards == Towards::Up || towards == Towards::Left, matches!(towards, Towards::Left | Towards::Right));
+        // SAFETY: COM calls on this thread's device and the visuals it makes; the thumbnails are registered for our
+        // own window and unregistered in `poured`.
+        let r = unsafe {
+            (|| -> Result<()> {
+                let dev2: IDCompositionDevice2 = dev.cast()?;
+                for s in &plan.strips {
+                    let src = RECT {
+                        left: (inset.0 + s.source.x) as i32,
+                        top: (inset.1 + s.source.y) as i32,
+                        right: (inset.0 + s.source.x + s.source.w) as i32,
+                        bottom: (inset.1 + s.source.y + s.source.h) as i32,
+                    };
+                    let p = DWM_THUMBNAIL_PROPERTIES {
+                        dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | 0x400_0000,
+                        rcDestination: RECT { left: 0, top: 0, right: s.source.w as i32, bottom: s.source.h as i32 },
+                        rcSource: src,
+                        opacity: 255,
+                        fVisible: true.into(),
+                        ..Default::default()
+                    };
+                    let (mut v, mut id) = (std::ptr::null_mut(), 0isize);
+                    f(win, HWND(source as _), 2, &p, dev.as_raw(), &mut v, &mut id).ok()?;
+                    self.poured.push(id);
+                    if v.is_null() {
+                        continue;
+                    }
+                    let v: IDCompositionVisual2 = IUnknown::from_raw(v).cast()?;
+                    let strip = dev.CreateVisual()?;
+                    strip.AddVisual(&v, false, None)?;
+                    let play = |p: &smooth_motion::pour::Path| -> Result<IDCompositionAnimation> {
+                        let a = dev2.CreateAnimation()?;
+                        for (at, c) in &p.pieces {
+                            a.AddCubic(*at as f64, c[0], c[1], c[2], c[3])?;
+                        }
+                        a.End(p.end as f64, p.last)?;
+                        Ok(a)
+                    };
+                    let scale = dev.CreateScaleTransform()?;
+                    scale.SetCenterX2(s.source.w / 2.0)?;
+                    scale.SetCenterY2(s.source.h / 2.0)?;
+                    if plan.columns {
+                        scale.SetScaleY(&play(&s.squeeze)?)?;
+                    } else {
+                        scale.SetScaleX(&play(&s.squeeze)?)?;
+                    }
+                    strip.SetTransform(&scale)?;
+                    strip.SetOffsetX(&play(&s.x)?)?;
+                    strip.SetOffsetY(&play(&s.y)?)?;
+                    let fx = dev.CreateEffectGroup()?;
+                    fx.SetOpacity(&play(&s.clear)?)?;
+                    strip.SetEffect(&fx)?;
+                    pours.AddVisual(&strip, false, None)?;
+                }
+                dev.Commit()
+            })()
+        };
+        if r.is_err() {
+            self.poured_now();
+            return 0;
+        }
+        plan.strips.len()
+    }
+    /// How many thumbnails a pour still holds.
+    pub fn pouring(&self) -> usize {
+        self.poured.len()
+    }
+    /// Take away what a pour left behind.
+    pub fn poured(&mut self) {
+        self.poured_now();
+    }
+    fn poured_now(&mut self) {
+        if self.poured.is_empty() {
+            return;
+        }
+        // SAFETY: thumbnails we registered, and visuals of our own tree.
+        unsafe {
+            for id in self.poured.drain(..) {
+                let _ = DwmUnregisterThumbnail(id);
+            }
+            if let Some(t) = &self.tree {
+                let _ = t.pours.RemoveAllVisuals();
                 let _ = t.dev.Commit();
             }
         }
@@ -416,6 +528,7 @@ fn place(t: &Tree, v: &IUnknown, at: Rect, k: f32, size: (f32, f32), radius: f32
 
 impl Drop for Thumbs {
     fn drop(&mut self) {
+        self.poured_now();
         self.clear();
     }
 }
