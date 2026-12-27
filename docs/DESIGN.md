@@ -173,6 +173,14 @@ Start and the apps; the song and the timer take the island's place only while it
 on a narrow bar (`fit`: widgets first, the clock last, the apps never; at least four apps keep their place). A part
 with nothing to show, such as one keyboard language, keeps its place in the order and takes no room.
 
+- **Edges (prompt 10).** The bar sits on any of the four edges. On the left or right every part is a column
+  (`Flow` in `views/bar.rs`): what does not fit beside the last thing starts a new line, a first pass measures the
+  lines so that the second can centre them, text too wide gets smaller and is never turned, and the clock stacks
+  its hours over its minutes. `taskbar::lay` turns a place along the bar into a place on the screen, so the row
+  maths stays one-dimensional. Panels, menus, tips and previews open away from the edge, Start beside its button;
+  icons grow, hop and come out sideways; the strip is reserved at the side (`ABE_LEFT`, `ABE_RIGHT`). A side that
+  another screen touches would let the pointer slide past the bar, so that screen keeps it at the bottom
+  (`taskbar::edge_on`). The island on its own goes to the top when the bar takes its side.
 - **Styles.** Islands apart, one bar, or attached. The last two put one glass behind all parts (`taskbar::backing`,
   `Overlay::back`) and make the parts bare while they rest; a part that grows into a panel takes its own glass again.
 - **Hiding.** "Hide when not in use" and one choice for a window that reaches the bar: turn solid, stay or hide.

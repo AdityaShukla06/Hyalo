@@ -1023,7 +1023,7 @@ pub static ALL: &[Feature] = &[
     .io(b!(general.replace_taskbar))
     .feature()
     .parity(&["T1"]),
-    f("bar.edge", Taskbar, "Place", "Position", "The edge of the screen the bar sits on.").choice(&[("bottom", "Bottom"), ("top", "Top")], "bottom").io(e!(bar.edge)).parity(&["T3"]),
+    f("bar.edge", Taskbar, "Place", "Position", "The edge of the screen the bar sits on. On the left or right the icons run downwards. A side that touches another screen keeps the bar at the bottom of that screen, because the pointer would slide past it.").choice(&[("bottom", "Bottom"), ("top", "Top"), ("left", "Left"), ("right", "Right")], "bottom").io(e!(bar.edge)).parity(&["T3"]),
     f("bar.all_screens", Taskbar, "Place", "On every screen", "Shows a bar on each screen instead of only the main one.").switch(true).io(b!(bar.all_screens)).parity(&["T4"]).words("monitor"),
     f("bar.apps_on", Taskbar, "Place", "Open apps on each bar", "As Windows' own taskbar is set, all apps everywhere, all on the main screen and its own elsewhere, or on each screen only the apps that are there.")
         .choice(&[("windows", "As in Windows"), ("everywhere", "All"), ("main-and-own", "All on main"), ("own", "Only its own")], "windows")

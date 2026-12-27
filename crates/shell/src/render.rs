@@ -48,6 +48,13 @@ pub fn run(args: &[String]) -> Result<()> {
                 *[&mut l.surface, &mut l.surface_bar, &mut l.surface_panels][slot] = v.into();
             }
         }
+        // The bar's edge and style: `edge=left`, `style=attached`.
+        if let Some(e) = val("edge").and_then(|e| smooth_core::config::Edge::ALL.iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(e))) {
+            st.cfg.bar.edge = *e;
+        }
+        if let Some(e) = val("style").and_then(|e| smooth_core::config::BarStyle::ALL.iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(e))) {
+            st.cfg.bar.style = *e;
+        }
         if let Some(c) = val("corners").and_then(|t| t.parse::<f32>().ok()) {
             st.cfg.look.corners = c / 100.0;
         }
@@ -184,13 +191,18 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.timer = Some(crate::state::Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1100), paused: None, focus: true });
             return Some(vec![]);
         }
-        "screen" | "screen-open" | "screen-idle" => {
+        "screen" | "screen-open" | "screen-idle" | "screen-start" => {
             on_its_own(st);
             if name == "screen-idle" {
                 (st.track, st.agents) = (None, None);
                 st.events.clear();
             }
-            SCENE.store(if name == "screen-open" { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+            let scene = match name {
+                "screen-open" => 2,
+                "screen-start" => 5,
+                _ => 1,
+            };
+            SCENE.store(scene, std::sync::atomic::Ordering::Relaxed);
             return Some(vec![]);
         }
         "island-pet" | "island-pet-bird" | "island-pet-cat" | "island-pet-sleep" => {
@@ -900,7 +912,8 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     }
     let scene = SCENE.load(std::sync::atomic::Ordering::Relaxed);
     let (w, h) = match list.first() {
-        None if scene == 1 || scene == 2 || scene == 4 => (1920.0, 1080.0),
+        // A bar at the left or right needs the whole height.
+        None if matches!(scene, 1 | 2 | 4 | 5) || st.cfg.bar.edge.upright() => (1920.0, 1080.0),
         None => (1920.0, 130.0),
         Some(What::Island(Island::Pill)) if scene == 3 => {
             let s = views::bar::upright_size(st);
@@ -949,6 +962,16 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                         glass(p, st, &what, r, views::radius(st, &what, r.h));
                     }
                     view(p, st, ctx, &what, r);
+                }
+                // Start, open beside its button.
+                if scene == 5 {
+                    if let Some(a) = layout::islands(st, sh, &mut ctx, None).into_iter().find(|i| i.0 == Island::Apps).map(|i| i.1) {
+                        let first = if a.h > a.w { rect(a.x, a.y, a.w, a.w) } else { rect(a.x, a.y, a.h, a.h) };
+                        let s = views::size(st, sh, ctx, &What::Start);
+                        let r = layout::above(st, ctx, first, s, 10.0);
+                        glass(p, st, &What::Start, r, views::radius(st, &What::Start, r.h));
+                        view(p, st, ctx, &What::Start, r);
+                    }
                 }
             }
             Some(x) if st.alone() && st.cfg.island.shape == smooth_core::config::Shape::Notch && matches!(x, What::Island(Island::Pill) | What::Home) => {

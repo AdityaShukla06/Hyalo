@@ -1,6 +1,6 @@
 //! The taskbar of prompt 09, without Windows: which parts it has and in which order, which leave first when it is
 //! too narrow, the glass behind the whole bar in the joined and attached styles, and which apps a screen shows.
-use crate::config::{AppsOn, BarStyle, Island};
+use crate::config::{AppsOn, BarStyle, Edge, Island};
 use crate::layout::fit_apps;
 use crate::{rect, Rect};
 
@@ -126,22 +126,61 @@ pub fn fit(items: &[(Island, f32)], order: &[Island], mid: usize, apps: usize, s
 }
 
 /// The glass behind the whole bar, for the joined and the attached style; none for islands apart. `parts` are the
-/// rectangles of the parts, `screen` the width of the screen, `bottom` whether the bar is at the bottom. The
-/// attached bar runs from one side of the screen to the other and touches its edge; the joined one wraps the
-/// parts with `pad` around them.
-pub fn backing(style: BarStyle, parts: &[Rect], screen: (f32, f32), bottom: bool, pad: f32) -> Option<Rect> {
-    let first = parts.iter().map(|r| r.x).fold(f32::MAX, f32::min);
-    let last = parts.iter().map(|r| r.right()).fold(f32::MIN, f32::max);
+/// rectangles of the parts, `screen` the size of the screen, `edge` where the bar is. The attached bar runs from
+/// one end of the edge to the other and touches it; the joined one wraps the parts with `pad` around them.
+pub fn backing(style: BarStyle, parts: &[Rect], screen: (f32, f32), edge: Edge, pad: f32) -> Option<Rect> {
+    let left = parts.iter().map(|r| r.x).fold(f32::MAX, f32::min);
+    let right = parts.iter().map(|r| r.right()).fold(f32::MIN, f32::max);
     let top = parts.iter().map(|r| r.y).fold(f32::MAX, f32::min);
     let low = parts.iter().map(|r| r.bottom()).fold(f32::MIN, f32::max);
     if parts.is_empty() {
         return None;
     }
-    match style {
-        BarStyle::Islands => None,
-        BarStyle::Joined => Some(rect(first - pad, top - pad, last - first + pad * 2.0, low - top + pad * 2.0)),
-        BarStyle::Attached if bottom => Some(rect(0.0, top - pad, screen.0, screen.1 - top + pad)),
-        BarStyle::Attached => Some(rect(0.0, 0.0, screen.0, low + pad)),
+    match (style, edge) {
+        (BarStyle::Islands, _) => None,
+        (BarStyle::Joined, _) => Some(rect(left - pad, top - pad, right - left + pad * 2.0, low - top + pad * 2.0)),
+        (BarStyle::Attached, Edge::Bottom) => Some(rect(0.0, top - pad, screen.0, screen.1 - top + pad)),
+        (BarStyle::Attached, Edge::Top) => Some(rect(0.0, 0.0, screen.0, low + pad)),
+        (BarStyle::Attached, Edge::Left) => Some(rect(0.0, 0.0, right + pad, screen.1)),
+        (BarStyle::Attached, Edge::Right) => Some(rect(left - pad, 0.0, screen.0 - left + pad, screen.1)),
+    }
+}
+
+/// A place along the bar turned into a place on the screen. `along` and `len` run along the bar; `from` is how far
+/// the near side is from the edge, `deep` how far it reaches away from it.
+pub fn lay(edge: Edge, screen: (f32, f32), along: f32, len: f32, from: f32, deep: f32) -> Rect {
+    match edge {
+        Edge::Bottom => rect(along, screen.1 - from - deep, len, deep),
+        Edge::Top => rect(along, from, len, deep),
+        Edge::Left => rect(from, along, deep, len),
+        Edge::Right => rect(screen.0 - from - deep, along, deep, len),
+    }
+}
+/// How long the bar's edge is on a screen of `screen` size.
+pub fn run(edge: Edge, screen: (f32, f32)) -> f32 {
+    if edge.upright() {
+        screen.1
+    } else {
+        screen.0
+    }
+}
+/// Where along the bar a point is.
+pub fn along(edge: Edge, x: f32, y: f32) -> f32 {
+    if edge.upright() {
+        y
+    } else {
+        x
+    }
+}
+
+/// The edge the bar really takes on one screen. A side that another screen touches would let the pointer slide
+/// past the bar and could not call it back from hiding, so the bar keeps to outer edges: on such a screen it sits
+/// at the bottom. `left`, `right`: another screen touches that side.
+pub fn edge_on(want: Edge, left: bool, right: bool) -> Edge {
+    match want {
+        Edge::Left if left => Edge::Bottom,
+        Edge::Right if right => Edge::Bottom,
+        e => e,
     }
 }
 
@@ -443,12 +482,37 @@ mod tests {
     #[test]
     fn the_joined_bar_wraps_its_parts_and_the_attached_one_reaches_the_edges() {
         let parts = [rect(500.0, 1032.0, 200.0, 40.0), rect(708.0, 1029.0, 300.0, 46.0)];
-        assert_eq!(backing(BarStyle::Islands, &parts, (1920.0, 1080.0), true, 4.0), None);
-        assert_eq!(backing(BarStyle::Joined, &parts, (1920.0, 1080.0), true, 4.0), Some(rect(496.0, 1025.0, 516.0, 54.0)));
-        assert_eq!(backing(BarStyle::Attached, &parts, (1920.0, 1080.0), true, 4.0), Some(rect(0.0, 1025.0, 1920.0, 55.0)));
+        assert_eq!(backing(BarStyle::Islands, &parts, (1920.0, 1080.0), Edge::Bottom, 4.0), None);
+        assert_eq!(backing(BarStyle::Joined, &parts, (1920.0, 1080.0), Edge::Bottom, 4.0), Some(rect(496.0, 1025.0, 516.0, 54.0)));
+        assert_eq!(backing(BarStyle::Attached, &parts, (1920.0, 1080.0), Edge::Bottom, 4.0), Some(rect(0.0, 1025.0, 1920.0, 55.0)));
         let top = [rect(500.0, 8.0, 200.0, 40.0)];
-        assert_eq!(backing(BarStyle::Attached, &top, (1920.0, 1080.0), false, 4.0), Some(rect(0.0, 0.0, 1920.0, 52.0)));
-        assert_eq!(backing(BarStyle::Joined, &[], (1920.0, 1080.0), false, 4.0), None);
+        assert_eq!(backing(BarStyle::Attached, &top, (1920.0, 1080.0), Edge::Top, 4.0), Some(rect(0.0, 0.0, 1920.0, 52.0)));
+        assert_eq!(backing(BarStyle::Joined, &[], (1920.0, 1080.0), Edge::Top, 4.0), None);
+    }
+    #[test]
+    fn the_attached_bar_on_a_side_runs_from_top_to_bottom() {
+        let left = [rect(9.0, 300.0, 44.0, 200.0), rect(6.0, 520.0, 46.0, 300.0)];
+        assert_eq!(backing(BarStyle::Attached, &left, (1920.0, 1080.0), Edge::Left, 4.0), Some(rect(0.0, 0.0, 57.0, 1080.0)));
+        assert_eq!(backing(BarStyle::Joined, &left, (1920.0, 1080.0), Edge::Left, 4.0), Some(rect(2.0, 296.0, 55.0, 528.0)));
+        let right = [rect(1867.0, 300.0, 44.0, 200.0)];
+        assert_eq!(backing(BarStyle::Attached, &right, (1920.0, 1080.0), Edge::Right, 4.0), Some(rect(1863.0, 0.0, 57.0, 1080.0)));
+    }
+    #[test]
+    fn a_place_along_the_bar_lands_on_every_edge() {
+        let s = (1920.0, 1080.0);
+        assert_eq!(lay(Edge::Bottom, s, 100.0, 50.0, 8.0, 40.0), rect(100.0, 1032.0, 50.0, 40.0));
+        assert_eq!(lay(Edge::Top, s, 100.0, 50.0, 8.0, 40.0), rect(100.0, 8.0, 50.0, 40.0));
+        assert_eq!(lay(Edge::Left, s, 100.0, 50.0, 8.0, 40.0), rect(8.0, 100.0, 40.0, 50.0));
+        assert_eq!(lay(Edge::Right, s, 100.0, 50.0, 8.0, 40.0), rect(1872.0, 100.0, 40.0, 50.0));
+        assert_eq!((run(Edge::Left, s), run(Edge::Top, s)), (1080.0, 1920.0));
+        assert_eq!((along(Edge::Right, 3.0, 7.0), along(Edge::Bottom, 3.0, 7.0)), (7.0, 3.0));
+    }
+    #[test]
+    fn the_bar_keeps_to_outer_edges() {
+        assert_eq!(edge_on(Edge::Left, false, true), Edge::Left);
+        assert_eq!(edge_on(Edge::Left, true, false), Edge::Bottom);
+        assert_eq!(edge_on(Edge::Right, false, true), Edge::Bottom);
+        assert_eq!(edge_on(Edge::Top, true, true), Edge::Top);
     }
     #[test]
     fn old_hiding_settings_become_the_new_ones() {

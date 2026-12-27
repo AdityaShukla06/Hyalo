@@ -15,7 +15,20 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(
+    /// The edge of the screen the bar sits on (T3).
+    Edge { Bottom, Top, Left, Right }
+);
+impl Edge {
+    /// On the left or the right the bar runs downwards.
+    pub fn upright(self) -> bool {
+        matches!(self, Edge::Left | Edge::Right)
+    }
+    /// The bar is at the far end of its axis: the bottom or the right, where things open towards smaller numbers.
+    pub fn far(self) -> bool {
+        matches!(self, Edge::Bottom | Edge::Right)
+    }
+}
 choice!(
     /// The bars beside the cover (A8).
     Visualizer { Bars, Pixels, Off }

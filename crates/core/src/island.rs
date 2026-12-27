@@ -3,7 +3,7 @@
 use crate::config::{CardTab, Config, Edge, FirstTab, Island, OverMax, Rule, Screens, Spot, Stat, Tier};
 use crate::{rect, Rect};
 
-/// An edge of the screen. The bar has only two so far; the island can be on all four.
+/// An edge of the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side4 {
     Top,
@@ -16,6 +16,8 @@ impl From<Edge> for Side4 {
         match e {
             Edge::Top => Side4::Top,
             Edge::Bottom => Side4::Bottom,
+            Edge::Left => Side4::Left,
+            Edge::Right => Side4::Right,
         }
     }
 }

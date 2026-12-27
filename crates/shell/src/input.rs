@@ -119,8 +119,10 @@ impl App {
         if !self.at_edge(&self.screens[n]) {
             return;
         }
-        let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
-        self.screens[n].touched(&self.st, self.motion, x);
+        let s = &self.screens[n];
+        let (x, y) = s.point(self.last.0 - s.m.x, self.last.1 - s.m.y);
+        let along = smooth_core::taskbar::along(s.edge(&self.st), x, y);
+        self.screens[n].touched(&self.st, self.motion, along);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, x: i32, y: i32) {
@@ -162,7 +164,7 @@ impl App {
                         self.hide_tip();
                         self.feel(n, Slot::Bar(Island::Apps), place, None);
                         self.grab = Grab::App(key, h);
-                        self.drag_app(n, x);
+                        self.drag_app(n, x, y);
                     }
                     (Slot::Bar(Island::Tray) | Slot::Pop, Some(key)) if far > APP_DRAG && key.starts_with("tray:") => {
                         let (place, slot) = (*place, *slot);
@@ -202,7 +204,7 @@ impl App {
                         self.squeeze(n, Slot::Bar(i), false);
                         self.feel(n, Slot::Bar(i), place, None);
                         self.grab = Grab::Island(i);
-                        self.drag_island(n, i, x);
+                        self.drag_island(n, i, x, y);
                     }
                     (Slot::Pop, None) if far > WINDOW_DRAG && matches!(self.panel(), Some(What::Windows(_))) => {
                         let (place, px, py) = (*place, *px, *py);
@@ -228,13 +230,13 @@ impl App {
                 let (f, slot) = (*f, *slot);
                 self.place_caret(n, slot, f, x, true);
             }
-            Grab::App(..) => self.drag_app(n, x),
+            Grab::App(..) => self.drag_app(n, x, y),
             Grab::Tab(_) => self.drag_tab(n, x),
             Grab::Isle => self.drag_isle(n, x, y),
             Grab::Tile(_) => self.drag_tile(n, x, y),
             Grab::Island(i) => {
                 let i = *i;
-                self.drag_island(n, i, x);
+                self.drag_island(n, i, x, y);
             }
             Grab::Window | Grab::Tray(_) => {}
         }
@@ -248,15 +250,27 @@ impl App {
         let mut pins = if self.st.cfg.bar.tray == TrayShows::Chosen {
             self.st.cfg.bar.tray_pins.clone()
         } else {
-            let (bar, _) = self.st.tray_split(self.screens[n].ctx.w);
+            let ctx = self.screens[n].ctx;
+            let (bar, _) = self.st.tray_split(smooth_core::taskbar::run(self.st.bar_edge(ctx.monitor), (ctx.w, ctx.h)));
             bar.iter().map(|i| self.st.tray[*i].pin_key.clone()).collect()
         };
         pins.retain(|k| k != key);
         if on_bar {
-            // Among the icons on the bar, before the first whose middle is right of the pointer.
+            // Among the icons on the bar, before the first whose middle is past the pointer along the bar.
+            let edge = self.screens[n].edge(&self.st);
+            let along = |r: smooth_core::Rect| smooth_core::taskbar::along(edge, r.cx(), r.cy());
+            let me = smooth_core::taskbar::along(edge, x, y);
             let at = self.screens[n]
                 .surface(Slot::Bar(Island::Tray))
-                .map(|s| s.page.out.spots.iter().filter_map(|p| Some((p.drag.as_ref()?.strip_prefix("tray:")?.to_string(), p.r.cx() + s.rect.x))).filter(|(k, cx)| k != key && *cx < x).count())
+                .map(|s| {
+                    s.page
+                        .out
+                        .spots
+                        .iter()
+                        .filter_map(|p| Some((p.drag.as_ref()?.strip_prefix("tray:")?.to_string(), along(p.r.offset(s.rect.x, s.rect.y)))))
+                        .filter(|(k, c)| k != key && *c < me)
+                        .count()
+                })
                 .unwrap_or(pins.len());
             pins.insert(at.min(pins.len()), key.to_string());
         }
@@ -330,8 +344,8 @@ impl App {
             self.cancel(Tick::IsleOpen);
         }
         if hit == self.hover {
-            if let (true, Some((x, _))) = (over_apps, at) {
-                self.screens[n].lens_to(x);
+            if let (true, Some(at)) = (over_apps, at) {
+                self.screens[n].lens_to(&self.st, at);
             }
             return;
         }
@@ -357,7 +371,7 @@ impl App {
                     self.screens[k].lift(&self.st, i, false, self.motion);
                 }
                 if slot == Slot::Bar(Island::Apps) {
-                    self.screens[k].magnify(None, self.motion);
+                    self.screens[k].magnify(&self.st, None, self.motion);
                 }
             }
         }
@@ -367,7 +381,7 @@ impl App {
                 self.screens[n].lift(&self.st, i, true, self.motion);
             }
             if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
-                self.screens[n].magnify(at.map(|a| a.0), self.motion);
+                self.screens[n].magnify(&self.st, at, self.motion);
             }
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
@@ -687,19 +701,23 @@ impl App {
         }
     }
 
-    fn drag_app(&mut self, n: usize, x: f32) {
+    /// An app button follows the pointer along the bar, down it on the left or right (T3).
+    fn drag_app(&mut self, n: usize, x: f32, y: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
         let scale = self.screens[n].scale;
+        let edge = self.screens[n].edge(&self.st);
+        let down = edge.upright();
+        let along = smooth_core::taskbar::along(edge, x, y);
         let _ = self.screens[n].with(&self.st, self.motion, Slot::Bar(Island::Apps), |_, s| {
             s.page.held = Some(id.clone());
-            s.page.carry(&id, x - s.rect.x, scale)
+            s.page.carry(&id, along - if down { s.rect.y } else { s.rect.x }, down, scale)
         });
         // The others make room.
         let Some(s) = self.screens[n].surface(Slot::Bar(Island::Apps)) else { return };
-        let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, p.r.cx() + s.rect.x))).collect();
+        let centres: Vec<(String, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.clone()?, if down { p.r.cy() + s.rect.y } else { p.r.cx() + s.rect.x }))).collect();
         let Some(from) = centres.iter().position(|c| c.0 == id) else { return };
-        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, x);
+        let to = drop_index(&centres.iter().map(|c| c.1).collect::<Vec<_>>(), from, along);
         if to != from {
             let place = |st: &State, k: &str| st.order.iter().position(|o| o == k);
             if let (Some(a), Some(b)) = (place(&self.st, &id), place(&self.st, &centres[to].0)) {
@@ -776,11 +794,14 @@ impl App {
         }
         false
     }
-    fn drag_island(&mut self, n: usize, i: Island, x: f32) {
-        self.shown.held = Some((i, x));
+    fn drag_island(&mut self, n: usize, i: Island, x: f32, y: f32) {
+        let edge = self.screens[n].edge(&self.st);
+        let along = |r: smooth_core::Rect| smooth_core::taskbar::along(edge, r.cx(), r.cy());
+        let me = smooth_core::taskbar::along(edge, x, y);
+        self.shown.held = Some((i, me));
         self.dirty |= topic::VIEW;
-        // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        // The first island past the pointer along the bar comes after it.
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && along(b.1.rect) > me).min_by(|a, b| along(a.1.rect).total_cmp(&along(b.1.rect))).map(|b| b.0);
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());

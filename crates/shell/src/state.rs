@@ -710,6 +710,11 @@ impl State {
     pub fn alone(&self) -> bool {
         self.cfg.island.alone
     }
+    /// The edge the bar takes on a screen: the chosen one, unless another screen touches that side (T3).
+    pub fn bar_edge(&self, monitor: isize) -> smooth_core::config::Edge {
+        let (left, right) = self.neighbours.get(&monitor).copied().unwrap_or_default();
+        smooth_core::taskbar::edge_on(self.cfg.bar.edge, left, right)
+    }
     /// How the island shows on a screen.
     pub fn isle(&self, monitor: isize) -> smooth_core::island::Show {
         self.isles.get(&monitor).copied().unwrap_or(smooth_core::island::Show::Full)

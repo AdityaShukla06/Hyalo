@@ -214,10 +214,16 @@ impl Strip {
         });
         Strip { hwnd }
     }
-    pub fn set(&self, m: &crate::util::Monitor, top: bool, height: i32) {
-        let (from, to) = if top { (m.y, m.y + height) } else { (m.y + m.h - height, m.y + m.h) };
-        let edge = if top { ABE_TOP } else { ABE_BOTTOM };
-        let strip = [self.hwnd as i64, edge as i64, m.x as i64, from as i64, (m.x + m.w) as i64, to as i64];
+    /// Keep `depth` pixels along `edge` of the monitor.
+    pub fn set(&self, m: &crate::util::Monitor, edge: smooth_core::config::Edge, depth: i32) {
+        use smooth_core::config::Edge;
+        let (ab, left, top, right, bottom) = match edge {
+            Edge::Top => (ABE_TOP, m.x, m.y, m.x + m.w, m.y + depth),
+            Edge::Bottom => (ABE_BOTTOM, m.x, m.y + m.h - depth, m.x + m.w, m.y + m.h),
+            Edge::Left => (ABE_LEFT, m.x, m.y, m.x + depth, m.y + m.h),
+            Edge::Right => (ABE_RIGHT, m.x + m.w - depth, m.y, m.x + m.w, m.y + m.h),
+        };
+        let strip = [self.hwnd as i64, ab as i64, left as i64, top as i64, right as i64, bottom as i64];
         ask(move || send_out(strip));
     }
 }
