@@ -190,6 +190,35 @@ impl App {
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
             }
+            Act::TimerAdd(s) => {
+                if let Some(t) = &mut self.st.timer {
+                    let left = t.left().as_secs() as i64 + s;
+                    if left <= 0 {
+                        self.st.timer = None;
+                    } else {
+                        let d = Duration::from_secs(left as u64);
+                        match &mut t.paused {
+                            Some(p) => *p = d,
+                            None => t.ends = Instant::now() + d,
+                        }
+                        t.total = t.total.max(left);
+                    }
+                }
+                self.cancel(Tick::Second);
+                self.dirty |= topic::TIMER;
+            }
+            Act::TimerFor(m, focus) => self.timer(m.clamp(1, 600) * 60, focus),
+            Act::DeskAdd(k) => self.desk_add(k, at.monitor),
+            Act::Arrange(on) => self.arrange(on),
+            Act::ArrangeUndo => self.desk_undo(),
+            Act::PhotoPick(id, folder) => {
+                let link = self.link.clone();
+                smooth_platform::util::thread("pick", move || {
+                    if let Some(p) = crate::pick::photo(folder) {
+                        link.send(crate::jobs::Msg::Gadget(crate::gadgets::Got::Picked(id, p)));
+                    }
+                });
+            }
             Act::TimerStop => {
                 self.st.timer = None;
                 self.cancel(Tick::Second);
@@ -318,6 +347,7 @@ impl App {
                 }
                 self.events_changed();
             }
+            Act::Field(Field::Widget(n)) => self.widget_field(n),
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
@@ -691,6 +721,7 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Widget(n) => self.widget_submit(n),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -705,6 +736,7 @@ impl App {
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
             }
+            Field::Widget(n) => self.save_widget_field(n),
             _ => {}
         }
     }

@@ -252,6 +252,8 @@ pub struct Page {
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
     turned: bool,
+    /// The lettering casts a soft shadow on the wallpaper.
+    shadowed: bool,
     /// Follows the pointer, so it is not told where to be.
     pub held: Option<String>,
     pub out: Out,
@@ -284,6 +286,7 @@ impl Page {
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
+            shadowed: false,
             held: None,
             out: Out::default(),
         })
@@ -389,6 +392,21 @@ impl Page {
 
     fn parts(&mut self, cx: &Cx) -> Result<()> {
         let (k, pal, kids) = (cx.scale, &cx.pal, self.root.Children()?);
+        if self.out.shadow != self.shadowed {
+            self.shadowed = self.out.shadow;
+            if self.shadowed {
+                // Drawn by the compositor from the painted letters themselves: no second picture to keep.
+                let s = cx.gfx.compositor.CreateDropShadow()?;
+                s.SetBlurRadius(9.0 * k)?;
+                s.SetOpacity(0.6)?;
+                s.SetOffset(Vector3 { X: 0.0, Y: 1.5 * k, Z: 0.0 })?;
+                s.SetColor(smooth_compose::glass::ui_color(Color::BLACK))?;
+                s.SetSourcePolicy(CompositionDropShadowSourcePolicy::InheritFromVisualContent)?;
+                self.chrome.visual.SetShadow(&s)?;
+            } else {
+                self.chrome.visual.SetShadow(None::<&CompositionShadow>)?;
+            }
+        }
         let area = (self.size.w, self.size.h);
         match self.out.ring {
             Some((r, q)) => {
@@ -963,7 +981,7 @@ impl Surface {
             let was = std::mem::replace(&mut self.page, next);
             was.leave(out)?;
             self.old.push((was, Instant::now() + out));
-        } else if sized || other || dirty & views::topics(what) != 0 {
+        } else if sized || other || dirty & views::topics_for(cx.st, what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
         }
         self.rect = r;

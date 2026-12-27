@@ -504,3 +504,52 @@ pub fn call(c: Call) -> Option<u32> {
         PostMessageW(Some(h), call_message(), WPARAM(c as usize), LPARAM(0)).ok().map(|_| pid)
     }
 }
+
+/// The pair of windows of the widgets on one screen's desktop: like `pair`, but at the very bottom of the window
+/// order instead of on top. They are ordinary windows of ours, not children of the desktop, so they stay
+/// clickable whatever Explorer does with its own windows.
+pub fn desk_pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
+    // SAFETY: window creation and attributes on our own thread with handles we just made; on failure the first
+    // window is destroyed again.
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
+        let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+        let input =
+            CreateWindowExW(common, CLASS, &HSTRING::from(format!("{} widgets", smooth_core::APP)), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
+        SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
+        for h in [show, input] {
+            let on = BOOL(1);
+            use windows::Win32::Graphics::Dwm::*;
+            let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
+            // Not in Win+Tab, and Peek leaves them alone.
+            let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+        }
+        // The input window first, so that the one that shows stays under it.
+        for h in [input, show] {
+            let _ = SetWindowPos(h, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        }
+        Ok((id(show), id(input)))
+    }
+}
+/// Put the widgets' windows in the band of topmost windows, just while show desktop has the desktop in front; or
+/// back at the very bottom.
+pub fn desk_front(show: isize, input: isize, front: bool) {
+    // SAFETY: changes only the place in the window order of two windows of ours; nothing is moved or activated.
+    unsafe {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        if front {
+            for h in [show, input] {
+                let _ = SetWindowPos(hwnd(h), Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
+            }
+        } else {
+            for h in [show, input] {
+                let _ = SetWindowPos(hwnd(h), Some(HWND_NOTOPMOST), 0, 0, 0, 0, flags);
+            }
+            for h in [input, show] {
+                let _ = SetWindowPos(hwnd(h), Some(HWND_BOTTOM), 0, 0, 0, 0, flags);
+            }
+        }
+    }
+}

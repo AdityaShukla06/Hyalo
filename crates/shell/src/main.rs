@@ -2,7 +2,9 @@
 mod acts;
 mod app;
 mod clips;
+mod desk;
 mod drop;
+mod gadgets;
 mod guard;
 mod icons;
 mod input;

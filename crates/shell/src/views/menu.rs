@@ -108,6 +108,42 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
             i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
         ],
+        Menu::Desk(id) => {
+            use smooth_core::widgets::{Look, Size};
+            let Some(c) = st.cfg.widgets.get(*id) else { return vec![] };
+            let id = *id;
+            let mut v = vec![];
+            for s in Size::ALL {
+                let on = c.size == s;
+                v.push(i(
+                    if on { g::CHECK } else { ' ' },
+                    tr(s.name()),
+                    Act::Set(std::rc::Rc::new(move |cfg| {
+                        if let Some(x) = cfg.widgets.get_mut(id) {
+                            x.size = s;
+                        }
+                    })),
+                ));
+            }
+            v.push(None);
+            let bare = c.look == Look::Bare;
+            v.push(i(
+                if bare { g::PICTURE } else { g::TEXT },
+                if bare { tr("Show as a card") } else { tr("Show bare on the wallpaper") },
+                Act::Set(std::rc::Rc::new(move |cfg| {
+                    if let Some(x) = cfg.widgets.get_mut(id) {
+                        x.look = if bare { Look::Card } else { Look::Bare };
+                    }
+                })),
+            ));
+            v.push(i(g::SETTINGS, tr("Options…"), Act::Mark(Page::Widgets, "widgets.gallery")));
+            v.push(i(g::APPS, tr("Arrange"), Act::Arrange(true)));
+            let locked = st.cfg.widgets.lock;
+            v.push(i(if locked { g::KEY } else { g::LOCK }, if locked { tr("Unlock widgets") } else { tr("Lock widgets in place") }, Act::Feature("widgets.lock", Value::Bool(!locked))));
+            v.push(None);
+            v.push(bad(g::DELETE, tr("Remove from the desktop"), Act::Set(std::rc::Rc::new(move |cfg| cfg.widgets.off_desk(id)))));
+            v
+        }
         Menu::Tray(pid, key) => {
             let (glyph, label) = if st.cfg.bar.tray_pins.contains(key) { (g::UNPIN, tr("Unpin from the bar")) } else { (g::PIN, tr("Pin to the bar")) };
             let mut rows = vec![i(glyph, label, super::quick::toggle_pin(key.clone()))];

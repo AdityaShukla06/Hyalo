@@ -43,6 +43,24 @@ pub fn videos() -> Vec<String> {
     }
 }
 
+/// A picture, or a folder of them, for a photo widget. Blocks, so call it on its own thread.
+pub fn photo(folder: bool) -> Option<String> {
+    // SAFETY: COM is set up for this thread here, the dialog lives only within it, and the strings outlive the call.
+    unsafe {
+        CoUninitialize();
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL).ok()?;
+        if folder {
+            d.SetOptions(d.GetOptions().unwrap_or_default() | FOS_PICKFOLDERS).ok()?;
+        } else {
+            let name = HSTRING::from(tr("Picture"));
+            d.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: w!("*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif") }]).ok()?;
+        }
+        d.Show(None).ok()?;
+        d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok().map(smooth_platform::util::take)
+    }
+}
+
 /// A program, for a rule of the island. Blocks, so call it on its own thread.
 pub fn program() -> Option<String> {
     // SAFETY: COM is set up for this thread here, the dialog lives only within it, and the strings outlive the call.

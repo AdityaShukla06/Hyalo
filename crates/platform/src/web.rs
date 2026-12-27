@@ -57,14 +57,27 @@ pub fn ask(url: &str, agent: &str) -> Result<Reply> {
     request(url, agent, 1 << 20, |_| {})
 }
 
-fn request(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Reply> {
+/// Whether an address answers: its status and how long the answer took, in milliseconds. Plain `http://` is allowed
+/// here, since nothing is sent but the request itself; at most 64 KB of the answer is read.
+pub fn probe(url: &str) -> Option<(u16, u32)> {
+    let t = std::time::Instant::now();
+    let r = send(url, concat!("Hyalo/", env!("CARGO_PKG_VERSION")), 64 << 10, |_| {}, true).ok()?;
+    Some((r.code, t.elapsed().as_millis().min(u32::MAX as u128) as u32))
+}
+
+fn request(url: &str, agent: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Reply> {
+    send(url, agent, limit, so_far, false)
+}
+
+fn send(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize), plain: bool) -> Result<Reply> {
     // SAFETY: every handle is closed by `Handle`; the buffers passed live across each call and their sizes are given.
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         let mut u = URL_COMPONENTS { dwStructSize: size_of::<URL_COMPONENTS>() as u32, dwHostNameLength: u32::MAX, dwUrlPathLength: u32::MAX, ..Default::default() };
         WinHttpCrackUrl(&wide, 0, &mut u)?;
         // Nothing the shell fetches has a reason to travel unencrypted.
-        if u.nScheme != WINHTTP_INTERNET_SCHEME_HTTPS {
+        let secure = u.nScheme == WINHTTP_INTERNET_SCHEME_HTTPS;
+        if !secure && !(plain && u.nScheme == WINHTTP_INTERNET_SCHEME_HTTP) {
             return Err(E_INVALIDARG.into());
         }
         let host = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszHostName.0, u.dwHostNameLength as usize));
@@ -74,7 +87,7 @@ fn request(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize)) 
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         // No compression: with it, reading fails on some machines, and the documents are small.
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
+        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) }))?;
         WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);

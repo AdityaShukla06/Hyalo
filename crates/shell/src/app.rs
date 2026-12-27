@@ -100,6 +100,8 @@ pub enum Tick {
     TrayMenu,
     /// The pointer has rested on the island on its own long enough: it opens.
     IsleOpen,
+    /// The next thing a widget that can be seen shows: a second hand, or a source that is due.
+    Widgets,
 }
 
 struct TrayMenu {
@@ -283,6 +285,13 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// The widgets on the desktop, one pair of windows for each screen that has some.
+    pub desks: Vec<crate::desk::DeskScreen>,
+    pub desk_grab: Option<crate::desk::DeskGrab>,
+    /// Under the pointer: which window, which widget, which place.
+    pub desk_hover: Option<(isize, u32, crate::surface::Place)>,
+    /// The widget window that has the keyboard, while the user writes there.
+    pub desk_keys: Option<isize>,
     quit: bool,
 }
 
@@ -450,6 +459,10 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            desks: vec![],
+            desk_grab: None,
+            desk_hover: None,
+            desk_keys: None,
             quit: false,
         };
         a.tidy();
@@ -459,6 +472,8 @@ impl App {
         a.windows();
         a.build()?;
         a.take_over();
+        a.st.gadgets.offset = util::local_now() - util::now();
+        a.desk_sync();
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
@@ -567,6 +582,9 @@ impl App {
         if let Some(t) = self.tick_lyrics(now) {
             next = Some(next.map_or(t, |n| n.min(t)));
         }
+        if let Some(t) = self.tick_desk(now) {
+            next = Some(next.map_or(t, |n| n.min(t)));
+        }
         self.timers.iter().map(|t| t.1).chain(next).min()
     }
 
@@ -585,6 +603,7 @@ impl App {
         }
         self.refresh_window(dirty);
         self.refresh_lyrics(dirty);
+        self.refresh_desk(dirty);
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
         if std::mem::take(&mut self.reveal) {
@@ -624,7 +643,8 @@ impl App {
             let resting = if self.st.alone() { crate::views::bar::resting_shown(&self.st, &self.gfx.shared).len() } else { 0 };
             smooth_core::island::measure(self.st.alone(), self.visible && !self.game, open, &shows, resting)
         };
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured) || isle;
+        let widgets = self.widget_sources();
+        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured) || isle || widgets;
         if stats && self.to.stats.is_none() {
             self.to.stats = Some(jobs::stats(&self.link));
         } else if !stats {
@@ -699,6 +719,7 @@ impl App {
         match t {
             Tick::Minute => {
                 self.st.now = util::local_now();
+                self.st.gadgets.offset = self.st.now - util::now();
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
@@ -868,12 +889,19 @@ impl App {
             Tick::Solid => self.solid_bar(),
             Tick::SolidDone => self.screens.iter().for_each(|s| s.solid_tick()),
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Widgets => {
+                self.st.now = util::local_now();
+                self.dirty |= topic::WIDGETS;
+            }
         }
     }
 
     // What the system says.
 
     fn event(&mut self, e: Ev) {
+        if self.desk_event(&e) {
+            return;
+        }
         if self.lyrics_event(&e) {
             return;
         }
@@ -934,6 +962,9 @@ impl App {
             Ev::Visible(on) => {
                 self.screen_time();
                 self.visible = on;
+                // Seen again: the right time first, then everything painted.
+                self.st.now = util::local_now();
+                self.desk_look();
                 self.dirty |= topic::CLOCK;
                 self.live_update();
             }
@@ -980,6 +1011,7 @@ impl App {
         }
         if ACTIVATED.contains(&code) {
             self.activated();
+            self.desk_front();
             for s in &self.screens {
                 // A tray app's own popup must be free to appear over Quick settings.
                 if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
@@ -1176,7 +1208,10 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
+            Msg::Windows(wins::Change::Foreground) => {
+                self.tray_foreground(false);
+                self.desk_front();
+            }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
@@ -1278,6 +1313,7 @@ impl App {
                     self.dirty |= topic::SEARCH;
                 }
             }
+            Msg::Gadget(g) => self.got(g),
             Msg::Weather(w) => match w {
                 Some(w) => {
                     st.weather = Some(w);
@@ -1451,6 +1487,7 @@ impl App {
             let _ = s.restyle(&self.st, self.motion, bases, wall);
         }
         self.restyle_window();
+        self.restyle_desk();
         self.dirty = topic::ALL;
     }
     /// Restyle only when the backdrops would change, such as when a video starts behind the glass.
@@ -1530,6 +1567,9 @@ impl App {
     }
     /// Screens came, went or changed size.
     fn rebuild(&mut self) {
+        // Screens may have come, gone or changed size: the widgets follow, and the screens widget looks again.
+        self.st.gadgets.displays.clear();
+        self.desk_sync();
         let same = {
             let now = self.monitors();
             now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
@@ -1773,6 +1813,7 @@ impl App {
         }
         self.covered = covered;
         self.fronts = fronts;
+        self.desk_look();
         if let Some(m) = self.isle_pointed {
             // Called by the pointer; it goes back once the pointer has left it and nothing of it is open.
             let near = self.screens.iter().any(|s| s.m.id == m && self.near_isle(s));
@@ -2657,6 +2698,10 @@ impl App {
         }
         if now.general.updates && !was.general.updates {
             self.look_for_update();
+        }
+        if was.widgets != now.widgets {
+            self.desk_sync();
+            self.widgets_tidy();
         }
         if was.feeds.github != now.feeds.github {
             self.st.github.clear();

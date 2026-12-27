@@ -745,6 +745,16 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             }
         }
         "about.quit" => l.button(title, desc, tr("Quit"), Act::Quit, &x),
+        "widgets.gallery" => {
+            l.note(tr(f.desc));
+            gallery(l);
+            copies(l);
+        }
+        "widgets.arrange" => {
+            let any = !st.cfg.widgets.items.iter().all(|c| c.desk.is_none());
+            let x = Extra { why_not: (!any).then(|| tr("Put a widget on the desktop first.").to_string()), ..x };
+            l.button(title, desc, if st.gadgets.arranging { tr("Done") } else { tr("Arrange") }, Act::Arrange(!st.gadgets.arranging), &x)
+        }
         "general.tier" => {
             let cur = cfg.general.tier;
             let items: Vec<Pick> = [(tr("Lite"), Tier::Lite), (tr("Balanced"), Tier::Balanced), (tr("Full"), Tier::Full)]
@@ -974,3 +984,338 @@ fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
 }
+
+/// The made-up state the gallery's pictures come from, made once for each theme.
+fn sample(dark: bool, accent: smooth_core::color::Color) -> &'static State {
+    thread_local! {
+        static SAMPLES: std::cell::RefCell<Vec<(bool, u32, &'static State)>> = const { std::cell::RefCell::new(vec![]) };
+    }
+    let key = (accent.r * 255.0) as u32 * 65536 + (accent.g * 255.0) as u32 * 256 + (accent.b * 255.0) as u32;
+    SAMPLES.with_borrow_mut(|v| {
+        if let Some(s) = v.iter().find(|s| s.0 == dark && s.1 == key) {
+            return s.2;
+        }
+        // Kept for as long as the program runs: two small states at most, one per theme.
+        let st: &'static State = Box::leak(Box::new(crate::render::gallery_state(dark, accent)));
+        v.retain(|s| s.0 != dark);
+        v.push((dark, key, st));
+        st
+    })
+}
+
+/// Every widget as a card: a picture made from example data, its title and description, and the way onto the
+/// island and the desktop. Painting it starts no data source.
+fn gallery(l: &mut List) {
+    use smooth_core::widgets::{self as w, Widget};
+    let st = l.ui.st;
+    let t = l.t.min(1.4);
+    let per = if l.a.w > 700.0 { 3 } else { 2 };
+    let gap = 10.0;
+    let cw = (l.a.w - gap * (per - 1) as f32) / per as f32;
+    let pic = 132.0;
+    let ch = pic + 24.0 + 54.0 * t + 46.0;
+    for row in w::SPECS.chunks(per) {
+        let r = l.a.cut_top(ch + gap);
+        if l.dry {
+            continue;
+        }
+        for (i, s) in row.iter().enumerate() {
+            let card = rect(r.x + i as f32 * (cw + gap), r.y, cw, ch);
+            let c = l.ui.c;
+            l.ui.p.fill(card, ROUND, c.card);
+            let off = !st.cfg.widgets.allowed(s.kind);
+            // The picture, from the example data of the settings' own theme.
+            let mut size = s.sizes[1];
+            let box_ = rect(card.x + 10.0, card.y + 10.0, card.w - 20.0, pic);
+            let k = (box_.w / size.0).min(box_.h / size.1).min(1.0);
+            size = (size.0 * k, size.1 * k);
+            let at = box_.center(size.0.max(1.0), size.1.max(1.0));
+            l.ui.p.fill(box_, ROUND - 4.0, if s.kind == w::Kind::DayClock { smooth_core::color::rgb(0x34436a) } else { c.well });
+            let demo = sample(c.dark, l.ui.st.accent);
+            let mut copy = Widget { id: 0, kind: s.kind, size: w::Size::M, ..Default::default() };
+            if s.kind == w::Kind::Clock {
+                copy.set(w::opt::ZONE, "Tokyo Standard Time");
+                copy.set(w::opt::CITY, "Tokyo");
+            }
+            if s.kind == w::Kind::DayClock {
+                copy.look = w::Look::Bare;
+            }
+            picture(l, demo, &copy, at, k);
+            let mut q = rect(card.x + 14.0, box_.bottom() + 10.0, card.w - 28.0, card.bottom() - box_.bottom() - 10.0);
+            let title_h = 20.0 * t;
+            let mut head = q.cut_top(title_h);
+            if s.online {
+                let tag = tr("Uses internet");
+                let tw = l.ui.p.measure(tag, 10.5 * t, 600) + 12.0;
+                let tr_ = head.cut_right(tw);
+                l.ui.p.fill(tr_.center(tw, 17.0 * t), 6.0, c.track);
+                l.ui.center(tag, tr_, 10.5 * t, 600, c.dim);
+            }
+            l.ui.text(tr(s.title), head, 13.5 * t, 600, if off { c.faint } else { c.text });
+            let desc = q.cut_top(54.0 * t);
+            l.ui.p.text(tr(s.desc), desc.inset(0.0, 2.0), smooth_compose::painter::TextStyle { size: 11.5 * t, weight: 400, align: smooth_compose::painter::Align::Left, color: c.dim, wrap: true });
+            let buttons = rect(q.x, card.bottom() - 40.0, q.w, 30.0);
+            let half = buttons.columns(2, 6.0);
+            let kind = s.kind;
+            if off {
+                let id = s.id;
+                l.ui.button(buttons, None, tr("Switched off: turn on"), Kind::Normal, Act::Feature(id, Value::Bool(true)));
+                continue;
+            }
+            // On the island: its place among the four, or why it cannot go there.
+            let on = st.cfg.widgets.island_copies().iter().position(|x| x.kind == kind);
+            let full = st.cfg.widgets.island.len() >= w::ISLAND_MAX;
+            match on {
+                Some(n) => {
+                    let id = st.cfg.widgets.island[n];
+                    let label = format!("{} {}/{}", tr("Island"), n + 1, st.cfg.widgets.island.len());
+                    l.ui.button(half[0], Some(g::CHECK), &label, Kind::Primary, Act::Set(Rc::new(move |c| c.widgets.off_island(id)))).label =
+                        format!("{}, {}", tr("On the island"), tr("click to take it off"));
+                }
+                None if !s.places.island => {
+                    l.ui.p.fill(half[0], 14.0, c.track.alpha(c.track.a * 0.5));
+                    l.ui.center(tr("Desktop only"), half[0], 12.0, 600, c.faint);
+                }
+                None if full => {
+                    l.ui.p.fill(half[0], 14.0, c.track.alpha(c.track.a * 0.5));
+                    l.ui.center(tr("Island full"), half[0], 12.0, 600, c.faint);
+                }
+                None => {
+                    l.ui.button(
+                        half[0],
+                        Some(g::HOME),
+                        tr("Island"),
+                        Kind::Normal,
+                        Act::Set(Rc::new(move |c| {
+                            let _ = c.widgets.add_island(kind);
+                        })),
+                    )
+                    .label = tr("Put on the island").into();
+                }
+            }
+            if s.places.desk {
+                let n = st.cfg.widgets.items.iter().filter(|x| x.kind == kind && x.desk.is_some()).count();
+                let label = if n > 0 { format!("{} · {n}", tr("Desktop")) } else { tr("Desktop").to_string() };
+                l.ui.button(half[1], Some(g::ADD), &label, Kind::Normal, Act::DeskAdd(kind)).label = tr("Put on the desktop").into();
+            } else {
+                l.ui.p.fill(half[1], 14.0, c.track.alpha(c.track.a * 0.5));
+                l.ui.center(tr("Island only"), half[1], 12.0, 600, c.faint);
+            }
+        }
+    }
+}
+
+/// One widget drawn from example data into `at`, scaled by `k` from its own size.
+fn picture(l: &mut List, demo: &'static State, c: &smooth_core::widgets::Widget, at: Rect, k: f32) {
+    let ctx = l.ui.ctx;
+    let pal = l.ui.c;
+    let size = c.dims();
+    l.ui.p.inner(at, |p| {
+        p.scale_by(k, |p| {
+            let mut ui = Ui::new(p, demo, ctx);
+            ui.c = pal;
+            super::widget::draw(&mut ui, c, rect(0.0, 0.0, size.0, size.1), super::widget::Host::Gallery);
+        });
+    });
+}
+
+/// The copies there are, each with the options it has.
+fn copies(l: &mut List) {
+    use smooth_core::widgets::{self as w, opt, Kind as Wk, Look, Size};
+    let st = l.ui.st;
+    let items = st.cfg.widgets.items.clone();
+    if items.is_empty() {
+        return;
+    }
+    l.section(tr("Your widgets"));
+    let screens = smooth_platform::util::monitors();
+    for c in items {
+        let s = w::spec(c.kind);
+        let id = c.id;
+        let island = st.cfg.widgets.island.contains(&id);
+        let mut wh = vec![];
+        if island {
+            wh.push(tr("on the island").to_string());
+        }
+        if let Some(d) = &c.desk {
+            let n = screens.iter().position(|m| m.name == d.screen);
+            wh.push(match n {
+                Some(n) if screens.len() > 1 => format!("{} {}", tr("on the desktop of screen"), n + 1),
+                Some(_) => tr("on the desktop").to_string(),
+                None => tr("waiting for its screen").to_string(),
+            });
+        }
+        let title = format!("{} · {}", tr(s.title), wh.join(", "));
+        let set = |f: Rc<dyn Fn(&mut w::Widget)>| -> Act {
+            Act::Set(Rc::new(move |cfg: &mut Config| {
+                if let Some(x) = cfg.widgets.get_mut(id) {
+                    f(x)
+                }
+            }))
+        };
+        let x = Extra::default();
+        let mut acts: Vec<(&str, Act)> = vec![];
+        if c.desk.is_some() {
+            acts.push((tr("Off the desktop"), Act::Set(Rc::new(move |cfg| cfg.widgets.off_desk(id)))));
+        }
+        if island {
+            acts.push((tr("Off the island"), Act::Set(Rc::new(move |cfg| cfg.widgets.off_island(id)))));
+        }
+        l.buttons(&title, "", &acts, &x);
+        if c.desk.is_some() {
+            let sizes: Vec<Pick> = Size::ALL.iter().map(|z| (tr(z.name()), c.size == *z, set(Rc::new(move |x| x.size = *z)))).collect();
+            l.pick(tr("Size"), tr("The wheel over the widget changes it too, unless widgets are locked."), &sizes, &x);
+            let looks: Vec<Pick> = [(Look::Card, tr("Card")), (Look::Bare, tr("Bare on the wallpaper"))].into_iter().map(|(v, n)| (n, c.look == v, set(Rc::new(move |x| x.look = v)))).collect();
+            l.pick(tr("Look"), tr("A card of the current surface, or only the lettering with a soft shadow."), &looks, &x);
+        }
+        match c.kind {
+            Wk::DayClock => {
+                let styles: Vec<Pick> =
+                    w::DAY_STYLES.iter().map(|(k, n)| (tr(n), c.get(opt::STYLE) == *k || (c.get(opt::STYLE).is_empty() && *k == "spaced"), set(Rc::new(move |x| x.set(opt::STYLE, k))))).collect();
+                l.pick(tr("Style"), "", &styles, &x);
+                let scales: Vec<Pick> = [("0.8", "80%"), ("1", "100%"), ("1.2", "120%"), ("1.4", "140%"), ("1.6", "160%")]
+                    .into_iter()
+                    .map(|(v, n)| (n, (c.num(opt::SCALE, 1.0) - v.parse::<f32>().unwrap_or(1.0)).abs() < 0.01, set(Rc::new(move |x| x.set(opt::SCALE, v)))))
+                    .collect();
+                l.pick(tr("Lettering size"), tr("Between the steps of small, medium and large."), &scales, &x);
+                wheel(l, id, c.get(opt::COLOUR));
+            }
+            Wk::Clock | Wk::Analogue => {
+                if c.kind == Wk::Clock {
+                    let city = if c.get(opt::CITY).is_empty() { tr("None").to_string() } else { c.get(opt::CITY).to_string() };
+                    l.field(
+                        &format!("{}: {city}", tr("Second city")),
+                        tr("Type a city and press Enter. Daylight saving comes from Windows."),
+                        crate::gadgets::field(id, opt::CITY),
+                        tr("Tokyo, New York…"),
+                        &x,
+                    );
+                    if st.field == Some(crate::gadgets::field(id, opt::CITY)) {
+                        let q = st.draft(crate::gadgets::field(id, opt::CITY)).to_string();
+                        let hits: Vec<(&str, Act)> = smooth_core::zones::find(&q)
+                            .into_iter()
+                            .map(|(city, zone)| {
+                                (
+                                    city,
+                                    set(Rc::new(move |x| {
+                                        x.set(opt::CITY, city);
+                                        x.set(opt::ZONE, zone);
+                                    })),
+                                )
+                            })
+                            .collect();
+                        if !hits.is_empty() {
+                            l.buttons(tr("Matches"), "", &hits, &x);
+                        }
+                    }
+                    if !c.get(opt::ZONE).is_empty() {
+                        l.buttons(
+                            tr("Only the time here"),
+                            "",
+                            &[(
+                                tr("Remove the second city"),
+                                set(Rc::new(|x| {
+                                    x.set(opt::ZONE, "");
+                                    x.set(opt::CITY, "");
+                                })),
+                            )],
+                            &x,
+                        );
+                    }
+                }
+                let on = c.flag(opt::SECONDS);
+                l.switch(tr("Seconds"), tr("Shown and moved once a second while the clock can be seen."), on, set(Rc::new(move |x| x.set(opt::SECONDS, if on { "" } else { "1" }))), &x);
+            }
+            Wk::Weather => {
+                let on = c.get(opt::PLAIN) == "1";
+                l.switch(tr("Plain text"), tr("One line instead of a card."), on, set(Rc::new(move |x| x.set(opt::PLAIN, if on { "" } else { "1" }))), &x);
+            }
+            Wk::Focus => {
+                let work = c.num(opt::WORK, st.cfg.home.focus_minutes as f32) as i64;
+                let w_: Vec<Pick> =
+                    [(15, "15 min"), (25, "25 min"), (45, "45 min"), (60, "60 min")].iter().map(|(m, n)| (*n, work == *m, set(Rc::new(move |x| x.set(opt::WORK, &m.to_string()))))).collect();
+                l.pick(tr("Work"), "", &w_, &x);
+                let rest = c.num(opt::BREAK, 5.0) as i64;
+                let b: Vec<Pick> = [(5, "5 min"), (10, "10 min"), (15, "15 min")].iter().map(|(m, n)| (*n, rest == *m, set(Rc::new(move |x| x.set(opt::BREAK, &m.to_string()))))).collect();
+                l.pick(tr("Break"), "", &b, &x);
+            }
+            Wk::Photo => {
+                let what = if c.get(opt::PATH).is_empty() {
+                    tr("Nothing chosen yet")
+                } else if std::path::Path::new(c.get(opt::PATH)).is_dir() {
+                    tr("A folder")
+                } else {
+                    tr("One picture")
+                };
+                // The path itself is never shown here or anywhere else.
+                l.buttons(tr("Picture"), what, &[(tr("Choose a picture"), Act::PhotoPick(id, false)), (tr("Choose a folder"), Act::PhotoPick(id, true))], &x);
+                let m = c.num(opt::MINUTES, 5.0) as i64;
+                let p: Vec<Pick> =
+                    [(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "60 min")].iter().map(|(v, n)| (*n, m == *v, set(Rc::new(move |x| x.set(opt::MINUTES, &v.to_string()))))).collect();
+                l.pick(tr("Next picture of a folder after"), "", &p, &x);
+            }
+            _ => more_options(l, &c),
+        }
+    }
+}
+
+/// A wheel of colours with a row of brightness, and a field for any hex colour.
+fn wheel(l: &mut List, id: u32, now: &str) {
+    use smooth_core::color::Color;
+    let h = 150.0;
+    let Some((_, q)) = l.card(tr("Colour"), tr("Any colour: pick one on the wheel, then its brightness, or type its hex code."), 0.0, 0.0, &Extra::default()) else {
+        l.a.cut_top(h + 44.0);
+        return;
+    };
+    let _ = q;
+    let r = l.a.cut_top(h + 44.0);
+    let c = l.ui.c;
+    let set = |hex: String| -> Act {
+        Act::Set(Rc::new(move |cfg: &mut Config| {
+            if let Some(x) = cfg.widgets.get_mut(id) {
+                x.set(smooth_core::widgets::opt::COLOUR, &hex);
+            }
+        }))
+    };
+    let current = Color::parse(now);
+    let (cx, cy) = (r.x + h / 2.0 + 16.0, r.y + h / 2.0 + 4.0);
+    // Three rings of hues, from full colour outside to pale inside, and white in the middle.
+    for (ring, (rad, sat, light)) in [(h / 2.0 - 10.0, 0.9, 0.55), (h / 2.0 - 30.0, 0.7, 0.68), (h / 2.0 - 50.0, 0.5, 0.82)].into_iter().enumerate() {
+        let n = 24 - ring * 6;
+        for i in 0..n {
+            let hue = i as f32 / n as f32 * 360.0;
+            let col = Color::from_hsl(hue, sat, light);
+            let a = (i as f32 + 0.5) / n as f32 * std::f32::consts::TAU;
+            let (x, y) = (cx + rad * a.sin(), cy - rad * a.cos());
+            let s = 9.0 - ring as f32;
+            l.ui.p.circle(x, y, s, col);
+            let hex = col.hex();
+            if current.is_some_and(|c| c.hex() == hex) {
+                l.ui.p.ring(x, y, s + 2.5, 1.6, 1.0, c.text, c.text);
+            }
+            l.ui.spot(rect(x - s - 1.0, y - s - 1.0, 2.0 * s + 2.0, 2.0 * s + 2.0), &hex, s + 1.0, set(hex.clone())).role = Role::Radio(current.is_some_and(|c| c.hex() == hex));
+        }
+    }
+    l.ui.p.circle(cx, cy, 10.0, Color::WHITE);
+    l.ui.spot(rect(cx - 11.0, cy - 11.0, 22.0, 22.0), "#ffffff", 11.0, set("#ffffff".into()));
+    // The brightness of the chosen hue.
+    let right = rect(r.x + h + 40.0, r.y + 14.0, r.w - h - 56.0, h);
+    let base = current.unwrap_or(c.accent);
+    let (hue, sat, _) = base.hsl();
+    l.ui.text(tr("Brightness"), rect(right.x, right.y, right.w, 18.0), 12.0, 600, c.dim);
+    let steps = 9;
+    for (i, cell) in rect(right.x, right.y + 24.0, right.w.min(330.0), 28.0).columns(steps, 4.0).into_iter().enumerate() {
+        let col = Color::from_hsl(hue, sat, 0.12 + 0.8 * i as f32 / (steps - 1) as f32);
+        l.ui.p.fill(cell, 8.0, col);
+        let hex = col.hex();
+        l.ui.spot(cell, &hex, 8.0, set(hex.clone()));
+    }
+    let f = crate::gadgets::field(id, smooth_core::widgets::opt::COLOUR);
+    let fr = rect(right.x, right.y + 66.0, 150.0, 32.0);
+    l.ui.field(fr, f, if now.is_empty() { tr("Automatic") } else { now }, Some(g::COLOR), 12.5);
+    l.ui.p.fill(rect(fr.right() + 10.0, fr.y + 4.0, 24.0, 24.0), 12.0, current.unwrap_or(Color::WHITE));
+    l.ui.button(rect(right.x, right.y + 108.0, 150.0, 30.0), None, tr("Automatic"), Kind::Normal, set(String::new()));
+}
+
+/// The options of the widgets of the later groups.
+fn more_options(_l: &mut List, _c: &smooth_core::widgets::Widget) {}

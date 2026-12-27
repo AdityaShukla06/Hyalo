@@ -48,6 +48,10 @@ pub enum What {
     Welcome(u8),
     /// The lyrics window (I20).
     Lyrics,
+    /// A widget on the desktop, by the id of its copy.
+    Desk(u32),
+    /// The bar of arrange mode on the desktop: undo and done.
+    Arrange,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +76,8 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// A widget on the desktop.
+    Desk(u32),
 }
 
 pub use smooth_core::features::{Page, Value};
@@ -117,6 +123,8 @@ pub enum Field {
     Settings,
     /// The name of a profile.
     Profile,
+    /// What is written in a widget: a note, a sum, an option of a copy (`id * 16 + option`).
+    Widget(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -303,6 +311,17 @@ pub enum Act {
     LyricsClear,
     /// The answer to "send song names to LRCLIB?".
     LyricsAllow(bool),
+    /// Put a widget on the desktop of the screen it was asked from.
+    DeskAdd(smooth_core::widgets::Kind),
+    /// Arrange mode on the desktop, on or off; and take back the last move there.
+    Arrange(bool),
+    ArrangeUndo,
+    /// A minute more or less on the running timer.
+    TimerAdd(i64),
+    /// A timer of so many minutes; focus or a break.
+    TimerFor(i64, bool),
+    /// Choose a picture or a folder for a photo widget.
+    PhotoPick(u32, bool),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -448,6 +467,35 @@ pub struct Sung {
     pub lyrics: smooth_core::lyrics::Lyrics,
 }
 
+/// What the widgets show that is not kept elsewhere in the state.
+#[derive(Default)]
+pub struct Gadgets {
+    /// Rules of other time zones for this year, by Windows id.
+    pub zones: HashMap<String, smooth_core::zones::Rule>,
+    /// The picture each photo widget shows, by copy, with which file it is and when it came.
+    pub photos: HashMap<u32, (String, Rc<smooth_compose::Bitmap>, Instant)>,
+    /// Exchange rates by base.
+    pub rates: HashMap<String, smooth_core::feeds::Rates>,
+    pub sites: Vec<smooth_core::widgets::Site>,
+    /// The last answers of each pinged address, newest last.
+    pub pings: HashMap<String, VecDeque<Option<f32>>>,
+    pub air: Option<smooth_core::feeds::Air>,
+    pub displays: Vec<os::gadgets::Display>,
+    /// How each online source is being asked, by key.
+    pub polite: HashMap<String, smooth_core::fetch::Polite>,
+    /// Sources whose last answer failed, by key.
+    pub failed: HashSet<String>,
+    /// Arrange mode, and how to take moves back.
+    pub arranging: bool,
+    pub undo: Vec<Vec<(u32, Option<smooth_core::widgets::Spot>, smooth_core::widgets::Size)>>,
+    /// Show desktop (Win+D) brought the desktop to the front.
+    pub desktop_front: bool,
+    /// Local time minus UTC, in seconds.
+    pub offset: i64,
+    /// Pictures only: the colour every widget writes in, for the shadow of bare lettering.
+    pub ink: std::cell::Cell<Option<Color>>,
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -588,6 +636,7 @@ pub struct State {
     pub neighbours: HashMap<isize, (bool, bool)>,
     /// Why the island is not where its setting says, on the main screen.
     pub island_moved: Option<smooth_core::island::Moved>,
+    pub gadgets: Gadgets,
 }
 
 /// Which part of the interface a view belongs to, for its surface.
@@ -719,6 +768,7 @@ impl State {
             isle_screens: vec![],
             neighbours: Default::default(),
             island_moved: None,
+            gadgets: Gadgets::default(),
         }
     }
     /// How long a notice stays: twice as long when the settings ask for it.

@@ -12,6 +12,7 @@ pub mod start;
 pub mod switcher;
 pub mod update;
 pub mod welcome;
+pub mod widget;
 pub mod widgets;
 
 use crate::state::*;
@@ -45,6 +46,8 @@ pub mod topic {
     pub const VIEW: u32 = 1 << 22;
     pub const UPDATE: u32 = 1 << 23;
     pub const PLAYERS: u32 = 1 << 24;
+    /// What the widgets fetched or found: rates, sites, pings, pictures, screens, time zones.
+    pub const WIDGETS: u32 = 1 << 25;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -70,6 +73,31 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
+        What::Desk(id) => st.cfg.widgets.get(*id).map_or(String::new(), |c| tr(smooth_core::widgets::spec(c.kind).title).to_string()),
+        What::Arrange => tr("Arrange widgets").into(),
+    }
+}
+
+/// The topics of a view, knowing the state: a widget on the desktop only cares for what its kind shows.
+pub fn topics_for(st: &State, w: &What) -> u32 {
+    use smooth_core::widgets::Kind as K;
+    use topic::*;
+    let What::Desk(id) = w else { return topics(w) };
+    let Some(c) = st.cfg.widgets.get(*id) else { return VIEW };
+    VIEW | match c.kind {
+        K::DayClock | K::Analogue | K::Countdown | K::Progress | K::SunMoon => CLOCK,
+        K::Clock => CLOCK | WIDGETS,
+        K::Today => CLOCK | AGENDA,
+        K::Focus => TIMER,
+        K::Weather => WEATHER | NET,
+        K::Stats => STATS,
+        K::Todo => LISTS | EDIT,
+        K::Photo => WIDGETS,
+        K::Text | K::Note | K::Calc => EDIT,
+        K::Currency | K::Website | K::Ping | K::Air | K::Screens => WIDGETS | NET,
+        K::PlayTime | K::ScreenTime => SCREEN | CLOCK | ICONS,
+        K::Cover | K::Record => MEDIA | ICONS,
+        K::Visualizer => MEDIA,
     }
 }
 
@@ -105,6 +133,8 @@ pub fn topics(w: &What) -> u32 {
         What::Tip(_) => 0,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
         What::Lyrics => MEDIA | VIEW | ICONS,
+        What::Desk(_) => VIEW,
+        What::Arrange => VIEW,
     }
 }
 
@@ -159,6 +189,11 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
         What::Update => (format!("update{:?}", std::mem::discriminant(&st.update.stage)), String::new()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
+        // A clock's new minute comes in as a new page: a short, quiet cross-fade.
+        What::Desk(id) => match st.cfg.widgets.get(*id) {
+            Some(c) if matches!(c.kind, smooth_core::widgets::Kind::DayClock) => (format!("desk{id}{}", smooth_core::date::minutes(st.now)), String::new()),
+            _ => (format!("desk{id}"), String::new()),
+        },
         w => (format!("{w:?}"), String::new()),
     };
     Key { shell, content }
@@ -183,8 +218,12 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
         What::Lyrics => (ctx.w, ctx.h),
+        What::Desk(id) => st.cfg.widgets.get(*id).map_or((100.0, 100.0), |c| c.dims()),
+        What::Arrange => ARRANGE,
     }
 }
+/// The bar of arrange mode.
+pub const ARRANGE: (f32, f32) = (340.0, 52.0);
 
 /// Whether one simply takes the place of the other, as colours under a moving pointer do.
 pub fn flows(a: &What, b: &What) -> bool {
@@ -206,6 +245,8 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
         What::Carried(_) => 15.0,
         What::Tip(_) => 11.0,
         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
+        What::Desk(_) => 22.0,
+        What::Arrange => 26.0,
         _ => 28.0,
     };
     r * st.cfg.look.corners
@@ -235,6 +276,13 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
         What::Lyrics => lyrics::draw(ui),
+        What::Desk(id) => {
+            if let Some(c) = ui.st.cfg.widgets.get(*id).cloned() {
+                let a = ui.p.area();
+                widget::draw(ui, &c, a, widget::Host::Desk);
+            }
+        }
+        What::Arrange => widget::arrange(ui),
     }
 }
 

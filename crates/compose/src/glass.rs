@@ -122,6 +122,8 @@ pub struct Glass {
     wings: RefCell<Vec<Wing>>,
     edge: Cell<Option<(f32, f32)>>,
     top_tint: Cell<Color>,
+    /// Only the content shows: no backdrop, tint, rim or shadow.
+    bare: Cell<bool>,
 }
 
 /// One inward curve of a notch: the layers of the glass again, clipped to the curve.
@@ -215,6 +217,7 @@ impl Glass {
             wings: RefCell::new(vec![]),
             edge: Cell::new(None),
             top_tint: Cell::new(smooth_shapes::color::rgb(0).alpha(0.0)),
+            bare: Cell::new(false),
         })
     }
 
@@ -345,7 +348,7 @@ impl Glass {
         }
         self.veil.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid.alpha(0.94)))?)?;
         // A glass that has turned solid keeps its backdrop hidden.
-        self.backdrop.SetIsVisible(self.solid.get() != 2)?;
+        self.backdrop.SetIsVisible(self.solid.get() != 2 && !self.bare.get())?;
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
@@ -369,6 +372,15 @@ impl Glass {
         // A shape a few pixels thin, such as the island's thin line, casts no shadow: one made for a pill would be a
         // dark cloud under it.
         self.shadow.StartAnimation(h!("Opacity"), &expr(h!("Clamp((Min(g.w, g.h) - 12) / 20, 0, 1)"))?)
+    }
+
+    /// Show only the content, as lettering straight on the wallpaper; or the whole glass again.
+    pub fn bare(&self, on: bool) -> Result<()> {
+        self.bare.set(on);
+        self.backdrop.SetIsVisible(!on && self.solid.get() != 2)?;
+        self.tint.SetIsVisible(!on)?;
+        self.rim.SetIsVisible(!on)?;
+        self.shadow.SetIsVisible(!on)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {

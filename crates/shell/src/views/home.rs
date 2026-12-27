@@ -53,7 +53,7 @@ pub fn card_tabs(st: &State) -> Vec<CardTab> {
         .copied()
         .filter(|t| match t {
             CardTab::Music | CardTab::Controls => true,
-            CardTab::Widgets => h.calendar,
+            CardTab::Widgets => true,
             CardTab::Notes => h.notifications,
             CardTab::Clips => smooth_core::features::effective(&st.cfg, "home.stash"),
             CardTab::Todo => h.todo,
@@ -80,9 +80,6 @@ pub fn rings_shown(st: &State) -> bool {
     st.alone() && card_tab(st) == Some(CardTab::Music)
 }
 const RINGS: f32 = 76.0;
-fn calendar_height(st: &State) -> f32 {
-    34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0
-}
 /// What the wheel does over the open card on its own (I7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wheel {
@@ -114,7 +111,7 @@ fn card_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let mut y = PAD + 50.0 + 12.0 + 36.0 + 12.0;
     y += match card_tab(st) {
         Some(CardTab::Music) => (if h.media && st.track.is_some() { MEDIA_H + 10.0 } else { 0.0 }) + if h.timer { 62.0 } else { 0.0 } + RINGS,
-        Some(CardTab::Widgets) => calendar_height(st),
+        Some(CardTab::Widgets) => super::widget::island_height(st),
         Some(CardTab::Controls) => super::quick::controls_height(st, ctx),
         Some(t) if list_of(t).is_some() => list_height(st),
         _ => 0.0,
@@ -239,7 +236,7 @@ fn card(ui: &mut Ui, mut a: Rect) {
             }
             rings(ui, a.cut_top(RINGS));
         }
-        CardTab::Widgets => calendar(ui, a),
+        CardTab::Widgets => super::widget::island(ui, a),
         CardTab::Controls => super::quick::controls(ui, a),
         t => {
             let Some(list) = list_of(t) else { return };
@@ -252,7 +249,7 @@ fn card(ui: &mut Ui, mut a: Rect) {
 pub fn tab_name(t: CardTab) -> (&'static str, char) {
     match t {
         CardTab::Music => (tr("Music"), g::HEADPHONES),
-        CardTab::Widgets => (tr("Today"), g::CALENDAR),
+        CardTab::Widgets => (tr("Widgets"), g::APPS),
         CardTab::Notes => (tr("Alerts"), g::BELL),
         CardTab::Clips => (tr("Copied"), g::STASH),
         CardTab::Todo => (tr("To do"), g::TODO),

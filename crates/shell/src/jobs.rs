@@ -90,6 +90,8 @@ pub enum Msg {
     RuleApp(String),
     /// A program file that never lights the privacy dot.
     DotIgnore(String),
+    /// Something a widget asked for.
+    Gadget(crate::gadgets::Got),
 }
 
 /// A way back to the interface's thread, which it wakes up.

@@ -43,6 +43,8 @@ pub enum Grab {
     Tab(smooth_core::config::CardTab),
     /// The island on its own being moved to another place.
     Isle,
+    /// A widget of the open card being moved to another place, by its place there.
+    Tile(usize),
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -168,6 +170,13 @@ impl App {
                         self.grab = Grab::Tab(t);
                         self.drag_tab(n, x);
                     }
+                    (Slot::Bar(Island::Pill), Some(key)) if far > APP_DRAG && key.starts_with("widget:") => {
+                        let Ok(k) = key[7..].parse::<usize>() else { return };
+                        let place = *place;
+                        self.feel(n, Slot::Bar(Island::Pill), place, None);
+                        self.grab = Grab::Tile(k);
+                        self.drag_tile(n, x, y);
+                    }
                     (Slot::Bar(Island::Pill), None) if far > ISLAND_DRAG && self.is_island(n, Slot::Bar(Island::Pill)) && self.screens[n].own_isle().is_some() => {
                         let place = *place;
                         self.hide_tip();
@@ -214,6 +223,7 @@ impl App {
             Grab::App(..) => self.drag_app(n, x),
             Grab::Tab(_) => self.drag_tab(n, x),
             Grab::Isle => self.drag_isle(n, x, y),
+            Grab::Tile(_) => self.drag_tile(n, x, y),
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -549,7 +559,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Grab::Window => self.drop_window(),
-            Grab::Tab(_) | Grab::Isle => self.dirty |= topic::VIEW,
+            Grab::Tab(_) | Grab::Isle | Grab::Tile(_) => self.dirty |= topic::VIEW,
             _ => {}
         }
         // What was pressed may have taken the bar off this screen.
@@ -583,7 +593,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) | Grab::Tab(_) | Grab::Isle => {}
+            Grab::Text(..) | Grab::Tab(_) | Grab::Isle | Grab::Tile(_) => {}
         }
     }
 
@@ -683,6 +693,18 @@ impl App {
         if let (Some(a), Some(b)) = (tabs.iter().position(|x| *x == t), tabs.iter().position(|x| *x == other)) {
             smooth_core::layout::move_item(&mut tabs, a, b);
             self.set(|c| c.island.tabs = tabs);
+            self.dirty |= topic::VIEW;
+        }
+    }
+    /// A widget of the open card follows the pointer: it takes the place of the tile nearest to it.
+    fn drag_tile(&mut self, n: usize, x: f32, y: f32) {
+        let Grab::Tile(from) = self.grab else { return };
+        let Some(s) = self.screens[n].surface(Slot::Bar(Island::Pill)) else { return };
+        let tiles: Vec<(usize, f32, f32)> = s.page.out.spots.iter().filter_map(|p| Some((p.drag.as_ref()?.strip_prefix("widget:")?.parse().ok()?, p.r.cx() + s.rect.x, p.r.cy() + s.rect.y))).collect();
+        let Some(to) = tiles.iter().min_by(|a, b| (a.1 - x).hypot(a.2 - y).total_cmp(&(b.1 - x).hypot(b.2 - y))).map(|t| t.0) else { return };
+        if to != from {
+            self.set(|c| c.widgets.reorder(from, to));
+            self.grab = Grab::Tile(to);
             self.dirty |= topic::VIEW;
         }
     }
@@ -895,6 +917,7 @@ impl App {
                 self.st.mark = None;
                 self.dirty |= topic::VIEW;
             }
+            Field::Widget(n) => self.widget_typed(n),
             _ => {}
         }
     }
@@ -904,7 +927,7 @@ impl App {
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.shown.panel.is_none() && self.shown.menu.is_none() {
+        if self.shown.panel.is_none() && self.shown.menu.is_none() && !self.desk_typing() {
             return;
         }
         if self.record_key(k) {

@@ -181,6 +181,8 @@ pub struct Out {
     pub meter: Option<Meter>,
     /// The soft picture of the cover behind a card (A13), with its corner radius.
     pub soft: Option<(Rect, f32)>,
+    /// Lettering straight on the wallpaper: the compositor puts a soft shadow under it.
+    pub shadow: bool,
 }
 
 /// A progress bar of a song: what it looks like, and where it is.

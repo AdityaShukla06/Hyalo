@@ -45,6 +45,8 @@ pub struct Shared {
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
+    /// Font faces of the display family by weight, for lettering drawn from glyph outlines.
+    faces: RefCell<HashMap<u16, IDWriteFontFace>>,
 }
 
 /// The size of a line of text, by its text, size and weight.
@@ -61,6 +63,7 @@ impl Shared {
                 dwrite,
                 tabular,
                 widths: Default::default(),
+                faces: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
@@ -73,6 +76,7 @@ impl Shared {
         *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
+        self.faces.borrow_mut().clear();
     }
     pub fn has_family(&self, name: &str) -> bool {
         unsafe {
@@ -118,6 +122,49 @@ impl Shared {
             l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX })?;
             Ok(l)
         }
+    }
+    /// The display face at this weight.
+    fn face(&self, weight: u16) -> Option<IDWriteFontFace> {
+        if let Some(f) = self.faces.borrow().get(&weight) {
+            return Some(f.clone());
+        }
+        // SAFETY: plain DirectWrite queries on objects this struct owns; every out value is a local.
+        let f = unsafe {
+            let mut c = None;
+            self.dwrite.GetSystemFontCollection(&mut c, false).ok()?;
+            let c: IDWriteFontCollection = c?;
+            let (mut i, mut ok) = (0, BOOL(0));
+            c.FindFamilyName(&self.family.borrow().1, &mut i, &mut ok).ok()?;
+            if !ok.as_bool() {
+                c.FindFamilyName(w!("Segoe UI"), &mut i, &mut ok).ok()?;
+            }
+            c.GetFontFamily(i).ok()?.GetFirstMatchingFont(DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL).ok()?.CreateFontFace().ok()?
+        };
+        self.faces.borrow_mut().insert(weight, f.clone());
+        Some(f)
+    }
+    /// The glyphs of a line, their advances (with `spacing` em between letters), the cap height and the font's
+    /// units per em, at `size`.
+    fn glyphs(&self, text: &str, size: f32, weight: u16, spacing: f32) -> Option<(IDWriteFontFace, Vec<u16>, Vec<f32>, f32)> {
+        let face = self.face(weight)?;
+        let points: Vec<u32> = text.chars().map(|c| c as u32).collect();
+        let mut idx = vec![0u16; points.len()];
+        let mut fm = DWRITE_FONT_METRICS::default();
+        let mut gm = vec![DWRITE_GLYPH_METRICS::default(); points.len()];
+        // SAFETY: the buffers have one entry per code point and outlive the calls.
+        unsafe {
+            face.GetGlyphIndices(points.as_ptr(), points.len() as u32, idx.as_mut_ptr()).ok()?;
+            face.GetMetrics(&mut fm);
+            face.GetDesignGlyphMetrics(idx.as_ptr(), idx.len() as u32, gm.as_mut_ptr(), false).ok()?;
+        }
+        let em = fm.designUnitsPerEm.max(1) as f32;
+        let n = gm.len();
+        let adv = gm.iter().enumerate().map(|(i, g)| g.advanceWidth as f32 / em * size + if i + 1 < n { spacing * size } else { 0.0 }).collect();
+        Some((face, idx, adv, fm.capHeight as f32 / em * size))
+    }
+    /// How wide lettering is (see `Painter::lettering`).
+    pub fn lettering_width(&self, text: &str, size: f32, weight: u16, spacing: f32) -> f32 {
+        self.glyphs(text, size, weight, spacing).map_or(0.0, |g| g.2.iter().sum())
     }
     /// Let go of measured texts and text formats, for example after a big page was closed.
     pub fn forget(&self) {
@@ -370,6 +417,43 @@ impl<'a> Painter<'a> {
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {
         self.gfx.shared.measure(s, size, weight, None).0
     }
+    /// Large lettering drawn from the outlines of its letters: `spacing` em between them, capitals and figures
+    /// centred on `a` by their cap height, filled or, with `outline`, only traced with a line that wide.
+    #[allow(clippy::too_many_arguments)]
+    pub fn lettering(&self, s: &str, a: Rect, size: f32, weight: u16, align: Align, spacing: f32, outline: Option<f32>, col: Color) {
+        if s.is_empty() || !self.sees(a) {
+            return;
+        }
+        let sh = &self.gfx.shared;
+        let Some((face, idx, adv, cap)) = sh.glyphs(s, size, weight, spacing) else { return };
+        let w: f32 = adv.iter().sum();
+        let x = match align {
+            Align::Left => a.x,
+            Align::Center => a.cx() - w / 2.0,
+            Align::Right => a.right() - w,
+        };
+        let base = a.cy() + cap / 2.0;
+        let Some(b) = self.brush(col) else { return };
+        // SAFETY: the geometry and its sink are made and closed here; the glyph buffers outlive the call.
+        unsafe {
+            let Ok(g) = self.gfx.factory.CreatePathGeometry() else { return };
+            let Ok(sink) = g.Open() else { return };
+            if face.GetGlyphRunOutline(size, idx.as_ptr(), Some(adv.as_ptr()), None, idx.len() as u32, false, false, &sink).is_err() {
+                return;
+            }
+            if sink.Close().is_err() {
+                return;
+            }
+            let m = self.base;
+            let t = Matrix3x2 { M31: x * m.M11 + base * m.M21 + m.M31, M32: x * m.M12 + base * m.M22 + m.M32, ..m };
+            self.dc.SetTransform(&t);
+            match outline {
+                Some(lw) => self.dc.DrawGeometry(&g, &b, lw, &sh.round),
+                None => self.dc.FillGeometry(&g, &b, None),
+            }
+            self.dc.SetTransform(&self.base);
+        }
+    }
     /// How high the text gets when it is broken into lines of this width.
     pub fn height(&self, s: &str, size: f32, weight: u16, w: f32) -> f32 {
         self.gfx.shared.measure(s, size, weight, Some(w)).1
@@ -444,6 +528,17 @@ impl<'a> Painter<'a> {
         let mut p = Painter::new(self.dc, self.gfx, base, self.scale, (r.w, r.h));
         // Things may stick out of `r`, so only the outer limits count.
         p.seen = self.seen.offset(-r.x, -r.y);
+        draw(&mut p);
+        drop(p);
+        unsafe { self.dc.SetTransform(&self.base) }
+    }
+    /// Draw `k` times as large (or small) from the top left corner, as if it were a painter of its own.
+    pub fn scale_by(&mut self, k: f32, draw: impl FnOnce(&mut Painter)) {
+        let b = self.base;
+        let base = Matrix3x2 { M11: b.M11 * k, M12: b.M12 * k, M21: b.M21 * k, M22: b.M22 * k, ..b };
+        let mut p = Painter::new(self.dc, self.gfx, base, self.scale * k, (self.size.0 / k, self.size.1 / k));
+        let s = self.seen;
+        p.seen = rect(s.x / k, s.y / k, s.w / k, s.h / k);
         draw(&mut p);
         drop(p);
         unsafe { self.dc.SetTransform(&self.base) }

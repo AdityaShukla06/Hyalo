@@ -442,6 +442,88 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
+        // The island card with four widgets.
+        "island-widgets" => {
+            on_its_own(st);
+            st.cfg.island.last_tab = smooth_core::config::CardTab::Widgets;
+            st.cfg.widgets = Default::default();
+            st.cfg.widgets.items.clear();
+            st.cfg.widgets.island.clear();
+            for k in [smooth_core::widgets::Kind::Clock, smooth_core::widgets::Kind::Weather, smooth_core::widgets::Kind::Stats, smooth_core::widgets::Kind::Todo] {
+                let id = st.cfg.widgets.add_island(k).unwrap();
+                if k == smooth_core::widgets::Kind::Clock {
+                    let c = st.cfg.widgets.get_mut(id).unwrap();
+                    c.set(smooth_core::widgets::opt::ZONE, "Tokyo Standard Time");
+                    c.set(smooth_core::widgets::opt::CITY, "Tokyo");
+                }
+            }
+            What::Home
+        }
+        // A desktop with several widgets on the wallpaper.
+        "desk" | "desk-bare" => {
+            use smooth_core::widgets::{opt, Corner, Kind as K, Look, Size, Spot, Widget};
+            st.cfg.widgets.items.clear();
+            st.cfg.widgets.island.clear();
+            let bare = name == "desk-bare";
+            let put = |st: &mut State, id: u32, kind: K, size: Size, corner: Corner, dx: f32, dy: f32, look: Look, opts: &[(&str, &str)]| {
+                let mut c = Widget { id, kind, size, look, desk: Some(Spot { screen: "D1".into(), corner, dx, dy }), ..Default::default() };
+                for (k, v) in opts {
+                    c.set(k, v);
+                }
+                st.cfg.widgets.items.push(c);
+            };
+            let l = if bare { Look::Bare } else { Look::Card };
+            put(st, 1, K::DayClock, Size::M, Corner::TopLeft, 80.0, 70.0, Look::Bare, &[(opt::STYLE, "spaced")]);
+            put(st, 2, K::Clock, Size::M, Corner::TopRight, 48.0, 48.0, l, &[(opt::ZONE, "Tokyo Standard Time"), (opt::CITY, "Tokyo")]);
+            put(st, 3, K::Weather, Size::S, Corner::TopRight, 48.0, 228.0, l, &[]);
+            put(st, 4, K::Stats, Size::S, Corner::TopRight, 228.0, 228.0, l, &[]);
+            put(st, 5, K::Today, Size::L, Corner::BottomRight, 48.0, 48.0, l, &[]);
+            put(st, 6, K::Todo, Size::M, Corner::BottomLeft, 48.0, 48.0, l, &[]);
+            put(st, 7, K::Focus, Size::S, Corner::BottomLeft, 48.0, 228.0, l, &[]);
+            put(st, 8, K::Photo, Size::S, Corner::BottomRight, 410.0, 48.0, Look::Card, &[]);
+            st.gadgets.photos.insert(8, st.gadgets.photos[&0].clone());
+            SCENE.store(4, std::sync::atomic::Ordering::Relaxed);
+            return Some(vec![]);
+        }
+        n if n.starts_with("w-") => {
+            use smooth_core::widgets::{opt, Kind as K, Look, Size, Spot, Widget};
+            let rest = &n[2..];
+            let kind = K::ALL.iter().copied().filter(|k| rest == k.key() || rest.starts_with(&format!("{}-", k.key()))).max_by_key(|k| k.key().len())?;
+            let mut c = Widget { id: 9, kind, desk: Some(Spot::default()), ..Default::default() };
+            if kind == K::DayClock {
+                c.look = Look::Bare;
+            }
+            for t in rest[kind.key().len()..].split('-').filter(|t| !t.is_empty()) {
+                match t {
+                    "s" => c.size = Size::S,
+                    "m" => c.size = Size::M,
+                    "l" => c.size = Size::L,
+                    "bare" => c.look = Look::Bare,
+                    "card" => c.look = Look::Card,
+                    "plain" => c.set(opt::PLAIN, "1"),
+                    "seconds" => c.set(opt::SECONDS, "1"),
+                    "tokyo" => {
+                        c.set(opt::ZONE, "Tokyo Standard Time");
+                        c.set(opt::CITY, "Tokyo");
+                    }
+                    "warm" => c.set(opt::COLOUR, "#ffd9a8"),
+                    "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
+                    "empty" => {
+                        st.weather = None;
+                        st.gadgets = Default::default();
+                        st.cfg.weather.town = None;
+                        st.todos.clear();
+                        st.cpu.clear();
+                    }
+                    style => c.set(opt::STYLE, style),
+                }
+            }
+            if kind == K::Photo && !rest.contains("empty") {
+                st.gadgets.photos.insert(9, st.gadgets.photos[&0].clone());
+            }
+            st.cfg.widgets.items = vec![c];
+            What::Desk(9)
+        }
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
@@ -747,7 +829,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     }
     let scene = SCENE.load(std::sync::atomic::Ordering::Relaxed);
     let (w, h) = match list.first() {
-        None if scene == 1 || scene == 2 => (1920.0, 1080.0),
+        None if scene == 1 || scene == 2 || scene == 4 => (1920.0, 1080.0),
         None => (1920.0, 130.0),
         Some(What::Island(Island::Pill)) if scene == 3 => {
             let s = views::bar::upright_size(st);
@@ -765,6 +847,16 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
             None => p.fill_gradient(p.area(), 0.0, &[(0.0, rgb(0x3a4a7a)), (1.0, rgb(0xb0688c))], true),
         }
         match list.first() {
+            None if scene == 4 => {
+                let items = st.cfg.widgets.on_screen("D1", (1920.0, 1080.0));
+                for (id, r) in items {
+                    desk(p, st, ctx, id, r);
+                }
+            }
+            Some(What::Desk(id)) => {
+                let s = views::size(st, sh, ctx, &What::Desk(*id));
+                desk(p, st, ctx, *id, rect(40.0, 40.0, s.0, s.1));
+            }
             None => {
                 let grown = (scene == 2).then(|| (Island::Pill, views::size(st, sh, ctx, &What::Home)));
                 let all = layout::islands(st, sh, &mut ctx, grown);
@@ -794,6 +886,23 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
     })?;
     Ok((pw, ph, px))
+}
+
+/// A widget on the desktop: its card, or bare lettering with a soft shadow.
+fn desk(p: &mut Painter, st: &State, ctx: Ctx, id: u32, r: Rect) {
+    let w = What::Desk(id);
+    let bare = st.cfg.widgets.get(id).is_some_and(|c| c.look == smooth_core::widgets::Look::Bare);
+    if bare {
+        // The shadow the compositor draws, made of a few faint dark copies.
+        st.gadgets.ink.set(Some(Color::BLACK.alpha(0.16)));
+        for (dx, dy) in [(0.0, 1.0), (0.0, 2.5), (1.2, 2.0), (-1.2, 2.0), (0.0, 4.0)] {
+            view(p, st, ctx, &w, r.offset(dx, dy));
+        }
+        st.gadgets.ink.set(None);
+    } else {
+        glass(p, st, &w, r, views::radius(st, &w, r.h));
+    }
+    view(p, st, ctx, &w, r);
 }
 
 /// A made-up day, so that every view has something to show.
@@ -1001,6 +1110,58 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.live.monitors = vec![(r"\\.\DISPLAY1".into(), 1920, 1080)];
     st.cfg.live.videos = vec![clip.clone(), r"D:\Clips\gone.webm".into()];
     st.cfg.live.video = clip;
+    widget_data(&mut st);
+    st
+}
+
+/// Made-up data for the widgets: what the gallery and the pictures show.
+fn widget_data(st: &mut State) {
+    use smooth_core::widgets::Site;
+    let g = &mut st.gadgets;
+    g.offset = 7200;
+    let sunday = |month, week, hour: i64| Some(smooth_core::zones::Change { month, week, weekday: 0, secs: hour * 3600, ..Default::default() });
+    g.zones.insert("Tokyo Standard Time".into(), smooth_core::zones::Rule { bias: -540, ..Default::default() });
+    g.zones.insert("Eastern Standard Time".into(), smooth_core::zones::Rule { bias: 300, std_bias: 0, dst_bias: -60, to_std: sunday(11, 1, 2), to_dst: sunday(3, 2, 2) });
+    let day = smooth_core::date::Date::new(2026, 5, 13);
+    g.rates.insert("EUR".into(), smooth_core::feeds::Rates { base: "EUR".into(), date: day, rates: vec![("GBP".into(), 0.8461), ("INR".into(), 93.742), ("USD".into(), 1.0832)] });
+    let utc = st.now - 7200;
+    g.sites = vec![
+        Site { url: "https://example.org/".into(), up: Some(true), ms: Some(142), since: utc - 3 * 86_400, code: Some(200) },
+        Site { url: "https://status.example.net/".into(), up: Some(false), ms: None, since: utc - 1260, code: None },
+    ];
+    g.pings.insert("1.1.1.1".into(), (0..30).map(|i| if i == 17 { None } else { Some(18.0 + (i as f32 * 0.9).sin() * 4.0 + if i % 7 == 0 { 9.0 } else { 0.0 }) }).collect());
+    g.air = Some(smooth_core::feeds::Air { us: Some(42.0), eu: Some(31.0), pm25: Some(9.8) });
+    g.displays = vec![
+        os::gadgets::Display { name: "Studio 27".into(), device: r"\\.\DISPLAY1".into(), w: 2560, h: 1440, scale: 1.25, hz: 144.0, primary: true },
+        os::gadgets::Display { name: String::new(), device: r"\\.\DISPLAY2".into(), w: 1920, h: 1080, scale: 1.0, hz: 60.0, primary: false },
+    ];
+    // A picture of soft hills, painted here: no photo of anybody's is used.
+    let (w, h) = (480u32, 360u32);
+    let mut px = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (fx, fy) = (x as f32 / w as f32, y as f32 / h as f32);
+            let hill = 0.62 + 0.08 * (fx * 6.0).sin() + 0.05 * (fx * 13.0 + 1.0).sin();
+            let far = 0.5 + 0.06 * (fx * 4.0 + 2.0).sin();
+            let (r, gg, b) = if fy > hill {
+                (0.20 + 0.1 * fx, 0.42 - 0.1 * fy, 0.30)
+            } else if fy > far {
+                (0.36, 0.55, 0.52)
+            } else {
+                (0.98 - 0.3 * fy, 0.72 - 0.2 * fy, 0.52 + 0.4 * fy)
+            };
+            let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0) as u8;
+            px.extend_from_slice(&[q(b), q(gg), q(r), 255]);
+        }
+    }
+    g.photos.insert(0, (String::new(), Bitmap::new(w, h, px), Instant::now()));
+}
+
+/// The made-up state the gallery paints its pictures from, in the theme of the settings.
+pub fn gallery_state(dark: bool, accent: Color) -> State {
+    let mut st = demo(dark, None, Some(accent));
+    parts(&mut st, dark);
+    st.wallpapers.clear();
     st
 }
 
