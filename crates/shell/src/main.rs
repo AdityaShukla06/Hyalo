@@ -79,6 +79,9 @@ fn main() {
         "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => {
             taskbar::restore();
+            // Explorer moves the bar after it has answered; look again once it has.
+            std::thread::sleep(Duration::from_secs(1));
+            taskbar::settle();
             // And the user's own wallpaper, if a still picture of the live wallpaper replaced it.
             live::restore_wallpaper();
         }

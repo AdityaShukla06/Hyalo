@@ -151,34 +151,54 @@ pub fn restore() {
         }
     };
     show();
-    set_state(t.trim().parse().unwrap_or(ABS_ALWAYSONTOP));
+    let state = t.trim().parse().unwrap_or(ABS_ALWAYSONTOP);
+    set_state(state);
+    unstick(state);
     // Not before Explorer has answered. If it never does, there still is something for the guard to go by.
     let _ = std::fs::remove_file(note());
     // Another copy that is still running may have hidden it in the meantime.
     show();
 }
 
-/// A taskbar that hides itself can come back stuck in view, until the pointer passes over it.
-/// Called once things have calmed down after `restore`.
+/// Where a bar is, and the screen it is on.
+fn place_of(h: HWND) -> Option<(smooth_core::Rect, smooth_core::Rect)> {
+    let r = |r: RECT| smooth_core::rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
+    let mut w = RECT::default();
+    let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: plain queries on a window handle; a handle that has gone away only makes them fail.
+    let ok = unsafe { IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut w).is_ok() && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool() };
+    ok.then(|| (r(w), r(m.rcMonitor)))
+}
+
+/// A bar that should stay in view can be left at the place where it hid, a line at the screen edge, after its hiding was
+/// switched off. Switching it on and off again makes Explorer put it back.
+fn unstick(state: u32) {
+    let lost = || explorer_bars().into_iter().filter_map(place_of).any(|(w, s)| smooth_core::layout::mostly_off(w, s));
+    if state & ABS_AUTOHIDE == 0 && lost() {
+        set_state(state | ABS_AUTOHIDE);
+        set_state(state);
+    }
+}
+
+/// A taskbar that hides itself can come back stuck in view, until the pointer passes over it. One that should stay in
+/// view can come back out of sight. Called once things have calmed down after `restore`.
 pub fn settle() {
-    let stuck = || unsafe {
+    if hidden() {
+        return;
+    }
+    let stuck = || {
         let mut p = POINT::default();
-        let _ = GetCursorPos(&mut p);
-        explorer_bars().into_iter().any(|h| {
-            let mut r = RECT::default();
-            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let ok = IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() && GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut m).as_bool();
-            let s = m.rcMonitor;
-            let inside = (r.right.min(s.right) - r.left.max(s.left)).max(0) * (r.bottom.min(s.bottom) - r.top.max(s.top)).max(0);
-            // In use, or meant to be there: not stuck.
-            ok && inside * 2 > (r.right - r.left) * (r.bottom - r.top) && !PtInRect(&r, p).as_bool()
-        })
+        // SAFETY: writes only into `p`.
+        let _ = unsafe { GetCursorPos(&mut p) };
+        // In use, or meant to be there: not stuck.
+        explorer_bars().into_iter().filter_map(place_of).any(|(w, s)| !smooth_core::layout::mostly_off(w, s) && !w.contains(p.x as f32, p.y as f32))
     };
     let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut data(HWND::default())) } as u32;
-    if state & ABS_AUTOHIDE != 0 && !hidden() && stuck() {
+    if state & ABS_AUTOHIDE != 0 && stuck() {
         set_state(ABS_ALWAYSONTOP);
         set_state(state);
     }
+    unstick(state);
 }
 
 /// Reserves a strip along the screen edge, so maximised windows do not go under the bar.

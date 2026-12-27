@@ -91,9 +91,24 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
     rect(within(at.0 - w / 2.0, work.x, work.right() - w), within(at.1 - h / 2.0, work.y, work.bottom() - h), w, h)
 }
 
+/// Whether less than half of a window is on its screen. A taskbar like that cannot be seen, unless it hides itself on purpose.
+pub fn mostly_off(win: Rect, screen: Rect) -> bool {
+    let w = (win.right().min(screen.right()) - win.x.max(screen.x)).max(0.0);
+    let h = (win.bottom().min(screen.bottom()) - win.y.max(screen.y)).max(0.0);
+    w * h * 2.0 < win.w * win.h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_taskbar_left_at_its_hiding_place_is_off_the_screen() {
+        let screen = rect(0.0, 0.0, 1920.0, 1080.0);
+        assert!(!mostly_off(rect(0.0, 1032.0, 1920.0, 48.0), screen), "where it belongs");
+        assert!(mostly_off(rect(0.0, 1078.0, 1920.0, 48.0), screen), "two pixels showing");
+        assert!(mostly_off(rect(1920.0, 1032.0, 1920.0, 48.0), screen), "on no part of this screen");
+        assert!(!mostly_off(rect(-1920.0, 1032.0, 1920.0, 48.0), rect(-1920.0, 0.0, 1920.0, 1080.0)), "a screen on the left");
+    }
     #[test]
     fn a_dropped_window_stays_on_its_screen() {
         let work = rect(-1920.0, 360.0, 1920.0, 1040.0);
