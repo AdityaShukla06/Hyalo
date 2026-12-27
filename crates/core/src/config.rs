@@ -211,6 +211,7 @@ pub struct Config {
     pub notices: Notices,
     pub music: Music,
     pub mic: Mic,
+    pub widgets: crate::widgets::WidgetsCfg,
     /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
     pub keys: BTreeMap<String, String>,
     /// Settings of the registry that have no field of their own yet, by id.
@@ -875,6 +876,7 @@ impl Config {
             notices: section(&t, "notices"),
             music: section(&t, "music"),
             mic: section(&t, "mic"),
+            widgets: section(&t, "widgets"),
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };
@@ -950,6 +952,7 @@ impl Config {
         i.stats.truncate(3);
         let mut seen = std::collections::HashSet::new();
         i.tabs.retain(|s| seen.insert(*s));
+        self.widgets.repair();
         self.live.colours = self.live.colours.clamped();
         let mut seen = std::collections::HashSet::new();
         self.live.videos.retain(|v| !v.is_empty() && seen.insert(v.to_lowercase()));

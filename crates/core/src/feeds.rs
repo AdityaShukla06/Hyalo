@@ -96,6 +96,76 @@ pub fn weather(json: &str) -> Option<Weather> {
     })
 }
 
+/// Reference rates as Frankfurter hands them over: the base, the working day they are from, and each currency.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rates {
+    pub base: String,
+    pub date: Date,
+    pub rates: Vec<(String, f64)>,
+}
+pub fn rates(json: &str) -> Option<Rates> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let mut rates: Vec<(String, f64)> = v["rates"].as_object()?.iter().filter_map(|(k, x)| Some((k.clone(), x.as_f64().filter(|r| *r > 0.0)?))).collect();
+    rates.sort_by(|a, b| a.0.cmp(&b.0));
+    Some(Rates { base: v["base"].as_str()?.to_string(), date: Date::parse(v["date"].as_str()?)?, rates })
+}
+/// The working day whose rates should be out at `utc`: the European Central Bank publishes them around 16:00
+/// Central European time, on weekdays.
+pub fn rates_due(utc: i64) -> Date {
+    // 15:00 UTC is 16:00 in winter and later than it in summer, which only waits a little longer.
+    let mut d = Date::of(utc - 15 * 3600);
+    while d.weekday() >= 5 {
+        d = d.add(-1);
+    }
+    d
+}
+/// Rates from `have` are worth asking again for at `utc`.
+pub fn rates_stale(have: Date, utc: i64) -> bool {
+    have < rates_due(utc)
+}
+/// The codes a currency widget knows, Indian rupee among them: those the European Central Bank publishes.
+pub const CURRENCIES: &[&str] = &[
+    "AUD", "BGN", "BRL", "CAD", "CHF", "CNY", "CZK", "DKK", "EUR", "GBP", "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "JPY", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP", "PLN", "RON", "SEK", "SGD", "THB",
+    "TRY", "USD", "ZAR",
+];
+/// A list such as `usd, inr,gbp` cleaned to known codes, at most six.
+pub fn currencies(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for c in text.split([',', ' ', ';']).map(|c| c.trim().to_uppercase()) {
+        if CURRENCIES.contains(&c.as_str()) && !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out.truncate(6);
+    out
+}
+
+/// The air quality now, by both indices Open-Meteo has.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Air {
+    pub us: Option<f32>,
+    pub eu: Option<f32>,
+    pub pm25: Option<f32>,
+}
+pub fn air(json: &str) -> Option<Air> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let c = v.get("current")?;
+    let f = |k: &str| c[k].as_f64().map(|x| x as f32);
+    Some(Air { us: f("us_aqi"), eu: f("european_aqi"), pm25: f("pm2_5") })
+}
+/// How good an index value is, 0 (good) to 5 (worst), and its name in English. `us`: the US index, else the European one.
+pub fn air_level(us: bool, v: f32) -> (u8, &'static str) {
+    let us_steps = [(50.0, "Good"), (100.0, "Moderate"), (150.0, "Unhealthy for sensitive groups"), (200.0, "Unhealthy"), (300.0, "Very unhealthy")];
+    let eu_steps = [(20.0, "Good"), (40.0, "Fair"), (60.0, "Moderate"), (80.0, "Poor"), (100.0, "Very poor")];
+    let steps = if us { us_steps } else { eu_steps };
+    for (n, (top, name)) in steps.iter().enumerate() {
+        if v <= *top {
+            return (n as u8, name);
+        }
+    }
+    (5, if us { "Hazardous" } else { "Extremely poor" })
+}
+
 /// The public contributions calendar of a GitHub profile: `(date, level 0-4, count)`, oldest first.
 pub fn contributions(html: &str) -> Vec<(Date, u8, u32)> {
     let attr = |tag: &str, k: &str| -> Option<String> {
@@ -167,5 +237,35 @@ mod tests {
     #[test]
     fn reads_steam() {
         assert_eq!(vdf("\"AppState\"\n{\n\t\"appid\"\t\t\"322170\"\n\t\"name\"\t\t\"Geometry Dash\"\n}", "name"), ["Geometry Dash"]);
+    }
+
+    #[test]
+    fn rates_and_their_dates() {
+        let r = rates(r#"{"amount":1.0,"base":"EUR","date":"2026-12-24","rates":{"USD":1.0695,"INR":99.3505,"X":-1}}"#).unwrap();
+        assert_eq!((r.base.as_str(), r.date), ("EUR", Date::new(2026, 12, 24)));
+        assert_eq!(r.rates, vec![("INR".to_string(), 99.3505), ("USD".into(), 1.0695)]);
+        assert_eq!(rates("{}"), None);
+        let at = |d: Date, h: i64| d.at(h * 60);
+        // Thursday 24 December: before 16:00 the rates of Wednesday are the newest, after it Thursday's.
+        assert_eq!(rates_due(at(Date::new(2026, 12, 24), 14)), Date::new(2026, 12, 23));
+        assert_eq!(rates_due(at(Date::new(2026, 12, 24), 16)), Date::new(2026, 12, 24));
+        // Over the weekend Friday's stay the newest, until Monday afternoon.
+        assert_eq!(rates_due(at(Date::new(2026, 12, 27), 12)), Date::new(2026, 12, 25));
+        assert_eq!(rates_due(at(Date::new(2026, 12, 28), 10)), Date::new(2026, 12, 25));
+        assert!(!rates_stale(Date::new(2026, 12, 25), at(Date::new(2026, 12, 27), 20)));
+        assert!(rates_stale(Date::new(2026, 12, 24), at(Date::new(2026, 12, 28), 16)));
+        assert_eq!(currencies("usd, inr,xyz ,usd"), vec!["USD".to_string(), "INR".into()]);
+        assert!(CURRENCIES.contains(&"INR"));
+    }
+
+    #[test]
+    fn air_quality() {
+        let a = air(r#"{"current":{"time":"2026-12-27T04:00","us_aqi":170,"european_aqi":83,"pm2_5":98.4}}"#).unwrap();
+        assert_eq!((a.us, a.eu), (Some(170.0), Some(83.0)));
+        assert_eq!(air_level(true, 170.0), (3, "Unhealthy"));
+        assert_eq!(air_level(false, 83.0), (4, "Very poor"));
+        assert_eq!(air_level(true, 12.0).0, 0);
+        assert_eq!(air_level(true, 400.0), (5, "Hazardous"));
+        assert_eq!(air("{}"), None);
     }
 }

@@ -6,6 +6,7 @@
 //! debug builds. The prompt that builds one gives it a field and removes `planned`.
 use crate::config::Island as Isl;
 use crate::config::*;
+use crate::widgets::Kind as Wk;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
@@ -443,6 +444,23 @@ macro_rules! pct {
                 if let Value::Num(x) = v {
                     c.$($p).+ = *x / 100.0;
                     let _ = $base;
+                }
+            },
+        )
+    };
+}
+
+/// A kind of widget allowed or not; its copies are kept either way.
+macro_rules! wk {
+    ($k:expr) => {
+        (
+            |c: &Config| Value::Bool(!c.widgets.off.contains(&$k)),
+            |c: &mut Config, v: &Value| {
+                if let Value::Bool(on) = v {
+                    c.widgets.off.retain(|x| *x != $k);
+                    if !on {
+                        c.widgets.off.push($k);
+                    }
                 }
             },
         )
@@ -1172,31 +1190,34 @@ pub static ALL: &[Feature] = &[
         .parity(&["W2"])
         .words("ics google outlook events"),
     f("feeds.github", Widgets, "Accounts", "GitHub user", "Shows the public contributions of this GitHub user. Asks GitHub once an hour.").text("").io(s!(feeds.github)).off(Def::T("")).online(),
-    f("widgets.day_clock", Widgets, "Desktop", "Day clock", "A large clock on the desktop in five styles, any size and any colour.").switch(false).feature().parity(&["W1"]).planned(),
-    f("widgets.today", Widgets, "Island and desktop", "Today", "The date, the week and your next events.").switch(false).feature().parity(&["W2"]).planned(),
-    f("widgets.focus", Widgets, "Island and desktop", "Focus timer", "The focus timer as a widget.").switch(false).feature().parity(&["W3"]).planned(),
-    f("widgets.weather", Widgets, "Island and desktop", "Weather", "The weather as a card or as plain text.").switch(false).feature().online().parity(&["W4"]).planned(),
-    f("widgets.stats", Widgets, "Island and desktop", "System stats", "Processor, memory, disks and network as a widget.").switch(false).feature().parity(&["W5"]).planned(),
-    f("widgets.second_city", Widgets, "Island and desktop", "Second city", "A clock with the time of a second city.").switch(false).feature().parity(&["W6"]).planned(),
-    f("widgets.todo", Widgets, "Island and desktop", "To-do", "Your to-do list as a widget.").switch(false).feature().parity(&["W7"]).planned(),
-    f("widgets.photo", Widgets, "Island and desktop", "Photo", "A photo of your choice.").switch(false).feature().parity(&["W8"]).planned(),
-    f("widgets.analogue", Widgets, "Island and desktop", "Analogue clock", "A clock with hands, like one on a wall.").switch(false).feature().parity(&["W9"]).planned(),
-    f("widgets.lettering", Widgets, "Island and desktop", "Own text", "Your own text in decorative letters.").switch(false).feature().parity(&["W10"]).planned(),
-    f("widgets.note", Widgets, "Island and desktop", "Note", "A short note that stays where you put it.").switch(false).feature().parity(&["W11"]).planned(),
-    f("widgets.countdown", Widgets, "Island and desktop", "Countdown", "The days left until a date you choose.").switch(false).feature().parity(&["W12"]).planned(),
-    f("widgets.calculator", Widgets, "Island and desktop", "Calculator", "Sums with percentages and units. Start already calculates what you type.").switch(false).feature().parity(&["W13"]).planned(),
-    f("widgets.currency", Widgets, "Island and desktop", "Currency rates", "Exchange rates, fetched from a rates service once an hour.").switch(false).feature().online().parity(&["W14"]).planned(),
-    f("widgets.website", Widgets, "Island and desktop", "Website check", "Whether a website answers, asked every few minutes.").switch(false).feature().online().parity(&["W15"]).planned(),
-    f("widgets.ping", Widgets, "Island and desktop", "Ping", "Delay, jitter and loss to a server you choose.").switch(false).feature().online().parity(&["W16"]).planned(),
-    f("widgets.play_time", Widgets, "Island and desktop", "Play time today", "How long you played games today.").switch(false).feature().parity(&["W17"]).planned(),
-    f("widgets.screen_time", Widgets, "Island and desktop", "Screen time today", "How long you used the PC today, and which apps.").switch(false).feature().parity(&["W18"]).planned(),
-    f("widgets.air", Widgets, "Island and desktop", "Air quality", "The air quality where you are, from an online service.").switch(false).feature().online().parity(&["W19"]).planned(),
-    f("widgets.sun_moon", Widgets, "Island and desktop", "Sun and moon", "Sunrise, sunset and the phase of the moon, worked out on this PC.").switch(false).feature().parity(&["W20"]).planned(),
-    f("widgets.progress", Widgets, "Island and desktop", "Progress", "How much of the day, week, month and year has passed.").switch(false).feature().parity(&["W21"]).planned(),
-    f("widgets.cover", Widgets, "Island and desktop", "Big cover", "What is playing as a large cover.").switch(false).feature().parity(&["W22"]).planned(),
-    f("widgets.record", Widgets, "Island and desktop", "Spinning record", "What is playing as a record that turns.").switch(false).feature().parity(&["W23"]).planned(),
-    f("widgets.visualizer", Widgets, "Desktop", "Music visualizer", "Bars on the desktop that move with the music.").switch(false).feature().parity(&["W24"]).planned(),
-    f("widgets.screens", Widgets, "Island and desktop", "Screens", "The name, size and refresh rate of each screen.").switch(false).feature().parity(&["W25"]).planned(),
+    f("widgets.lock", Widgets, "On the desktop", "Lock in place", "Widgets on the desktop cannot be moved or resized by accident. Right click still opens their options.").switch(false).io(b!(widgets.lock)),
+    f("widgets.arrange", Widgets, "On the desktop", "Arrange", "Shows a light grid over the desktop. Widgets snap to it, to the edges and to each other, and each move can be undone.").words("move grid snap layout"),
+    f("widgets.gallery", Widgets, "Gallery", "All widgets", "Put a widget on the island card (up to four) or on the desktop. Each copy has its own options.").words("add widget desktop island"),
+    f("widgets.day_clock", Widgets, "Desktop", "Day clock", "Large lettering with the time and the day, straight on the wallpaper. Five styles, any size and any colour.").switch(true).io(wk!(Wk::DayClock)).feature().parity(&["W1"]),
+    f("widgets.today", Widgets, "Island and desktop", "Today", "The date, the week number, the week as a row and what is planned next.").switch(true).io(wk!(Wk::Today)).feature().parity(&["W2"]),
+    f("widgets.focus", Widgets, "Island and desktop", "Focus timer", "Work and break lengths, start, pause, a minute more or less. The same timer as the island.").switch(true).io(wk!(Wk::Focus)).feature().parity(&["W3"]),
+    f("widgets.weather", Widgets, "Island and desktop", "Weather", "The weather of your town as a card, or as a line of plain text. Uses the weather the island already fetches.").switch(true).io(wk!(Wk::Weather)).feature().online().parity(&["W4"]),
+    f("widgets.stats", Widgets, "Island and desktop", "System stats", "Processor, graphics, memory and network, every two seconds while you can see it.").switch(true).io(wk!(Wk::Stats)).feature().parity(&["W5"]),
+    f("widgets.clock", Widgets, "Island and desktop", "Clock", "The time here and in a second city, with daylight saving from Windows' own time zone data.").switch(true).io(wk!(Wk::Clock)).feature().parity(&["W6"]),
+    f("widgets.todo", Widgets, "Island and desktop", "To-do", "Add things and tick them off. The same list as on the island.").switch(true).io(wk!(Wk::Todo)).feature().parity(&["W7"]),
+    f("widgets.photo", Widgets, "Island and desktop", "Photo", "One picture, or a folder of them taking turns. The picture is loaded at the size it is shown.").switch(true).io(wk!(Wk::Photo)).feature().parity(&["W8"]),
+    f("widgets.analogue", Widgets, "Island and desktop", "Analogue clock", "A clock with hands. On the desktop only the face, and no second hand unless you want one.").switch(true).io(wk!(Wk::Analogue)).feature().parity(&["W9"]),
+    f("widgets.text", Widgets, "Island and desktop", "Own text", "Your own words in one of a few decorative styles.").switch(true).io(wk!(Wk::Text)).feature().parity(&["W10"]),
+    f("widgets.note", Widgets, "Island and desktop", "Note", "Click and write. Saved as you type.").switch(true).io(wk!(Wk::Note)).feature().parity(&["W11"]),
+    f("widgets.countdown", Widgets, "Island and desktop", "Countdown", "The days left until a date you name, and the hours on the last day.").switch(true).io(wk!(Wk::Countdown)).feature().parity(&["W12"]),
+    f("widgets.calc", Widgets, "Island and desktop", "Calculator", "Sums with percentages, and units of length, weight, temperature, data and time.").switch(true).io(wk!(Wk::Calc)).feature().parity(&["W13"]),
+    f("widgets.currency", Widgets, "Island and desktop", "Currency rates", "Reference rates of the European Central Bank through Frankfurter, once a day, with the date they are from.").switch(true).io(wk!(Wk::Currency)).feature().online().parity(&["W14"]),
+    f("widgets.website", Widgets, "Island and desktop", "Website check", "Whether the addresses you add answer, how fast, and since when. A small request every five minutes while you can see it.").switch(true).io(wk!(Wk::Website)).feature().online().parity(&["W15"]),
+    f("widgets.ping", Widgets, "Island and desktop", "Ping", "Delay, jitter and loss to an address you choose, every two seconds while you can see it.").switch(true).io(wk!(Wk::Ping)).feature().online().parity(&["W16"]),
+    f("widgets.play_time", Widgets, "Island and desktop", "Play time", "How long you played today, from the screen time this PC already keeps and your list of games.").switch(true).io(wk!(Wk::PlayTime)).feature().parity(&["W17"]),
+    f("widgets.screen_time", Widgets, "Island and desktop", "Screen time", "How long you used this PC today and on which apps. It stays on this PC.").switch(true).io(wk!(Wk::ScreenTime)).feature().parity(&["W18"]),
+    f("widgets.air", Widgets, "Island and desktop", "Air quality", "The air quality index of your weather town from Open-Meteo, the US or the European one.").switch(true).io(wk!(Wk::Air)).feature().online().parity(&["W19"]),
+    f("widgets.sun_moon", Widgets, "Island and desktop", "Sun and moon", "Sunrise, sunset, the length of the day and the phase of the moon, worked out on this PC for your town.").switch(true).io(wk!(Wk::SunMoon)).feature().parity(&["W20"]),
+    f("widgets.progress", Widgets, "Island and desktop", "Progress", "How much of the day, the week, the month and the year has gone by.").switch(true).io(wk!(Wk::Progress)).feature().parity(&["W21"]),
+    f("widgets.cover", Widgets, "Island and desktop", "Big cover", "What is playing as a large cover, with the title, the place in the song and the controls on it.").switch(true).io(wk!(Wk::Cover)).feature().parity(&["W22"]),
+    f("widgets.record", Widgets, "Island and desktop", "Spinning record", "The cover on a record that turns while music plays.").switch(true).io(wk!(Wk::Record)).feature().parity(&["W23"]),
+    f("widgets.visualizer", Widgets, "Desktop", "Visualizer", "Bars, a line or a ring that move with the music, and fade out when it stops.").switch(true).io(wk!(Wk::Visualizer)).feature().parity(&["W24"]),
+    f("widgets.screens", Widgets, "Island and desktop", "Screens", "The name, size, scaling and refresh rate of each screen.").switch(true).io(wk!(Wk::Screens)).feature().parity(&["W25"]),
     // Wallpaper.
     f("bar.island.wallpaper", Wallpaper, "Wallpaper", "Wallpaper island", "An island to pick one of your pictures as the wallpaper.").switch(false).io(isl!(Isl::Wallpaper)).feature(),
     f("wallpaper.video", Wallpaper, "Live wallpaper", "Video wallpaper", "A video behind the desktop icons. It pauses when it cannot be seen and frees its memory after a minute.")

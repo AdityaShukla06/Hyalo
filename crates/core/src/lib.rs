@@ -7,6 +7,7 @@ pub mod date;
 pub mod edit;
 pub mod features;
 pub mod feeds;
+pub mod fetch;
 pub mod i18n;
 pub mod icon_cache;
 pub mod ics;
@@ -24,6 +25,7 @@ pub mod release;
 pub mod removal;
 pub mod search;
 pub mod shortcuts;
+pub mod sky;
 pub mod stash;
 pub mod store;
 pub mod surface;
@@ -32,6 +34,8 @@ pub mod toast;
 pub mod tray_menu;
 pub mod usage;
 pub mod video;
+pub mod widgets;
+pub mod zones;
 
 pub use smooth_shapes::{color, geom, rect, Rect};
 
