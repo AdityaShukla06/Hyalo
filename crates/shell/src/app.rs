@@ -98,6 +98,8 @@ pub enum Tick {
     LiveStill,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// Look at the keyboard language again (T17).
+    Lang,
     /// The pointer has rested on the island on its own long enough: it opens.
     IsleOpen,
     /// The next thing a widget that can be seen shows: a second hand, or a source that is due.
@@ -784,7 +786,7 @@ impl App {
                 self.look_around();
                 // Only what can hide the bar needs the regular look; full screen is also told by window events.
                 let c = &self.st.cfg;
-                if c.bar.hide != Hide::Never || self.hides_when_covered() || smooth_core::features::effective(c, "games.step_aside") {
+                if c.bar.hide() != Hide::Never || self.hides_when_covered() || smooth_core::features::effective(c, "games.step_aside") {
                     self.after(Tick::Look, 2000);
                 }
             }
@@ -903,6 +905,7 @@ impl App {
             Tick::Solid => self.solid_bar(),
             Tick::SolidDone => self.screens.iter().for_each(|s| s.solid_tick()),
             Tick::TrayMenu => self.tray_foreground(true),
+            Tick::Lang => self.langs(),
             Tick::Widgets => {
                 self.st.now = util::local_now();
                 self.dirty |= topic::WIDGETS;
@@ -1023,7 +1026,12 @@ impl App {
             }
             return;
         }
+        const LANGUAGE: u32 = 8;
+        if code == LANGUAGE {
+            self.langs();
+        }
         if ACTIVATED.contains(&code) {
+            self.langs();
             self.activated();
             self.desk_front();
             for s in &self.screens {
@@ -1034,6 +1042,16 @@ impl App {
             }
         }
         self.after(Tick::Windows, 40);
+    }
+    /// Look at the keyboard languages and the one of the window in front, while the bar shows them (T17). Called on
+    /// events only: a new window in front, the shell's word, the usual shortcuts, our own switch.
+    pub fn langs(&mut self) {
+        let want = self.st.cfg.bar.order.contains(&Island::Lang) && !self.st.cfg.bar.minimal;
+        let now = if want { smooth_platform::lang::list() } else { vec![] };
+        if now != self.st.langs {
+            self.st.langs = now;
+            self.dirty |= topic::LANG;
+        }
     }
     /// Something is about to be started: its window is to have the keyboard.
     pub fn expect(&mut self) {
@@ -1672,14 +1690,14 @@ impl App {
     /// there a bar that should keep its space steps aside instead of covering the bottom of maximised windows.
     pub fn hides_when_covered(&self) -> bool {
         let b = &self.st.cfg.bar;
-        b.hide == Hide::Covered || (self.run.trial && b.hide == Hide::Never)
+        b.hide() == Hide::Covered || (self.run.trial && b.hide() == Hide::Never)
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
         // The live wallpaper pauses when a window is maximised, which only the window's own moves tell.
-        wins::FOLLOW.store(self.hides_when_covered() || c.look.bar_solid || smooth_core::features::effective(c, "wallpaper.video"), Relaxed);
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        wins::FOLLOW.store(self.hides_when_covered() || c.bar.solid() || smooth_core::features::effective(c, "wallpaper.video"), Relaxed);
+        let on = c.bar.reserve_space && c.bar.hide() == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1784,7 +1802,7 @@ impl App {
         for s in &self.screens {
             let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
             let covered_hides = self.hides_when_covered();
-            let touch = (covered_hides || self.st.cfg.look.bar_solid) && self.st.wins.iter().any(reaches);
+            let touch = (covered_hides || self.st.cfg.bar.solid()) && self.st.wins.iter().any(reaches);
             if covered_hides && touch {
                 self.reached.push(s.m.id);
             }
@@ -1859,7 +1877,7 @@ impl App {
     /// The bar turns nearly solid where a window touches it, after a short wait so that quick switching
     /// does not flicker, and back when it leaves.
     fn solid_bar(&mut self) {
-        let on = self.st.cfg.look.bar_solid;
+        let on = self.st.cfg.bar.solid();
         let time = if self.motion.reduced { Duration::ZERO } else { Duration::from_millis(smooth_core::surface::SOLID_FADE_MS) };
         let mut wait: Option<u64> = None;
         let mut done: Option<Instant> = None;
@@ -1886,7 +1904,7 @@ impl App {
             let full = self.covered.contains(&id);
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
+            let away = full || self.st.cfg.bar.hide() == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
             if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
@@ -2107,7 +2125,9 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Weather => Island::Status,
+            What::Quick(_) if crate::layout::on_bar(&self.st, Island::Quick) => Island::Quick,
+            What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -2683,7 +2703,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide())
         };
         let placing = |c: &Config| {
             let i = &c.island;
@@ -2700,7 +2720,7 @@ impl App {
             self.dirty = topic::ALL;
             self.after(Tick::Look, 0);
         }
-        if was.bar.hide != now.bar.hide || was.games.step_aside != now.games.step_aside {
+        if was.bar.hide() != now.bar.hide() || was.bar.solid() != now.bar.solid() || was.games.step_aside != now.games.step_aside {
             self.after(Tick::Look, 0);
         }
         if g(&was) != g(&now) {

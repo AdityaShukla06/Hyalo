@@ -5,7 +5,8 @@ use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
 use smooth_core::island::{self as isle, Show};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{grow, row, Item, Placed};
+use smooth_core::taskbar;
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -33,25 +34,16 @@ pub fn isle(st: &State, sh: &Shared, ctx: Ctx) -> Option<isle::Placed> {
 }
 
 /// The parts of the bar in their order. With the island on its own, the song and the timer can take its place on
-/// the taskbar (T13), when their switches are on and they have something to show.
+/// the taskbar (T13), when their switches are on and they have something to show. Minimal leaves Start and the
+/// apps (T12).
 pub fn bar_order(st: &State) -> Vec<Island> {
-    let order = &st.cfg.bar.order;
-    if !st.alone() {
-        return order.clone();
-    }
-    let mut v = Vec::with_capacity(order.len() + 2);
-    for i in order {
-        if *i == Island::Pill {
-            if st.cfg.bar.song && st.track.is_some() {
-                v.push(Island::Song);
-            }
-            if st.cfg.bar.timer && st.timer.is_some() {
-                v.push(Island::Timer);
-            }
-        }
-        v.push(*i);
-    }
-    v
+    let b = &st.cfg.bar;
+    let want = taskbar::Want { alone: st.alone(), minimal: b.minimal, song: b.song && st.track.is_some(), timer: b.timer && st.timer.is_some() };
+    taskbar::parts(&b.order, want)
+}
+/// Whether the bar has this part, as far as the settings go (it may still have no room for it).
+pub fn on_bar(st: &State, i: Island) -> bool {
+    bar_order(st).contains(&i)
 }
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
@@ -60,26 +52,18 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let alone = st.alone();
     let order = &bar_order(st);
     let mid = order.iter().position(|i| matches!(i, Island::Pill | Island::Song | Island::Timer)).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().filter(|i| !alone || **i != Island::Pill).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
-    // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
-    // The apps take what the others leave.
+    let mut items: Vec<(Island, f32)> = order.iter().filter(|i| !alone || **i != Island::Pill).map(|i| (*i, if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 })).collect();
+    // A part with nothing to show keeps its place in the order but takes none on the bar: tray icons with none
+    // chosen, one keyboard language, no widgets.
+    items.retain(|i| i.0 == Island::Apps || i.1 > 0.0);
+    // The apps take what the others leave; when that is too little, parts give way, widgets first (`taskbar::keeps`).
+    // A part that has grown into a panel stays.
     let n = st.tasks_on(ctx.monitor).len();
-    loop {
-        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
-        let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
-        ctx.apps = fit_apps(n, bar::SLOT, least, room);
-        if ctx.apps >= n.min(4) && room >= least {
-            break;
-        }
-        // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
-        let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
-        items.retain(|i| i.kind != out);
-    }
-    for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
-        i.w = bar::size(st, sh, *ctx, Island::Apps).0;
-    }
+    let held = grown.map(|g| g.0);
+    let (kept, apps) = taskbar::fit(&items, order, mid, n, bar::SLOT, ctx.w - MARGIN * 2.0, GAP);
+    ctx.apps = apps;
+    let items: Vec<Item<Island>> =
+        items.iter().filter(|i| kept.contains(&i.0) || Some(i.0) == held).map(|i| Item { kind: i.0, w: if i.0 == Island::Apps { bar::size(st, sh, *ctx, Island::Apps).0 } else { i.1 } }).collect();
     let mut placed = row(&items, ctx.w, GAP);
     if let Some((i, s)) = grown.filter(|g| !alone || g.0 != Island::Pill) {
         // A panel stays over its island, and one from the side opens away from the pill.

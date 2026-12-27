@@ -48,6 +48,8 @@ pub mod topic {
     pub const PLAYERS: u32 = 1 << 24;
     /// What the widgets fetched or found: rates, sites, pings, pictures, screens, time zones.
     pub const WIDGETS: u32 = 1 << 25;
+    /// The keyboard language of the window in front.
+    pub const LANG: u32 = 1 << 26;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -106,7 +108,11 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
-        What::Island(I::Status) => CLOCK | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Status) => CLOCK | WEATHER,
+        What::Island(I::Quick) => NET | SOUND | POWER | PRIVACY,
+        What::Island(I::Bell) => NOTES,
+        What::Island(I::Lang) => LANG,
+        What::Island(I::Widgets) => MEDIA | LIMITS | GITHUB | WIDGETS | ICONS | CLOCK,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Song) => MEDIA | ICONS,
         What::Island(I::Timer) => TIMER,

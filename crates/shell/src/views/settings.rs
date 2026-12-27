@@ -997,7 +997,11 @@ fn accent(l: &mut List, f: &'static Feature, x: &Extra) {
 
 pub fn island_name(i: Island) -> &'static str {
     match i {
-        Island::Status => tr("Clock and status"),
+        Island::Status => tr("Clock and date"),
+        Island::Quick => tr("Quick settings"),
+        Island::Bell => tr("Notifications"),
+        Island::Lang => tr("Keyboard language"),
+        Island::Widgets => tr("Widgets"),
         Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),

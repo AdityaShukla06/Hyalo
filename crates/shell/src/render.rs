@@ -129,6 +129,30 @@ fn on_its_own(st: &mut State) {
     (st.code, st.shot, st.notices) = (None, None, Default::default());
 }
 
+/// Six tray icons, three of them chosen for the bar.
+fn demo_tray(st: &mut State) {
+    for (id, label) in [
+        ("Microsoft.Windows.Explorer", "Explorer"),
+        (r"C:\Windows\System32\notepad.exe", "Notepad"),
+        (r"C:\Windows\System32\Taskmgr.exe", "Task Manager"),
+        ("MSEdge", "Microsoft Edge"),
+        (r"C:\Windows\System32\SnippingTool.exe", "Snipping Tool"),
+        (r"C:\Windows\System32\mstsc.exe", "Remote Desktop"),
+    ] {
+        let Some(p) = crate::icons::load(id) else { continue };
+        let i = st.tray.len();
+        st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(p.w, p.h, p.bgra.clone())));
+        let mut icon = os::tray::Icon::default();
+        icon.tip = label.into();
+        icon.pin_key = id.into();
+        icon.image = Some(Arc::new(p));
+        st.tray.push(icon);
+        if matches!(i, 0 | 2 | 3) {
+            st.cfg.bar.toggle_tray_pin(id);
+        }
+    }
+}
+
 /// The first message, said by the island.
 fn toast(st: &mut State) {
     if let Some(n) = st.notes.first().cloned() {
@@ -390,27 +414,24 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
+        "taskbar-full" | "taskbar-joined" | "taskbar-attached" | "taskbar-minimal" => {
+            on_its_own(st);
+            demo_tray(st);
+            st.langs = vec![
+                os::lang::Layout { hkl: 1, short: "EN".into(), name: "English (United States)".into(), on: true },
+                os::lang::Layout { hkl: 2, short: "HI".into(), name: "Hindi (India)".into(), on: false },
+            ];
+            st.cfg.bar.battery_percent = true;
+            st.cfg.bar.style = match name {
+                "taskbar-joined" => smooth_core::config::BarStyle::Joined,
+                "taskbar-attached" => smooth_core::config::BarStyle::Attached,
+                _ => smooth_core::config::BarStyle::Islands,
+            };
+            st.cfg.bar.minimal = name == "taskbar-minimal";
+            return Some(vec![]);
+        }
         "tray-quick" | "tray-pins" | "tray-bar" => {
-            for (id, label) in [
-                ("Microsoft.Windows.Explorer", "Explorer"),
-                (r"C:\Windows\System32\notepad.exe", "Notepad"),
-                (r"C:\Windows\System32\Taskmgr.exe", "Task Manager"),
-                ("MSEdge", "Microsoft Edge"),
-                (r"C:\Windows\System32\SnippingTool.exe", "Snipping Tool"),
-                (r"C:\Windows\System32\mstsc.exe", "Remote Desktop"),
-            ] {
-                let Some(p) = crate::icons::load(id) else { continue };
-                let i = st.tray.len();
-                st.icons.borrow_mut().insert(format!("tray:{i}"), Some(Bitmap::new(p.w, p.h, p.bgra.clone())));
-                let mut icon = os::tray::Icon::default();
-                icon.tip = label.into();
-                icon.pin_key = id.into();
-                icon.image = Some(Arc::new(p));
-                st.tray.push(icon);
-                if matches!(i, 0 | 2 | 3) {
-                    st.cfg.bar.toggle_tray_pin(id);
-                }
-            }
+            demo_tray(st);
             match name {
                 "tray-bar" => {
                     st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Github | Island::Ai));
@@ -914,7 +935,22 @@ fn desk(p: &mut Painter, st: &State, ctx: Ctx, id: u32, r: Rect) {
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::Github, Island::Cpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Ai, Island::Disk];
+    cfg.bar.order = vec![
+        Island::Wallpaper,
+        Island::Github,
+        Island::Cpu,
+        Island::Memory,
+        Island::Bell,
+        Island::Status,
+        Island::Quick,
+        Island::Lang,
+        Island::Tray,
+        Island::Widgets,
+        Island::Pill,
+        Island::Apps,
+        Island::Ai,
+        Island::Disk,
+    ];
     cfg.weather.town = Some(Town { name: "Lucknow".into(), region: "Uttar Pradesh, India".into(), lat: 26.85, lon: 80.95 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];

@@ -361,18 +361,25 @@ pub fn measure(alone: bool, seen: bool, rings_open: bool, shows: &[Show], restin
 /// Bring a file written before the layout decision up to it, once: in Balanced and Full the island goes on its own
 /// at the top centre, and the stat pills and the bar's song and timer go off. Lite keeps the island in the bar.
 pub fn migrate(c: &mut Config) {
-    if c.island.layout >= crate::config::IslandCfg::LAYOUT {
+    let from = c.island.layout;
+    if from >= crate::config::IslandCfg::LAYOUT {
         return;
     }
     c.island.layout = crate::config::IslandCfg::LAYOUT;
-    let lite = c.general.tier == Tier::Lite;
-    c.island.alone = !lite;
-    if !lite {
-        c.island.position = Spot::Centre;
+    if from < 1 {
+        let lite = c.general.tier == Tier::Lite;
+        c.island.alone = !lite;
+        if !lite {
+            c.island.position = Spot::Centre;
+        }
+        c.bar.order.retain(|i| !pill_stat(*i));
+        c.bar.song = false;
+        c.bar.timer = false;
     }
-    c.bar.order.retain(|i| !pill_stat(*i));
-    c.bar.song = false;
-    c.bar.timer = false;
+    if from < 2 {
+        // Prompt 09: the clock island became the bell, the clock, quick settings and the language, each on its own.
+        crate::taskbar::split_status(&mut c.bar.order);
+    }
 }
 
 /// The islands of the bar that are stats the island now shows.
@@ -605,7 +612,7 @@ mod tests {
         let c = Config::parse(old);
         assert!(c.island.alone);
         assert_eq!(c.island.position, Spot::Centre);
-        assert_eq!(c.bar.order, [Island::Status, Island::Pill, Island::Apps, Island::Ai]);
+        assert_eq!(c.bar.order, crate::taskbar::ORDER);
         assert!(!c.bar.song && !c.bar.timer);
         assert_eq!(c.island.layout, crate::config::IslandCfg::LAYOUT);
         // Once moved, a pill switched back on stays on.

@@ -480,6 +480,45 @@ macro_rules! isl {
     };
 }
 
+/// The widgets of the bar (T19), in the order of `BarWidget::ALL` (a test checks it).
+const BAR_WIDGETS: &[(&str, &str)] = &[
+    ("song", "Song"),
+    ("ai", "AI use"),
+    ("github", "GitHub"),
+    ("batteries", "Device batteries"),
+    ("gif", "GIF"),
+    ("followers", "Followers"),
+    ("views", "Views"),
+    ("mic", "Microphone"),
+    ("storage", "Storage"),
+    ("bin", "Recycle Bin"),
+];
+fn widgets_get(c: &Config) -> Value {
+    Value::List(c.bar.widgets.iter().filter_map(|w| if let Value::Pick(s) = pick(w) { Some(s) } else { None }).collect())
+}
+fn widgets_set(c: &mut Config, v: &Value) {
+    if let Value::List(l) = v {
+        c.bar.widgets = l.iter().filter_map(|s| picked(&Value::Pick(s.clone()))).collect();
+    }
+}
+/// Win+1 to 9 and 0 (T16) are the shortcuts for opening an app and a new window: cleared, or back to their default.
+fn number_keys_get(c: &Config) -> Value {
+    Value::Bool(c.keys.get("apps").is_none_or(|k| !k.is_empty()))
+}
+fn number_keys_set(c: &mut Config, v: &Value) {
+    for id in ["apps", "new_window"] {
+        match v {
+            Value::Bool(true) => {
+                c.keys.remove(id);
+            }
+            Value::Bool(false) => {
+                c.keys.insert(id.into(), String::new());
+            }
+            _ => {}
+        }
+    }
+}
+
 /// The surfaces of `surface::ALL`, in the same order (a test checks it).
 const SURFACES: &[(&str, &str)] = &[
     ("frosted", "Frosted"),
@@ -627,10 +666,6 @@ pub static ALL: &[Feature] = &[
         .io(pct!(look.saturation, 1.0))
         .parity(&["A11"]),
     f("look.rim", Look, "Surface", "Rim", "How bright the thin light edge of the glass is.").slider(0.0, 200.0, 5.0, "%", 100.0).io(pct!(look.rim, 1.0)).parity(&["A11"]).words("border edge outline"),
-    f("look.bar_solid", Look, "Surface", "Solid bar with a maximised window", "When a window is maximised or reaches the bar, the bar on that screen turns nearly solid, and back when it leaves.")
-        .switch(true)
-        .io(b!(look.bar_solid))
-        .parity(&["T24"]),
     f("look.video_still", Look, "Surface", "Save power over live wallpaper", "Over a playing video, glass uses its still picture instead of blurring every frame. It looks nearly the same.")
         .switch(true)
         .io(b!(look.video_still))
@@ -977,18 +1012,33 @@ pub static ALL: &[Feature] = &[
     .parity(&["T1"]),
     f("bar.edge", Taskbar, "Place", "Position", "The edge of the screen the bar sits on.").choice(&[("bottom", "Bottom"), ("top", "Top")], "bottom").io(e!(bar.edge)).parity(&["T3"]),
     f("bar.all_screens", Taskbar, "Place", "On every screen", "Shows a bar on each screen instead of only the main one.").switch(true).io(b!(bar.all_screens)).parity(&["T4"]).words("monitor"),
-    f("bar.apps_on", Taskbar, "Place", "Open apps on each bar", "All apps everywhere, all on the main screen and its own elsewhere, or on each screen only the apps that are there.")
-        .choice(&[("everywhere", "All"), ("main-and-own", "All on main"), ("own", "Only its own")], "everywhere")
+    f("bar.apps_on", Taskbar, "Place", "Open apps on each bar", "As Windows' own taskbar is set, all apps everywhere, all on the main screen and its own elsewhere, or on each screen only the apps that are there.")
+        .choice(&[("windows", "As in Windows"), ("everywhere", "All"), ("main-and-own", "All on main"), ("own", "Only its own")], "windows")
         .io(e!(bar.apps_on))
         .needs(&["bar.all_screens"])
         .parity(&["T5"]),
     f("bar.floating_panels", Taskbar, "Place", "Floating panels", "Panels open beside the bar without moving its islands.").switch(false).io(b!(bar.floating_panels)),
-    f("bar.hide", Taskbar, "Hiding", "Hide by itself", "Never, when a window reaches the bar, or always. Touch the edge of the screen to bring it back.")
-        .choice(&[("never", "Never"), ("covered", "When in the way"), ("always", "Always")], "never")
-        .io(e!(bar.hide))
-        .parity(&["T6", "T7"])
+    f("bar.autohide", Taskbar, "Hiding", "Hide when not in use", "The bar slides away and comes back when the pointer touches the edge of the screen.")
+        .switch(false)
+        .io(b!(bar.autohide))
+        .parity(&["T6"])
         .words("autohide"),
-    f("bar.reserve_space", Taskbar, "Hiding", "Keep space for the bar", "Maximised windows end above the bar instead of under it. Only while the bar never hides.")
+    f("bar.covered", Taskbar, "Hiding", "When a window reaches the bar", "While a window is maximised or touches the bar: the bar turns nearly solid, stays as it is, or hides until the pointer touches the edge.")
+        .choice(&[("solid", "Turn solid"), ("stay", "Stay"), ("hide", "Hide")], "solid")
+        .io(e!(bar.covered))
+        .parity(&["T7", "T24"])
+        .words("maximised maximized solid opaque autohide"),
+    f("bar.speed", Taskbar, "Hiding", "Showing and hiding", "How fast the bar slides away and comes back, or without movement.")
+        .choice(&[("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast"), ("off", "No movement")], "normal")
+        .io(e!(bar.speed))
+        .parity(&["T8"])
+        .words("animation speed"),
+    f("bar.side_hides", Taskbar, "Hiding", "Hide while the island is on a side", "While the island stands upright on the left or right side, the bar hides by itself and comes back at the edge.")
+        .switch(false)
+        .io(b!(bar.side_hides))
+        .needs(&["island.alone"])
+        .parity(&["T23"]),
+    f("bar.reserve_space", Taskbar, "Hiding", "Keep space for the bar", "Maximised windows end above the bar instead of under it. Only while the bar does not hide.")
         .switch(true)
         .io(b!(bar.reserve_space)),
     f("bar.island.memory", Taskbar, "Islands", "Memory", "A pill on the bar with the memory in use. Off by default: the island shows it. Measured every two seconds while shown.")
@@ -1037,8 +1087,8 @@ pub static ALL: &[Feature] = &[
         .needs(&["feeds.github"])
         .words("contributions"),
     f("bar.island.screen_time", Taskbar, "Islands", "Screen time", "An island with how long you used the PC today, and which apps.").switch(false).io(isl!(Isl::ScreenTime)).feature().parity(&["W18"]),
-    f("bar.island.tray", Taskbar, "Islands", "Tray icons", "The icons programs put in the notification area. Choose which ones show on the bar.")
-        .switch(false)
+    f("bar.island.tray", Taskbar, "Tray icons", "Tray icons", "The icons programs put in the notification area. Drag them between the bar and the arrow.")
+        .switch(true)
         .io(isl!(Isl::Tray))
         .feature()
         .parity(&["T21"])
@@ -1055,32 +1105,96 @@ pub static ALL: &[Feature] = &[
         .words("magnify dock zoom"),
     f("bar.labels", Taskbar, "Apps", "Names while pointing", "Shows the name of an app while the pointer is on it.").switch(true).io(b!(bar.labels)).words("tooltip"),
     f("bar.hidden_apps", Taskbar, "Apps", "Hidden apps", "Apps you took off the bar. They come back when you show them again.").list().io(l!(bar.hidden_apps)),
+    f("bar.style", Taskbar, "Place", "Style", "Islands floating apart, one floating bar, or a bar attached to the edge of the screen. The content is the same.")
+        .choice(&[("islands", "Islands"), ("joined", "One bar"), ("attached", "Attached")], "islands")
+        .io(e!(bar.style))
+        .parity(&["T2"])
+        .words("dock floating attached edge"),
+    f("bar.minimal", Taskbar, "Parts", "Minimal", "Only Start and the apps. Your other parts keep their switches and come back when this is off.")
+        .switch(false)
+        .io(b!(bar.minimal))
+        .parity(&["T12"]),
+    f("bar.island.quick", Taskbar, "Parts", "Quick settings", "Network, volume and battery. A click opens quick settings.")
+        .switch(true)
+        .io(isl!(Isl::Quick))
+        .feature()
+        .parity(&["T13"])
+        .words("wifi sound volume battery"),
+    f("bar.battery_percent", Taskbar, "Parts", "Battery percentage", "The charge of the battery as a number beside its icon.")
+        .switch(false)
+        .io(b!(bar.battery_percent))
+        .needs(&["bar.island.quick"])
+        .parity(&["T9"]),
+    f("bar.island.clock", Taskbar, "Parts", "Clock and date", "The time and the day, and the weather when a town is set. A click opens the calendar.")
+        .switch(true)
+        .io(isl!(Isl::Status))
+        .feature()
+        .parity(&["T13"])
+        .words("time calendar weather"),
+    f("bar.island.bell", Taskbar, "Parts", "Notifications", "A bell with how many notifications there are. A click, or Win+N, opens them.")
+        .switch(true)
+        .io(isl!(Isl::Bell))
+        .feature()
+        .parity(&["T13"])
+        .words("bell count"),
+    f("bar.island.lang", Taskbar, "Parts", "Keyboard language", "Shows the keyboard language when there are two or more. Click for the next, turn the wheel, or right-click for a list.")
+        .switch(true)
+        .io(isl!(Isl::Lang))
+        .feature()
+        .parity(&["T17"])
+        .words("input layout keyboard language"),
+    f("bar.island.widgets", Taskbar, "Widgets", "Widgets on the bar", "Up to three small widgets between the apps and the tray icons.")
+        .switch(true)
+        .io(isl!(Isl::Widgets))
+        .feature()
+        .parity(&["T19"]),
+    f("bar.widgets", Taskbar, "Widgets", "Which widgets", "Pick up to three, in the order they stand on the bar.")
+        .many(BAR_WIDGETS, crate::taskbar::WIDGETS, &[])
+        .io((widgets_get, widgets_set))
+        .needs(&["bar.island.widgets"])
+        .parity(&["T19"])
+        .words("gif song github battery recycle bin microphone storage followers views"),
+    f("bar.previews", Taskbar, "Apps", "Live window previews", "Pointing at an app shows live pictures of its windows. Without them, a click on an app with several windows goes to the next one.")
+        .switch(true)
+        .io(b!(bar.previews))
+        .feature()
+        .parity(&["T14"])
+        .words("thumbnails"),
+    f("bar.grow", Taskbar, "Apps", "How much icons grow", "How large an icon gets under the pointer.")
+        .slider(100.0, 200.0, 10.0, "%", 140.0)
+        .io(num!(bar.grow))
+        .needs(&["bar.magnify"])
+        .parity(&["T18"])
+        .words("magnify zoom"),
+    f("bar.number_keys", Taskbar, "Apps", "Windows key with a number", "Win+1 to 9 and Win+0 open the apps on the bar. Off gives these keys back to Windows.")
+        .switch(true)
+        .io((number_keys_get, number_keys_set))
+        .needs(&["general.win_key"])
+        .parity(&["T16"])
+        .words("shortcut hotkey digit"),
+    f("bar.tray", Taskbar, "Tray icons", "Which tray icons", "The icons you chose with the rest behind an arrow, all of them, or the ones Windows shows on its own taskbar.")
+        .choice(&[("chosen", "Chosen"), ("all", "All"), ("windows", "As in Windows")], "chosen")
+        .io(e!(bar.tray))
+        .needs(&["bar.island.tray"])
+        .parity(&["T21"])
+        .words("notification area systray overflow"),
+    f("bar.windows_only", Taskbar, "Taskbar", "Only hide the Windows taskbar", "Hides the Windows taskbar and shows none of ours. Start still opens with the Windows key, and settings with the island. The Windows taskbar comes back when this app ends.")
+        .switch(false)
+        .io(b!(bar.windows_only))
+        .needs(&["island.alone"])
+        .parity(&["T22"]),
     f("search.engine", Taskbar, "Start and search", "Search the web with", "The search engine used when you search the web from Start.")
         .choice(&[("google", "Google"), ("duck-duck-go", "DuckDuckGo"), ("bing", "Bing"), ("brave", "Brave")], "google")
         .io(e!(search.engine)),
     f("search.files", Taskbar, "Start and search", "Find files", "Start also finds files, with the index Windows already keeps.").switch(true).io(b!(search.files)).feature(),
     f("search.recent", Taskbar, "Start and search", "Recent files", "Start shows the files you opened last.").switch(true).io(b!(search.recent)).feature(),
     f("search.all_apps", Taskbar, "Start and search", "All apps in Start", "Every app below the pinned ones. Without it search still finds everything.").switch(true).io(b!(search.all_apps)),
-    f("bar.style", Taskbar, "Place", "Style", "The bar floats above the edge, or is attached to it.")
-        .choice(&[("floating", "Floating"), ("attached", "Attached")], "floating")
-        .parity(&["T2"])
-        .planned(),
     f("bar.sides", Taskbar, "Place", "Left and right", "Puts the bar upright on the left or right edge.")
         .choice(&[("none", "Off"), ("left", "Left"), ("right", "Right")], "none")
         .parity(&["T3"])
         .planned(),
-    f("bar.hide_speed", Taskbar, "Hiding", "Showing and hiding", "How fast the bar shows and hides, or without movement.")
-        .choice(&[("relaxed", "Relaxed"), ("normal", "Normal"), ("quick", "Quick"), ("off", "No movement")], "normal")
-        .parity(&["T8"])
-        .planned(),
-    f("bar.battery_percent", Taskbar, "Islands", "Battery percentage", "Shows the charge of the battery as a number beside its icon.").switch(false).parity(&["T9"]).planned(),
     f("bar.drop", Taskbar, "Motion", "Rise like a drop", "Start, menus and hidden icons rise out of the bar like a drop.").switch(true).parity(&["T10"]).planned(),
     f("bar.pour", Taskbar, "Motion", "Minimise into the button", "Minimised windows pour into their button on the bar. Experimental.").switch(false).feature().parity(&["T11"]).planned(),
-    f("bar.minimal", Taskbar, "Islands", "Minimal", "Only Start and the apps; everything else on the bar is hidden.").switch(false).parity(&["T12"]).planned(),
-    f("bar.parts", Taskbar, "Islands", "Parts of the bar", "Switch the song, the timer, quick settings, the clock and notifications on the bar on or off one by one.")
-        .list()
-        .parity(&["T13"])
-        .planned(),
     f("bar.song", Taskbar, "Islands", "Song on the bar", "What is playing, with a small cover, on the bar. Off by default while the island is on its own, because the island shows it.")
         .switch(false)
         .io(b!(bar.song))
@@ -1093,16 +1207,6 @@ pub static ALL: &[Feature] = &[
         .feature()
         .parity(&["T13"])
         .needs(&["island.alone"]),
-    f("bar.previews", Taskbar, "Apps", "Live window previews", "Pointing at an app shows live pictures of its windows.").switch(true).feature().parity(&["T14"]).planned(),
-    f("bar.keyboard_language", Taskbar, "Islands", "Keyboard language", "Shows the keyboard language when there are two or more. A click switches to the next.")
-        .switch(true)
-        .feature()
-        .parity(&["T17"])
-        .planned(),
-    f("bar.widgets", Taskbar, "Islands", "Widgets on the bar", "Up to three small widgets on the bar, such as the song, device batteries or the Recycle Bin.").list().parity(&["T19"]).planned(),
-    f("bar.hide_windows_only", Taskbar, "Taskbar", "Only hide the Windows taskbar", "Hides the Windows taskbar without showing ours.").switch(false).parity(&["T22"]).planned(),
-    f("bar.hide_for_side", Taskbar, "Hiding", "Hide while the island is on a side", "Hides the bar while the island sits on the left or right side.").switch(false).parity(&["T23"]).planned(),
-    f("bar.solid_maximised", Taskbar, "Look", "Solid when maximised", "The bar turns solid while a window is maximised.").switch(true).parity(&["T24"]).planned(),
     // Panels.
     f("alerts.in_pill", Panels, "Notifications", "Show in the island", "New notifications appear in the island. A click opens the app that sent them.")
         .switch(true)

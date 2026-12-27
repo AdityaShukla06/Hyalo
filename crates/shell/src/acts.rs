@@ -42,6 +42,41 @@ impl App {
         self.set(|c| c.island.last_tab = t);
         self.dirty |= topic::VIEW;
     }
+    /// The bell on the bar and Win+N: the island on its notifications, or closed when it shows them already (T13).
+    pub fn bell(&mut self, at: At) {
+        use smooth_core::config::CardTab;
+        let alone = self.st.alone();
+        let on_notes = if alone { crate::views::home::card_tab(&self.st) == Some(CardTab::Notes) } else { self.st.tab == Tab::Notes };
+        if self.panel() == Some(&What::Home) && on_notes {
+            self.close(true);
+            return;
+        }
+        if self.panel() != Some(&What::Home) {
+            self.open(What::Home, Some(at.monitor), None);
+        }
+        if alone {
+            self.card_to(CardTab::Notes);
+        }
+        self.st.tab = Tab::Notes;
+        self.dirty |= topic::VIEW;
+    }
+    /// The keyboard language `step` places on, for the window in front (T17).
+    pub fn next_lang(&mut self, step: i32) {
+        let hkls: Vec<isize> = self.st.langs.iter().map(|l| l.hkl).collect();
+        let now = self.st.langs.iter().find(|l| l.on).map_or(0, |l| l.hkl);
+        if let Some(h) = smooth_core::taskbar::next_lang(&hkls, now, step) {
+            self.lang_to(h);
+        }
+    }
+    pub fn lang_to(&mut self, hkl: isize) {
+        smooth_platform::lang::switch(hkl);
+        // The window answers when it gets to it; show the choice now, and look again shortly.
+        for l in &mut self.st.langs {
+            l.on = l.hkl == hkl;
+        }
+        self.dirty |= topic::LANG;
+        self.after(Tick::Lang, 250);
+    }
     /// The tab beside the one shown, `by` places on, without wrapping round.
     pub fn card_step(&mut self, by: i32) {
         let tabs = crate::views::home::card_tabs(&self.st);
@@ -502,6 +537,9 @@ impl App {
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
+            Act::Bell => self.bell(at),
+            Act::NextLang(step) => self.next_lang(step),
+            Act::Lang(hkl) => self.lang_to(hkl),
             Act::MicToggle => {
                 if let Some(m) = &self.mic {
                     let _ = m.send(smooth_platform::mic::Cmd::Toggle { all: self.st.cfg.mic.all });

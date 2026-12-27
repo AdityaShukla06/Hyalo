@@ -100,6 +100,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::Lang => st.langs.iter().map(|l| i(if l.on { g::CHECK } else { ' ' }, &l.name, Act::Lang(l.hkl))).collect(),
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
             i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),

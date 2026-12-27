@@ -12,6 +12,7 @@ pub mod files;
 pub mod gadgets;
 pub mod image;
 pub mod keys;
+pub mod lang;
 pub mod live;
 pub mod media;
 pub mod mic;

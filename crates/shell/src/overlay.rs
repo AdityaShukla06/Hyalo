@@ -61,7 +61,7 @@ pub fn panel_owner(st: &State, w: &What) -> Option<Island> {
     match w {
         What::Start if alone => None,
         What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
+        What::Quick(_) if crate::layout::on_bar(st, Island::Quick) => Some(Island::Quick),
         What::Widget(i) if alone && smooth_core::island::pill_stat(*i) && !st.cfg.bar.order.contains(i) => Some(Island::Pill),
         _ => None,
     }
@@ -408,12 +408,12 @@ impl Overlay {
         }
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
-            let old = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == What::Quick(Quick::Tray));
-            if let (Some(old), Some((_, new))) = (old, places.iter().find(|p| p.0 == Island::Status)) {
+            let old = self.surface(Slot::Bar(Island::Quick)).filter(|s| s.what == What::Quick(Quick::Tray));
+            if let (Some(old), Some((_, new))) = (old, places.iter().find(|p| p.0 == Island::Quick)) {
                 let dx = old.rect.x - new.x;
                 places.retain_mut(|(i, r)| {
                     r.x += dx;
-                    *i == Island::Status || (r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN)
+                    *i == Island::Quick || (r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN)
                 });
             }
         }
@@ -1121,7 +1121,7 @@ mod tests {
             for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
-            assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
+            assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Quick));
             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
         }
     }
@@ -1147,7 +1147,11 @@ mod tests {
             for what in [What::Home, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(panel_owner(&st, &what), Some(Island::Pill), "{what:?}");
             }
-            assert_eq!(panel_owner(&st, &What::Quick(Quick::Main)), Some(Island::Status));
+            assert_eq!(panel_owner(&st, &What::Quick(Quick::Main)), Some(Island::Quick));
+            // Without its part on the bar, quick settings float; minimal is the same.
+            st.cfg.bar.minimal = true;
+            assert_eq!(panel_owner(&st, &What::Quick(Quick::Main)), None);
+            st.cfg.bar.minimal = false;
             // The details of a stat grow out of the island, unless its pill is on the bar.
             for i in [Island::Cpu, Island::Memory, Island::Disk, Island::Network] {
                 st.cfg.bar.order.retain(|x| *x != i);

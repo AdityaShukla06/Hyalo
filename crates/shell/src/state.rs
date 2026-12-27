@@ -78,6 +78,8 @@ pub enum Menu {
     Tray(Option<u32>, String),
     /// A widget on the desktop.
     Desk(u32),
+    /// The keyboard languages, to choose one.
+    Lang,
 }
 
 pub use smooth_core::features::{Page, Value};
@@ -324,6 +326,12 @@ pub enum Act {
     TimerFor(i64, bool),
     /// Choose a picture or a folder for a photo widget.
     PhotoPick(u32, bool),
+    /// Open the island on its notifications, or close it (T13).
+    Bell,
+    /// The keyboard language so many places on (T17).
+    NextLang(i32),
+    /// This keyboard language for the window in front.
+    Lang(isize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -571,6 +579,8 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub tray: Vec<os::tray::Icon>,
+    /// Keyboard languages, while the bar shows them (T17).
+    pub langs: Vec<os::lang::Layout>,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -727,6 +737,7 @@ impl State {
             code: None,
             shot: None,
             tray: vec![],
+            langs: vec![],
             weather: None,
             towns: vec![],
             events: vec![],

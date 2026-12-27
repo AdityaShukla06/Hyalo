@@ -35,7 +35,28 @@ choice!(
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
-    AppsOn { Everywhere, MainAndOwn, Own }
+    AppsOn { Everywhere, MainAndOwn, Own, Windows }
+);
+choice!(
+    /// How the bar looks (T2): islands floating apart, one floating bar, or a bar attached to the edge.
+    BarStyle { Islands, Joined, Attached }
+);
+choice!(
+    /// What the bar does while a window is maximised or reaches it (T7, T24): turn nearly solid, stay as it is, or hide.
+    Covered { Solid, Stay, Hide }
+);
+choice!(
+    /// How fast the bar shows and hides (T8). `Off` jumps.
+    BarSpeed { Normal, Slow, Fast, Off }
+);
+choice!(
+    /// Which notification-area icons the bar shows (T21): the chosen ones with the rest behind an arrow, all of
+    /// them, or the ones Windows itself shows on its taskbar.
+    TrayShows { Chosen, All, Windows }
+);
+choice!(
+    /// A small widget on the bar (T19).
+    BarWidget { Song, Ai, Github, Batteries, Gif, Followers, Views, Mic, Storage, Bin }
 );
 choice!(
     /// When the bar leaves by itself.
@@ -164,6 +185,7 @@ impl Engine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
+    /// The clock and the date, with the weather when there is a town.
     Status,
     Pill,
     Apps,
@@ -180,14 +202,38 @@ pub enum Island {
     Song,
     /// The running timer on the taskbar (T13), the same way.
     Timer,
+    /// Network, volume and battery; a click opens quick settings (T13).
+    Quick,
+    /// The notifications bell with how many there are (T13).
+    Bell,
+    /// The keyboard language, only with two or more (T17).
+    Lang,
+    /// Up to three small widgets (T19).
+    Widgets,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    pub const ALL: &'static [Island] = &[
+        Island::Bell,
+        Island::Status,
+        Island::Quick,
+        Island::Lang,
+        Island::Tray,
+        Island::Widgets,
+        Island::Pill,
+        Island::Apps,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Ai,
+        Island::Github,
+        Island::ScreenTime,
+        Island::Wallpaper,
+    ];
+    /// The pill and the apps (with Start) are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Apps)
     }
 }
 
@@ -424,8 +470,8 @@ impl Default for IslandCfg {
 }
 impl IslandCfg {
     /// The current layout decision: the island on its own at the top centre, stats in the island, the stat
-    /// pills and the bar's song and timer off.
-    pub const LAYOUT: u32 = 1;
+    /// pills and the bar's song and timer off (1); the clock island split into its parts (2).
+    pub const LAYOUT: u32 = 2;
 }
 
 /// The live wallpaper.
@@ -560,8 +606,9 @@ pub struct Look {
     /// Corners from square (0) to fully round (1), for islands, cards, drawers and the bar.
     pub corners: f32,
     pub rate: Rate,
-    /// The bar turns nearly solid while a window is maximised on its screen.
-    pub bar_solid: bool,
+    /// Only read, from older files: `bar.covered` took its place.
+    #[serde(skip_serializing)]
+    pub bar_solid: Option<bool>,
     /// Glass over a live wallpaper uses its still picture instead of blurring every frame.
     pub video_still: bool,
     /// Leave the island out of screenshots and recordings.
@@ -587,7 +634,38 @@ pub struct Bar {
     pub apps_on: AppsOn,
     /// Open panels beside the bar without moving its islands.
     pub floating_panels: bool,
-    pub hide: Hide,
+    /// Only read, from older files: `autohide` and `covered` took its place.
+    #[serde(skip_serializing)]
+    pub hide: Option<Hide>,
+    /// Hides when not in use; touching the edge brings it back (T6).
+    pub autohide: bool,
+    /// What it does while a window is maximised or reaches it (T7, T24).
+    pub covered: Covered,
+    pub style: BarStyle,
+    pub speed: BarSpeed,
+    /// Only Start and the apps; the other parts keep their switches (T12).
+    pub minimal: bool,
+    /// Only hide the Windows taskbar and show none of ours (T22). Needs the island on its own.
+    pub windows_only: bool,
+    /// Hide while the island is upright on a side (T23).
+    pub side_hides: bool,
+    /// The battery's charge as a number beside its icon (T9).
+    pub battery_percent: bool,
+    /// Live pictures of an app's windows while pointing at it (T14).
+    pub previews: bool,
+    /// The keyboard language, with two or more (T17).
+    pub language: bool,
+    /// How much an icon grows under the pointer, 100 – 200 % (T18).
+    pub grow: f32,
+    /// Up to three, in their order (T19).
+    pub widgets: Vec<BarWidget>,
+    /// The GIF widget's picture.
+    pub gif: String,
+    /// A YouTube channel id for the followers and views widgets.
+    pub youtube: String,
+    /// The user's own YouTube API key, encrypted for this Windows account, as hex.
+    pub youtube_key: String,
+    pub tray: TrayShows,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
@@ -614,11 +692,20 @@ impl Bar {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
-            }
+            crate::taskbar::put(&mut self.order, Island::Tray);
         }
+    }
+    /// When the bar leaves by itself.
+    pub fn hide(&self) -> Hide {
+        match (self.autohide, self.covered) {
+            (true, _) => Hide::Always,
+            (_, Covered::Hide) => Hide::Covered,
+            _ => Hide::Never,
+        }
+    }
+    /// It turns nearly solid while a window reaches it.
+    pub fn solid(&self) -> bool {
+        !self.autohide && self.covered == Covered::Solid
     }
 }
 
@@ -754,7 +841,7 @@ impl Default for Look {
             rim: 1.0,
             corners: 1.0,
             rate: Rate::Balanced,
-            bar_solid: true,
+            bar_solid: None,
             video_still: true,
             hide_capture: false,
             liquid_recordings: false,
@@ -769,14 +856,29 @@ impl Default for Look {
 }
 impl Default for Bar {
     fn default() -> Self {
-        use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Status, Pill, Apps, Ai],
+            order: crate::taskbar::ORDER.to_vec(),
             all_screens: true,
-            apps_on: AppsOn::Everywhere,
+            apps_on: AppsOn::Windows,
             floating_panels: false,
-            hide: Hide::Never,
+            hide: None,
+            autohide: false,
+            covered: Covered::Solid,
+            style: BarStyle::Islands,
+            speed: BarSpeed::Normal,
+            minimal: false,
+            windows_only: false,
+            side_hides: false,
+            battery_percent: false,
+            previews: true,
+            language: true,
+            grow: 140.0,
+            widgets: vec![],
+            gif: String::new(),
+            youtube: String::new(),
+            youtube_key: String::new(),
+            tray: TrayShows::Chosen,
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
@@ -896,20 +998,33 @@ impl Config {
         if !t.is_empty() && !has("island", "layout") {
             c.island.layout = 0;
         }
+        // Older files had one choice for hiding, and the solid bar among the looks.
+        if let Some(h) = c.bar.hide.take() {
+            c.bar.autohide = h == Hide::Always;
+            if h == Hide::Covered {
+                c.bar.covered = Covered::Hide;
+            }
+        }
+        if c.look.bar_solid.take() == Some(false) && c.bar.covered == Covered::Solid {
+            c.bar.covered = Covered::Stay;
+        }
         crate::island::migrate(&mut c);
         c.repair();
         c
     }
     pub fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
-            if !self.bar.order.contains(&must) {
-                self.bar.order.insert(at.min(self.bar.order.len()), must);
-            }
+        // The song and the timer come and go by themselves; they never stand in the order.
+        self.bar.order.retain(|i| seen.insert(*i) && !matches!(i, Island::Song | Island::Timer));
+        for must in [Island::Pill, Island::Apps] {
+            crate::taskbar::put(&mut self.bar.order, must);
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         let fit = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
+        self.bar.grow = fit(self.bar.grow, 100.0, 200.0, 140.0).round();
+        let mut seen = std::collections::HashSet::new();
+        self.bar.widgets.retain(|w| seen.insert(*w));
+        self.bar.widgets.truncate(crate::taskbar::WIDGETS);
         self.look.blur = fit(self.look.blur, 1.0, 3.0, 1.0);
         self.look.saturation = fit(self.look.saturation, 0.5, 1.5, 1.0);
         self.look.rim = fit(self.look.rim, 0.0, 2.0, 1.0);
@@ -996,26 +1111,27 @@ mod tests {
 
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
-        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
+        let mut c = Config::parse("[island]\nlayout = 2\n[bar]\norder = [\"status\", \"pill\", \"apps\"]");
         assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");
         assert_eq!(c.bar.tray_pins, ["app:chat:1", "guid:2222"]);
-        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
+        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Status, Island::Tray]));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.tray_pins, ["guid:2222"]);
+        c.bar.order.retain(|i| *i != Island::Tray);
         c.bar.order.rotate_left(1);
         c.bar.toggle_tray_pin("guid:2222");
         c.bar.toggle_tray_pin("app:chat:1");
-        assert_eq!(c.bar.order.last(), Some(&Island::Tray));
+        assert_eq!(c.bar.order, [Island::Pill, Island::Apps, Island::Status, Island::Tray]);
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        for must in [Island::Pill, Island::Apps] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());

@@ -118,7 +118,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
+        s.alt = Act::Open(What::Menu(if i == Island::Lang { Menu::Lang } else { Menu::Bar }));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
@@ -191,7 +191,10 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Wallpaper => w("Wallpaper"),
         Island::Song => Some((st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home))),
         Island::Timer => Some((tr("Timer").into(), Act::Toggle(What::Home))),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Quick => Some((tr("Quick settings").into(), Act::Toggle(What::Quick(Quick::Main)))),
+        Island::Bell => Some((format!("{}, {}", tr("Notifications"), st.unread()), Act::Bell)),
+        Island::Lang => st.langs.iter().find(|l| l.on).map(|l| (format!("{}, {}", tr("Keyboard language"), l.name), Act::NextLang(1))),
+        Island::Status | Island::Apps | Island::Tray | Island::Widgets => None,
     }
 }
 
@@ -320,6 +323,53 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::Song => return song(f, st),
         Island::Timer => return timer(f, st),
+        Island::Widgets => return,
+        Island::Quick => {
+            f.gap(15.0);
+            if !st.in_use.microphone.is_empty() {
+                f.icon(g::MIC, 13.0, c.warn);
+                f.gap(7.0);
+            }
+            if !st.in_use.camera.is_empty() {
+                f.icon(g::CAMERA, 13.0, c.good);
+                f.gap(7.0);
+            }
+            f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
+            f.gap(8.0);
+            f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+            if let Some(b) = &st.battery {
+                f.gap(8.0);
+                f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                if st.cfg.bar.battery_percent {
+                    f.gap(3.0);
+                    f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
+                }
+            }
+            f.gap(15.0);
+            return;
+        }
+        Island::Bell => {
+            let n = st.unread();
+            f.gap(13.0);
+            f.icon(g::BELL, 15.0, if n > 0 { c.text } else { c.dim });
+            if n > 0 {
+                f.gap(5.0);
+                f.add(18.0f32.max(f.sh.measure(&n.to_string(), 11.0, 700, None).0.ceil() + 9.0), |ui, r| {
+                    let q = r.center(r.w, 18.0);
+                    ui.p.fill(q, 9.0, c.accent);
+                    ui.center(&n.min(99).to_string(), q, 11.0, 700, c.on_accent);
+                });
+            }
+            f.gap(13.0);
+            return;
+        }
+        Island::Lang => {
+            let Some(l) = st.langs.iter().find(|l| l.on).filter(|_| st.langs.len() > 1) else { return };
+            f.gap(13.0);
+            f.sized(&l.short, "MM", 12.5, 600, c.text);
+            f.gap(13.0);
+            return;
+        }
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -342,26 +392,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
             }
-            let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                if !st.in_use.microphone.is_empty() {
-                    f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
-                }
-                if !st.in_use.camera.is_empty() {
-                    f.icon(g::CAMERA, 13.0, c.good);
-                    f.gap(7.0);
-                }
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
-                if let Some(b) = &st.battery {
-                    f.gap(8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
-                    f.sized(&format!("{}%", b.percent), "88%", 12.5, 400, c.dim);
-                }
-            });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
