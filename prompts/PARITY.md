@@ -87,7 +87,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 |---|---|---|---|---|
 | T1 | Our taskbar in place of the Windows one | has | on | done (general.replace_taskbar): killed with taskkill /F, the taskbar was back after 0.9 s |
 | T2 | Style: attached to the edge or floating | partly | floating | built (bar.style): islands, one bar, attached; pictures checked, waits for a live check |
-| T3 | Position: bottom, top, left, right | partly | bottom | done (bar.edge): four edges tested and pictured, seen live on the left; the reserved strip at a side and a second screen untested here |
+| T3 | Position: bottom, top, left, right | partly | bottom | done (bar.edge): four edges tested and pictured, seen live on the left; with the taskbar replaced and the bar on the left, 58 px were reserved and a maximised window filled the rest; the Windows taskbar came back after --quit and after taskkill /F; a second screen untested |
 | T4 | On every screen | has | on | todo |
 | T5 | Apps on each: own screen, as Windows, all | partly | as Windows | built (bar.apps_on, "as in Windows" from MMTaskbarMode; launch on the asking screen): one screen only here, untested with two |
 | T6 | Hide when not in use | has | off | built (bar.autohide), waits for a live check |
