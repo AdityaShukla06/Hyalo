@@ -165,7 +165,12 @@ impl App {
     pub fn thin_out(&mut self) {
         let shot = self.st.shot.and_then(|s| Some(format!("{BIG}{}", self.st.stash.get(s.id)?.face()?)));
         let open = matches!(self.panel(), Some(What::Clips | What::Shot));
+        let thumbs = self.shelf_seen();
         let mut icons = self.st.icons.borrow_mut();
+        // Thumbnails of the shelf only while it is seen.
+        if !thumbs {
+            icons.retain(|k, _| !k.starts_with(crate::icons::THUMB));
+        }
         let n = icons.keys().filter(|k| k.starts_with(BIG)).count();
         if !open && n > 0 || n > LARGE {
             icons.retain(|k, _| !k.starts_with(BIG) || shot.as_ref() == Some(k));
@@ -523,21 +528,31 @@ impl App {
 
     // Dragging it into another program.
 
-    pub fn take_out(&mut self, id: u64, scale: f32) {
-        let Some(item) = self.st.stash.get(id).cloned() else { return };
-        let mut plain = None;
-        let load = match &item.kind {
+    /// What dragging a thing of the history hands over; a sealed picture as a plain copy.
+    fn stash_load(&mut self, item: &smooth_core::stash::StashItem, plain: &mut Option<std::path::PathBuf>) -> Option<Load> {
+        Some(match &item.kind {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),
             // The other program gets a plain copy; it goes soon after the drop (`taken`).
-            StashKind::Image(p) => match self.plain(p, DRAGGING) {
-                Some(x) => {
-                    plain = (x != *p).then(|| x.clone().into());
-                    Load::Files(vec![x])
-                }
-                None => return,
-            },
+            StashKind::Image(p) => {
+                let x = self.plain(p, DRAGGING)?;
+                *plain = (x != *p).then(|| x.clone().into());
+                Load::Files(vec![x])
+            }
+        })
+    }
+    pub fn take_out(&mut self, id: u64, scale: f32) {
+        let mut plain = None;
+        // Files of the shelf may be moved as well as copied, as Windows usually does; the history's only copied.
+        let shelf = id & crate::views::home::SHELF != 0;
+        let (load, item) = if shelf {
+            let Some((load, item)) = self.shelf_load(id) else { return };
+            (Some(load), item)
+        } else {
+            let Some(item) = self.st.stash.get(id).cloned() else { return };
+            (self.stash_load(&item, &mut plain), item)
         };
+        let Some(load) = load else { return };
         // What hangs on the pointer: the picture, or a scrap with the text or the name on it.
         let face = item.face().and_then(|p| [BIG, "preview:"].iter().find_map(|k| self.st.icons.borrow().get(&format!("{k}{p}")).cloned().flatten()));
         let (w, h) = match &face {
@@ -581,7 +596,7 @@ impl App {
         self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0, plain });
         self.aside();
         self.hang();
-        if self.run.hands_off || !take::start(&self.link, load) {
+        if self.run.hands_off || !take::start(&self.link, load, shelf) {
             self.taken(false);
         }
     }

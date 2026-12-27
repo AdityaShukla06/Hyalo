@@ -45,7 +45,8 @@ impl IDropSource_Impl for Source_Impl {
 }
 
 /// Begin, while the button is down. The answer is `Msg::Taken`; `false` if there will be none.
-pub fn start(link: &Link, load: Load) -> bool {
+/// `moves`: the other program may move files instead of copying them, as Windows decides (Shift, another drive).
+pub fn start(link: &Link, load: Load, moves: bool) -> bool {
     let link = link.clone();
     let ui = unsafe { GetCurrentThreadId() };
     OURS.store(true, Relaxed);
@@ -56,7 +57,7 @@ pub fn start(link: &Link, load: Load) -> bool {
         // The button went down in one of our windows. Sharing the state of the input with that
         // thread lets this one take over the pointer.
         let shared = AttachThreadInput(me, ui, true).as_bool();
-        let done = drag(&load);
+        let done = drag(&load, moves);
         if shared {
             let _ = AttachThreadInput(me, ui, false);
         }
@@ -91,7 +92,7 @@ fn watch(link: &Link) {
     }
 }
 
-unsafe fn drag(load: &Load) -> Result<bool> {
+unsafe fn drag(load: &Load, moves: bool) -> Result<bool> {
     unsafe {
         let data = match load {
             Load::Files(f) => files(f)?,
@@ -103,8 +104,9 @@ unsafe fn drag(load: &Load) -> Result<bool> {
         }
         let source: IDropSource = Source.into();
         let mut effect = DROPEFFECT_NONE;
-        // Only ever a copy: the picture belongs to the stash, and what was copied stays where it is.
-        let r = DoDragDrop(&data, &source, DROPEFFECT_COPY, &mut effect);
+        // From the history only ever a copy: the picture belongs to it, and what was copied stays where it is.
+        let allowed = if moves && matches!(load, Load::Files(_)) { DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK } else { DROPEFFECT_COPY };
+        let r = DoDragDrop(&data, &source, allowed, &mut effect);
         Ok(r == DRAGDROP_S_DROP && effect != DROPEFFECT_NONE)
     }
 }

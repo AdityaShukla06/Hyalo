@@ -74,6 +74,8 @@ pub enum Menu {
     Bar,
     Power,
     Stash(u64),
+    /// A thing on the file shelf.
+    Shelf(u32),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
     /// A widget on the desktop.
@@ -106,6 +108,8 @@ pub enum Tab {
     Stash,
     Todo,
     Notes,
+    /// The file shelf (P6).
+    Files,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -230,6 +234,12 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
+    /// Things on the file shelf, by number.
+    ShelfOpen(u32),
+    ShelfReveal(u32),
+    ShelfCopy(u32),
+    ShelfRemove(u32),
+    ShelfClear,
     Sort(Sort),
     /// Draw on a picture.
     Edit(String),
@@ -633,6 +643,9 @@ pub struct State {
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
+    /// Files kept on the island, and the numbers of those whose file is gone (P6).
+    pub shelf: smooth_core::shelf::Shelf,
+    pub shelf_gone: HashSet<u32>,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -798,6 +811,8 @@ impl State {
             own: vec![],
             todos: vec![],
             stash: Default::default(),
+            shelf: Default::default(),
+            shelf_gone: Default::default(),
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),

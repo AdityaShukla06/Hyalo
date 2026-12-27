@@ -11,6 +11,10 @@ pub static SIZE: AtomicI32 = AtomicI32::new(64);
 
 /// Pictures that came with notifications.
 pub const FACE: &str = "face:";
+/// A small picture of a file on the shelf, from Windows at the size it is shown; let go when the card closes.
+pub const THUMB: &str = "thumb:";
+/// Pixels of a thumbnail: a tile of 34 units at up to 2.5 times.
+pub const THUMB_PX: i32 = 88;
 
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
@@ -24,6 +28,9 @@ pub fn load(key: &str) -> Option<Pixels> {
     }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
+    }
+    if let Some(p) = key.strip_prefix(THUMB) {
+        return apps::preview(p, THUMB_PX);
     }
     if let Some(p) = key.strip_prefix(BIG) {
         return image::load(p, crate::jobs::BIG).ok().or_else(|| apps::preview(p, 256));

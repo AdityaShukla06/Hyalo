@@ -20,6 +20,7 @@ mod pick;
 mod prefs;
 mod render;
 mod search;
+mod shelf;
 mod state;
 mod surface;
 mod take;

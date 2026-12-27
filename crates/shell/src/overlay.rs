@@ -1390,7 +1390,9 @@ mod tests {
         st.cfg.island.last_tab = CardTab::Notes;
         assert!(!views::home::rings_shown(&st));
         // Tabs that are not built yet never show; a tab that is off is skipped.
-        assert!(!views::home::card_tabs(&st).contains(&CardTab::Files) && !views::home::card_tabs(&st).contains(&CardTab::Agents));
+        assert!(views::home::card_tabs(&st).contains(&CardTab::Files) && !views::home::card_tabs(&st).contains(&CardTab::Agents));
+        st.cfg.shelf.on = false;
+        assert!(!views::home::card_tabs(&st).contains(&CardTab::Files), "the shelf switched off");
         st.cfg.home.notifications = false;
         assert_eq!(views::home::card_tab(&st), Some(CardTab::Music));
         st.cfg.island.alone = false;

@@ -25,6 +25,7 @@ pub mod quickadd;
 pub mod release;
 pub mod removal;
 pub mod search;
+pub mod shelf;
 pub mod shortcuts;
 pub mod sky;
 pub mod stash;

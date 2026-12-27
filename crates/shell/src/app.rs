@@ -139,6 +139,7 @@ pub struct Unsaved {
     pub todos: bool,
     pub own: bool,
     pub stash: bool,
+    pub shelf: bool,
     pub screen: bool,
     pub history: bool,
 }
@@ -165,6 +166,8 @@ pub struct Services {
     pub light_events: Option<Sender<()>>,
     /// The Downloads folder, watched while the island tells of downloads.
     pub downloads: Option<os::downloads::Watch>,
+    /// The folders of screenshots and recordings, while they go onto the shelf (P7).
+    pub captures: Option<os::downloads::Watch>,
     /// Paired Bluetooth devices, watched while the island tells of them.
     pub bluetooth: Option<net::BluetoothWatch>,
     /// The Recycle Bin, watched while its widget is on the bar (T19).
@@ -293,6 +296,8 @@ pub struct App {
     pub exports: Vec<(PathBuf, Instant)>,
     /// The clipboard list has been read from its sealed file. While the history is off it is not.
     pub stash_loaded: bool,
+    /// The shelf has been read (or started empty) since it was switched on.
+    pub shelf_loaded: bool,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// The ordinary settings window, while it is open, and whether it should show its mark.
@@ -419,6 +424,7 @@ impl App {
             light: power::brightness(link.post(Msg::Screens)),
             light_events: None,
             downloads: None,
+            captures: None,
             bluetooth: None,
             bin: None,
             stats: None,
@@ -492,6 +498,7 @@ impl App {
             taking: None,
             exports: vec![],
             stash_loaded,
+            shelf_loaded: false,
             reveal: false,
             window: None,
             lyrics_win: None,
@@ -1285,6 +1292,8 @@ impl App {
                 }
             }
             Msg::Downloads(v) => self.downloads(v),
+            Msg::Captured(v) => self.captured(v),
+            Msg::ShelfGone(v) => self.shelf_gone(v),
             Msg::Bluetooth(b) => {
                 // A device that comes or goes; the "+" in the key lights its picture (I13).
                 let text = format!("{} {}", b.name, if b.connected { tr("connected") } else { tr("disconnected") });
@@ -3175,6 +3184,7 @@ impl App {
             }
         }
         self.stash_rules();
+        self.shelf_services();
         // "Copied" needs to hear of copies, but not to read them.
         let watch = clips || copied;
         if watch != self.clip_watch {
@@ -3249,6 +3259,9 @@ impl App {
         if u.stash && self.stash_loaded {
             ok &= smooth_core::vault::save(&util::data_dir(), &os::secret::Dpapi, &st.stash).is_ok();
         }
+        if u.shelf && self.shelf_loaded {
+            ok &= crate::shelf::save_shelf(&st.shelf, st.cfg.shelf.keep);
+        }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
         }
@@ -3283,6 +3296,7 @@ impl App {
         self.live_quit();
         self.screen_time();
         self.leave_clips();
+        self.leave_shelf();
         self.save();
         audio::stop_listening();
         keys::stop();

@@ -120,8 +120,8 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | P3 | Help to switch off the Windows banners | has | | done (alerts.banners) |
 | P4 | Notifications tab with the last 24 things | partly | on | done (home.notifications, alerts.keep_history) |
 | P5 | Show the time instead of "22 min ago" | new | off | done (panels.clock_times) |
-| P6 | Files tab: drop files, drag them out | partly | on | todo |
-| P7 | Screenshots and recordings go onto the shelf | partly | on | todo |
+| P6 | Files tab: drop files, drag them out | partly | on | built (panels.files, shelf.keep): paths only, sealed, missing files shown, thumbnails let go on close, drag one or all out with copy or move; pictures checked; dropping in and dragging out wait for a hand check |
+| P7 | Screenshots and recordings go onto the shelf | partly | on | done (shelf.shots): Screenshots known folder, Screen Recordings and Captures watched by name; a file renamed into Screenshots landed on the shelf live, a .tmp did not |
 | P8 | Send files to the phone and back with a QR code | new | off | todo |
 | P9 | Last copied texts on the phone page | new | off | todo |
 | P10 | Clipboard history, encrypted, with pins | partly, not encrypted yet | on | done (feeds.clipboard, clip.count, clip.days, clip.pictures, clip.forget_at_exit, clip.ignore, clip.clear): list and pictures sealed with DPAPI, an old plain list moved over and read back first; private copies and ignored apps never read, checked live |

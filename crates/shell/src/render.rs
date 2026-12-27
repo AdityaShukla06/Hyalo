@@ -263,6 +263,36 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Island(Island::Pill)
         }
+        // The file shelf on the open island (P6), and the clipboard tab beside it (P10).
+        "island-files" | "island-files-empty" | "island-clips" => {
+            use smooth_core::shelf::{From, Thing};
+            on_its_own(st);
+            let utc = super::views::bar::utc(st);
+            let win = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:/Windows".into()));
+            let at = |p: &str| win.join(p).to_string_lossy().into_owned();
+            for (t, thing, from) in [
+                (9000, Thing::File(at("Web/Wallpaper/Windows/img0.jpg").replace('/', std::path::MAIN_SEPARATOR_STR)), From::Screenshot),
+                (7200, Thing::File(at("notepad.exe")), From::Dropped),
+                (5000, Thing::File("D:/Gone/Quarterly report.pdf".into()), From::Dropped),
+                (3600, Thing::Link("https://www.rust-lang.org/learn".into()), From::Dropped),
+                (600, Thing::Text("Meet at the north entrance, 13:00. Bring the prints.".into()), From::Phone),
+                (60, Thing::File(at("Fonts")), From::Dropped),
+            ] {
+                st.shelf.add(thing, utc - t, from);
+            }
+            let gone = st.shelf.items.iter().find(|i| i.name().starts_with("Quarterly")).map(|i| i.id);
+            st.shelf_gone.extend(gone);
+            if name.ends_with("empty") {
+                st.shelf = Default::default();
+            }
+            (st.track, st.agents) = (None, None);
+            let clips = name == "island-clips";
+            // Room for every row in the picture.
+            st.cfg.island.open_size = 140.0;
+            st.tab = if clips { Tab::Stash } else { Tab::Files };
+            st.cfg.island.last_tab = if clips { smooth_core::config::CardTab::Clips } else { smooth_core::config::CardTab::Files };
+            What::Home
+        }
         "island-open" | "island-open-idle" | "island-controls" | "island-today" | "island-notch-open" => {
             on_its_own(st);
             if name.contains("notch") {

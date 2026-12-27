@@ -180,6 +180,23 @@ mouse from ours, or the bar would stand still for as long. Only copying is offer
 The picture on the pointer is ours: Windows draws one only over programs that ask for it, and none on the way there. It leans back from the way it
 goes, and a screenshot that nobody took flies back into the pill.
 
+## The file shelf (P6, P7)
+
+`core/shelf.rs` keeps what was put on the island: files and folders by their path, links, and texts. Never a copy, so a
+file that was moved or deleted shows as missing; whether a path still exists is asked on a worker thread, because a
+network drive can keep Windows busy for seconds. The list is sealed like the clipboard history (`shelf.sealed`) and is
+written only while "Keep over a restart" is on.
+
+- **In.** Anything dropped on the island, resting or open, goes onto the shelf, unless the open card shows the clipboard
+  tab. A drag that touches the island (or the edge above it, which belongs to it) opens the card on the Files tab.
+  Windows tells a window of a drag only once it is over it, so "near" means touching the island or its edge.
+- **Out.** One thing, or every file at once, is dragged with the same object Explorer makes, offering copy, move and
+  link; the program it is dropped on decides, as with any drag from Explorer. Texts and links go as text.
+- **Thumbnails** come from Windows at 88 pixels, the size of a tile at 2.5 times, and are let go when the card closes.
+- **Captures (P7).** One thread watches the Screenshots known folder and `Videos\Screen Recordings` and `Videos\Captures`
+  with `ReadDirectoryChangesW`, names only. A finished name that appears or is renamed into place goes onto the shelf;
+  passing names (`.tmp`, `~…`, `.part`) do not. Off, or with the shelf off, there is no thread.
+
 ## Taskbar
 
 1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and hides its windows. While the file

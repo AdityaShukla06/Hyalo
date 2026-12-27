@@ -1331,7 +1331,22 @@ pub static ALL: &[Feature] = &[
         .io(b!(notices.keep_history))
         .needs(&["home.notifications"])
         .parity(&["P4"]),
-    f("panels.files", Panels, "Files", "Files tab", "Drop files on the island to keep them there, and drag them out again.").switch(true).feature().parity(&["P6"]).planned(),
+    f("panels.files", Panels, "Files", "Files tab", "Drop files, folders, links or text on the island to keep them there, and drag them out again. Only where they are is kept, never copies.")
+        .switch(true)
+        .io(b!(shelf.on))
+        .feature()
+        .parity(&["P6"])
+        .words("shelf drop drag tray"),
+    f("shelf.keep", Panels, "Files", "Keep over a restart", "What is on the shelf is still there after Hyalo starts again. Off, it is emptied when Hyalo ends.")
+        .switch(true)
+        .io(b!(shelf.keep))
+        .needs(&["panels.files"]),
+    f("shelf.shots", Panels, "Files", "Screenshots and recordings", "New screenshots and screen recordings that Windows saves land on the shelf, ready to drag somewhere.")
+        .switch(true)
+        .io(b!(shelf.shots))
+        .needs(&["panels.files"])
+        .parity(&["P7"])
+        .words("capture snip recording"),
     f("panels.phone", Panels, "Phone", "Send to the phone", "Send files to the phone and back with a QR code, over your own network.").switch(false).feature().parity(&["P8"]).planned(),
     f("panels.phone_texts", Panels, "Phone", "Copied texts on the phone", "The phone page also lists the texts you copied last.").switch(false).needs(&["panels.phone"]).parity(&["P9"]).planned(),
     // Widgets.

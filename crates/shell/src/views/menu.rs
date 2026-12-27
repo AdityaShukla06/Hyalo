@@ -175,6 +175,23 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             rows
         }
+        Menu::Shelf(id) => {
+            use smooth_core::shelf::Thing;
+            let Some(x) = st.shelf.get(*id) else { return vec![] };
+            let gone = st.shelf_gone.contains(id);
+            let mut v = vec![];
+            if !gone && !matches!(x.thing, Thing::Text(_)) {
+                v.push(i(g::WINDOW, tr("Open"), Act::ShelfOpen(*id)));
+            }
+            if !gone && x.path().is_some() {
+                v.push(i(g::FOLDER, tr("Show in folder"), Act::ShelfReveal(*id)));
+            }
+            v.push(i(g::COPY, tr("Copy"), Act::ShelfCopy(*id)));
+            v.push(None);
+            v.push(i(g::REMOVE, tr("Remove from the shelf"), Act::ShelfRemove(*id)));
+            v.push(bad(g::DELETE, tr("Clear the shelf"), Act::ShelfClear));
+            v
+        }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![

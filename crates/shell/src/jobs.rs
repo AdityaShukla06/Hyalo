@@ -35,6 +35,10 @@ pub enum Msg {
     Screens(Vec<os::power::Screen>),
     /// A Bluetooth device came or went.
     Bluetooth(os::net::BluetoothChange),
+    /// Screenshots or recordings Windows saved, by their full paths (P7).
+    Captured(Vec<String>),
+    /// The things on the shelf whose files are gone.
+    ShelfGone(Vec<u32>),
     /// Names in the Downloads folder came, grew, were renamed or went.
     Downloads(Vec<smooth_core::notices::Change>),
     /// Windows changed the brightness of the laptop panel, 0–1.

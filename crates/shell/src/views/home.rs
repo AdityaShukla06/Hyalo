@@ -19,7 +19,8 @@ const LIST: f32 = 186.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
-    [(h.stash, Tab::Stash), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
+    let files = smooth_core::features::effective(&st.cfg, "panels.files");
+    [(h.stash, Tab::Stash), (files, Tab::Files), (h.todo, Tab::Todo), (h.notifications, Tab::Notes)].into_iter().filter(|t| t.0).map(|t| t.1).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
 fn tab(st: &State) -> Option<Tab> {
@@ -43,7 +44,7 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
-/// The tabs of the open island on its own that are on and built. Files and agents come in later prompts.
+/// The tabs of the open island on its own that are on and built. Agents come in a later prompt.
 pub fn card_tabs(st: &State) -> Vec<CardTab> {
     let h = &st.cfg.home;
     st.cfg
@@ -57,7 +58,8 @@ pub fn card_tabs(st: &State) -> Vec<CardTab> {
             CardTab::Notes => h.notifications,
             CardTab::Clips => smooth_core::features::effective(&st.cfg, "home.stash"),
             CardTab::Todo => h.todo,
-            CardTab::Files | CardTab::Agents => false,
+            CardTab::Files => smooth_core::features::effective(&st.cfg, "panels.files"),
+            CardTab::Agents => false,
         })
         .collect()
 }
@@ -71,6 +73,7 @@ pub fn list_of(t: CardTab) -> Option<Tab> {
     match t {
         CardTab::Notes => Some(Tab::Notes),
         CardTab::Clips => Some(Tab::Stash),
+        CardTab::Files => Some(Tab::Files),
         CardTab::Todo => Some(Tab::Todo),
         _ => None,
     }
@@ -181,6 +184,7 @@ pub fn draw(ui: &mut Ui) {
             .map(|t| {
                 let (name, n) = match t {
                     Tab::Stash => (tr("Stash"), 0),
+                    Tab::Files => (tr("Files"), 0),
                     Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
                     Tab::Notes => (tr("Notifications"), st.unread()),
                 };
@@ -350,6 +354,7 @@ fn lists(ui: &mut Ui, on: Tab, mut list: Rect) {
     if n == 0 {
         match on {
             Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+            Tab::Files => ui.empty(list, g::FOLDER, tr("Drop files here"), tr("Files, folders, links and text wait here until you drag them somewhere")),
             Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
             Tab::Notes if st.notes_denied => {
                 ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
@@ -528,13 +533,14 @@ fn timer(ui: &mut Ui, r: Rect) {
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
+        Tab::Files => st.shelf.items.len(),
         Tab::Todo => st.todos.len(),
         Tab::Notes => st.history.items.len(),
     }
 }
 fn row_height(t: Tab) -> f32 {
     match t {
-        Tab::Stash => 46.0,
+        Tab::Stash | Tab::Files => 46.0,
         Tab::Todo => 36.0,
         Tab::Notes => 62.0,
     }
@@ -594,6 +600,7 @@ pub fn body(ui: &mut Ui) {
             ui.button(more, None, tr("Show everything"), Kind::Quiet, Act::Open(What::Clips));
             ui.button(clear, None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
+        Tab::Files => shelf(ui, a, h),
         Tab::Todo => {
             for (i, t) in st.todos.iter().enumerate() {
                 let mut r = a.cut_top(h);
@@ -647,6 +654,73 @@ pub fn body(ui: &mut Ui) {
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
+}
+
+/// Number of a thing on the shelf as something to drag out (`take`), and all of them at once.
+pub const SHELF: u64 = 1 << 48;
+pub const SHELF_ALL: u64 = SHELF | 0xffff_ffff;
+
+/// The file shelf: what was dropped on the island, to open, copy or drag somewhere else (P6).
+fn shelf(ui: &mut Ui, mut a: Rect, h: f32) {
+    use smooth_core::shelf::{From, Thing};
+    let (st, c) = (ui.st, ui.c);
+    for i in &st.shelf.items {
+        let mut r = a.cut_top(h);
+        let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
+        let gone = st.shelf_gone.contains(&i.id);
+        let name = i.name();
+        let s = ui.spot(hit, &format!("{}: {name}", tr("Open")), 12.0, if gone { Act::None } else { Act::ShelfOpen(i.id) });
+        s.alt = Act::Open(What::Menu(Menu::Shelf(i.id)));
+        s.take = (!gone).then_some(SHELF | i.id as u64);
+        r.cut_left(6.0);
+        let tile = r.cut_left(34.0).center(34.0, 34.0);
+        match &i.thing {
+            Thing::File(p) if !gone => match st.icon(&format!("{}{p}", crate::icons::THUMB)) {
+                Some(b) => ui.p.image(&b, tile, 8.0, 1.0),
+                None => ui.picture(&IconRef::File(p.clone()), tile.center(28.0, 28.0)),
+            },
+            t => {
+                ui.p.fill(tile, 9.0, c.track);
+                let glyph = match t {
+                    Thing::Link(_) => g::LINK,
+                    Thing::Text(_) => g::TEXT,
+                    Thing::File(_) => g::FILE,
+                };
+                ui.p.icon(glyph, tile, 14.0, if gone { c.faint } else { c.dim });
+            }
+        }
+        r.cut_left(10.0);
+        ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Remove from the shelf"), Act::ShelfRemove(i.id));
+        if i.path().is_some() && !gone {
+            ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::ShelfReveal(i.id));
+        }
+        ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::COPY, tr("Copy"), Act::ShelfCopy(i.id));
+        r.cut_right(6.0);
+        let sub = if gone {
+            tr("Missing: moved or deleted").to_string()
+        } else {
+            let from = match i.from {
+                From::Screenshot => tr("Screenshot"),
+                From::Recording => tr("Screen recording"),
+                From::Phone => tr("From the phone"),
+                From::Dropped => "",
+            };
+            let place = match &i.thing {
+                Thing::File(_) => i.folder(),
+                Thing::Link(_) => tr("Link").to_string(),
+                Thing::Text(_) => tr("Text").to_string(),
+            };
+            [from.to_string(), place, ago(st, i.at)].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ")
+        };
+        ui.text(&name, rect(r.x, r.y + 6.0, r.w, 19.0), 13.0, 600, if gone { c.faint } else { c.text });
+        ui.text(&sub, rect(r.x, r.y + 25.0, r.w, 16.0), 11.5, 400, if gone { c.bad } else { c.dim });
+    }
+    let [all, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
+    let any = st.shelf.items.iter().any(|i| i.path().is_some() && !st.shelf_gone.contains(&i.id));
+    let b = ui.button(all, Some(g::DRAG), tr("Drag all"), Kind::Quiet, Act::None);
+    b.take = any.then_some(SHELF_ALL);
+    b.label = tr("Drag all files out: press and move").into();
+    ui.button(clear, None, tr("Clear the shelf"), Kind::Quiet, Act::ShelfClear);
 }
 
 fn calendar(ui: &mut Ui, mut a: Rect) {

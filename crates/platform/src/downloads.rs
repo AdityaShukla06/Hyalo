@@ -3,7 +3,7 @@
 use crate::Post;
 use smooth_core::notices::Change;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -49,73 +49,139 @@ const EVERY: Duration = Duration::from_millis(500);
 
 /// Watch the Downloads folder: names that come, grow, are renamed or go.
 pub fn watch(post: Post<Vec<Change>>) -> Option<Watch> {
-    let dir = folder()?;
+    watch_dirs("downloads", vec![folder()?], Box::new(move |_, v| post(v)), true)
+}
+
+/// Watch the folders where Windows saves screenshots and screen recordings (P7): the full paths of
+/// finished files that come or are renamed into place.
+pub fn watch_captures(post: Post<Vec<String>>) -> Option<Watch> {
+    let mut dirs = vec![];
+    // The Snipping Tool and Win+PrtScn save here, wherever the user moved it.
+    if let Some(p) = known(&windows::Win32::UI::Shell::FOLDERID_Screenshots) {
+        dirs.push(p);
+    }
+    if let Some(v) = videos() {
+        // The Snipping Tool's recordings, and the Game Bar's captures.
+        dirs.extend(["Screen Recordings", "Captures"].map(|n| v.join(n)));
+    }
+    dirs.retain(|d| d.is_dir());
+    let at = dirs.clone();
+    let tell = move |i: usize, v: Vec<Change>| {
+        let names: Vec<String> = v
+            .into_iter()
+            .filter_map(|c| match c {
+                Change::Added(n) | Change::Renamed(_, n) => Some(n),
+                _ => None,
+            })
+            .filter(|n| smooth_core::shelf::worth(n))
+            .map(|n| at[i].join(n).to_string_lossy().into_owned())
+            .collect();
+        if !names.is_empty() {
+            post(names);
+        }
+    };
+    watch_dirs("captures", dirs, Box::new(tell), false)
+}
+
+type Tell = Box<dyn Fn(usize, Vec<Change>) + Send>;
+
+fn watch_dirs(name: &str, dirs: Vec<PathBuf>, tell: Tell, sizes: bool) -> Option<Watch> {
+    if dirs.is_empty() {
+        return None;
+    }
     // SAFETY: a plain event of our own.
     let stop = unsafe { CreateEventW(None, true, false, None).ok()? };
     let stop_raw = stop.0 as isize;
-    crate::util::thread("downloads", move || {
+    crate::util::thread(name, move || {
         let stop = HANDLE(stop_raw as _);
         // SAFETY: the handles are ours and closed here.
         unsafe {
-            run(&dir, stop, &post);
+            run(&dirs, stop, &tell, sizes);
             let _ = CloseHandle(stop);
         }
     });
     Some(Watch(stop_raw))
 }
 
+/// One folder being watched: its handle, its event, what Windows writes into, and the request in flight.
+struct One {
+    h: HANDLE,
+    ev: HANDLE,
+    buf: Vec<u32>,
+    ov: OVERLAPPED,
+    asked: bool,
+    grew: HashSet<String>,
+}
+
 /// SAFETY: `stop` is an open event.
-unsafe fn run(dir: &Path, stop: HANDLE, post: &Post<Vec<Change>>) {
+unsafe fn run(dirs: &[PathBuf], stop: HANDLE, tell: &Tell, sizes: bool) {
     unsafe {
-        let wide = HSTRING::from(dir.as_os_str());
-        let Ok(h) = CreateFileW(&wide, FILE_LIST_DIRECTORY.0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, None)
-        else {
-            return;
-        };
-        let Ok(ev) = CreateEventW(None, false, false, None) else {
-            let _ = CloseHandle(h);
-            return;
-        };
-        let mut buf = vec![0u32; 16 * 1024];
-        let mut ov = OVERLAPPED { hEvent: ev, ..Default::default() };
-        let what = FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE;
-        let ask = |buf: &mut Vec<u32>, ov: &mut OVERLAPPED| ReadDirectoryChangesW(h, buf.as_mut_ptr() as _, (buf.len() * 4) as u32, false, what, None, Some(ov), None).is_ok();
-        let mut asked = ask(&mut buf, &mut ov);
-        let (mut grew, mut sent) = (HashSet::<String>::new(), Instant::now() - EVERY);
-        while asked {
+        let what = if sizes { FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE } else { FILE_NOTIFY_CHANGE_FILE_NAME };
+        let ask = |o: &mut One| ReadDirectoryChangesW(o.h, o.buf.as_mut_ptr() as _, (o.buf.len() * 4) as u32, false, what, None, Some(&mut o.ov), None).is_ok();
+        let mut all: Vec<(usize, Box<One>)> = vec![];
+        for (i, dir) in dirs.iter().enumerate() {
+            let wide = HSTRING::from(dir.as_os_str());
+            let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+            let Ok(h) = CreateFileW(&wide, FILE_LIST_DIRECTORY.0, share, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, None) else { continue };
+            let Ok(ev) = CreateEventW(None, false, false, None) else {
+                let _ = CloseHandle(h);
+                continue;
+            };
+            // Boxed: Windows writes into the buffer and the OVERLAPPED while they wait, so they must not move.
+            let mut o = Box::new(One { h, ev, buf: vec![0u32; 16 * 1024], ov: OVERLAPPED { hEvent: ev, ..Default::default() }, asked: false, grew: HashSet::new() });
+            o.asked = ask(&mut o);
+            all.push((i, o));
+        }
+        let mut sent = Instant::now() - EVERY;
+        while all.iter().any(|o| o.1.asked) {
             // Only while sizes wait to be told is there a time limit; otherwise it waits for Windows.
-            let wait = if grew.is_empty() { INFINITE } else { EVERY.saturating_sub(sent.elapsed()).as_millis() as u32 };
-            let r = WaitForMultipleObjects(&[ev, stop], false, wait);
-            if r.0 == WAIT_OBJECT_0.0 + 1 {
-                let _ = CancelIoEx(h, Some(&ov));
-                let mut n = 0;
-                let _ = GetOverlappedResult(h, &ov, &mut n, true);
+            let growing = all.iter().any(|o| !o.1.grew.is_empty());
+            let wait = if growing { EVERY.saturating_sub(sent.elapsed()).as_millis() as u32 } else { INFINITE };
+            let mut handles: Vec<HANDLE> = all.iter().map(|o| o.1.ev).collect();
+            handles.push(stop);
+            let r = WaitForMultipleObjects(&handles, false, wait);
+            if r.0 == WAIT_OBJECT_0.0 + all.len() as u32 {
                 break;
             }
-            let mut out = vec![];
-            if r == WAIT_OBJECT_0 {
-                let mut n = 0u32;
-                if GetOverlappedResult(h, &ov, &mut n, false).is_ok() && n > 0 {
-                    let bytes = std::slice::from_raw_parts(buf.as_ptr() as *const u8, n as usize);
-                    read(bytes, &mut out, &mut grew);
+            let fired = (r.0 < WAIT_OBJECT_0.0 + all.len() as u32).then(|| (r.0 - WAIT_OBJECT_0.0) as usize);
+            for (k, (i, o)) in all.iter_mut().enumerate() {
+                let mut out = vec![];
+                if fired == Some(k) {
+                    let mut n = 0u32;
+                    if GetOverlappedResult(o.h, &o.ov, &mut n, false).is_ok() && n > 0 {
+                        let bytes = std::slice::from_raw_parts(o.buf.as_ptr() as *const u8, n as usize);
+                        read(bytes, &mut out, &mut o.grew);
+                    }
+                    o.asked = ask(o);
                 }
-                asked = ask(&mut buf, &mut ov);
-            }
-            if !grew.is_empty() && sent.elapsed() >= EVERY {
-                // Sizes only: the length Windows keeps for the file, not its contents.
-                for name in grew.drain() {
-                    if let Ok(m) = std::fs::metadata(dir.join(&name)) {
-                        out.push(Change::Grew(name, m.len()));
+                if sizes && !o.grew.is_empty() && sent.elapsed() >= EVERY {
+                    // Sizes only: the length Windows keeps for the file, not its contents.
+                    for name in o.grew.drain() {
+                        if let Ok(m) = std::fs::metadata(dirs[*i].join(&name)) {
+                            out.push(Change::Grew(name, m.len()));
+                        }
                     }
                 }
+                if !sizes {
+                    o.grew.clear();
+                }
+                if !out.is_empty() {
+                    tell(*i, out);
+                }
+            }
+            if growing && sent.elapsed() >= EVERY {
                 sent = Instant::now();
             }
-            if !out.is_empty() {
-                post(out);
-            }
         }
-        let _ = CloseHandle(ev);
-        let _ = CloseHandle(h);
+        for (_, o) in all {
+            if o.asked {
+                let _ = CancelIoEx(o.h, Some(&o.ov));
+                let mut n = 0;
+                let _ = GetOverlappedResult(o.h, &o.ov, &mut n, true);
+            }
+            let _ = CloseHandle(o.ev);
+            let _ = CloseHandle(o.h);
+        }
     }
 }
 

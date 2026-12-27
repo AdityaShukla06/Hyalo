@@ -1417,10 +1417,15 @@ impl App {
                 self.at_the_edge(n);
                 let (x, y) = self.screens[n].point(x, y);
                 let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-                    (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
+                // The island grows open where things can be put: the shelf, or else the clipboard list.
+                let shelf = self.shelf_on();
+                if on_pill && self.shown.panel.is_none() && (shelf || self.st.cfg.home.stash) {
+                    (self.st.tab, self.st.day) = (if shelf { Tab::Files } else { Tab::Stash }, self.st.today());
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
                         self.open_soft(What::Home, m, r);
+                    }
+                    if shelf {
+                        self.show_shelf();
                     }
                 }
                 self.cancel(Tick::Unhover);
@@ -1435,7 +1440,12 @@ impl App {
             self.add_videos(files);
             return;
         }
-        if !files.is_empty() {
+        // Onto the shelf, unless the clipboard list is what the island shows.
+        let on_clips =
+            self.panel() == Some(&What::Home) && if self.st.alone() { crate::views::home::card_tab(&self.st) == Some(smooth_core::config::CardTab::Clips) } else { self.st.tab == Tab::Stash };
+        if self.shelf_on() && !on_clips {
+            self.shelve(files, text);
+        } else if !files.is_empty() {
             self.keep(StashKind::Files(files));
         } else if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
             self.keep(StashKind::Text(t));

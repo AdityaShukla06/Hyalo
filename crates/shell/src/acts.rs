@@ -288,6 +288,7 @@ impl App {
                 let gone = self.st.stash.remove(id);
                 self.forget_pictures(gone);
             }
+            a @ (Act::ShelfOpen(_) | Act::ShelfReveal(_) | Act::ShelfCopy(_) | Act::ShelfRemove(_) | Act::ShelfClear) => self.shelf_act(a),
             Act::StashClear => {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
