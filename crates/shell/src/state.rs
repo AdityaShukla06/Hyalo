@@ -82,6 +82,8 @@ pub enum Menu {
     Lang,
     /// Empty the Recycle Bin?
     Bin,
+    /// A widget on the bar: pause, remove, its settings.
+    BarWidget(smooth_core::config::BarWidget),
 }
 
 pub use smooth_core::features::{Page, Value};

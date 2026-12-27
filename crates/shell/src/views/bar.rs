@@ -320,6 +320,7 @@ fn widgets(f: &mut Flow, st: &State) {
         let before = f.x;
         f.gap(if f.x > start { 4.0 } else { 10.0 });
         let at = f.x;
+        let spots = f.ui.as_ref().map_or(0, |u| u.out.spots.len());
         match w {
             W::Song => w_song(f, st),
             W::Ai => w_ai(f, st),
@@ -335,6 +336,12 @@ fn widgets(f: &mut Flow, st: &State) {
         // A widget with nothing to show takes no room.
         if f.x == at {
             f.x = before;
+        }
+        // A right click on any part of it opens its own menu.
+        if let Some(ui) = &mut f.ui {
+            for s in ui.out.spots[spots..].iter_mut().filter(|s| matches!(s.alt, Act::Open(What::Menu(Menu::Bar | Menu::Bin)) | Act::None)) {
+                s.alt = Act::Open(What::Menu(Menu::BarWidget(*w)));
+            }
         }
     }
     if f.x > start {

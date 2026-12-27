@@ -490,7 +490,8 @@ fn todo(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     ui.right(&n.to_string(), head.cut_right(40.0), 13.0, 600, k.dim);
     ui.text(tr("To do"), head, 15.0, 600, k.text);
     a.cut_top(6.0);
-    let field = (host != Host::Gallery && a.h > 110.0).then(|| a.cut_bottom(34.0));
+    // Something can always be added, whatever the size; the list gives way to the field.
+    let field = (host != Host::Gallery && a.h >= 60.0).then(|| a.cut_bottom(34.0));
     let row = 30.0;
     if open.is_empty() {
         ui.text(tr("All done"), a.cut_top(24.0), 12.5, 400, k.faint);

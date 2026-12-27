@@ -100,6 +100,23 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::BarWidget(w) => {
+            use smooth_core::config::BarWidget as W;
+            let w = *w;
+            let mut v = vec![];
+            if w == W::Gif && st.barw.gif.is_some() {
+                v.push(if st.barw.gif_paused { i(g::PLAY, tr("Play the GIF"), Act::GifPause) } else { i(g::PAUSE, tr("Pause the GIF"), Act::GifPause) });
+            }
+            if w == W::Bin && st.barw.bin.is_some_and(|b| b.1 > 0) {
+                v.push(i(g::DELETE, tr("Empty the Recycle Bin…"), Act::Open(What::Menu(Menu::Bin))));
+            }
+            if !v.is_empty() {
+                v.push(None);
+            }
+            v.push(i(g::SETTINGS, tr("Widgets on the bar…"), Act::Mark(Page::Taskbar, "bar.widgets")));
+            v.push(i(g::CLOSE, tr("Remove from the bar"), Act::Set(std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.bar.widgets.retain(|x| *x != w)))));
+            v
+        }
         Menu::Bin => {
             let (size, items) = st.barw.bin.unwrap_or_default();
             let q = format!("{} ({}, {})", tr("Empty the Recycle Bin?"), bytes(size), smooth_core::i18n::plural(items, "item", "items"));
