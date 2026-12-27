@@ -388,4 +388,89 @@ mod tests {
         st.cfg.island.alone = false;
         assert_eq!(on_bar(&st, &mut ctx), 0);
     }
+
+    /// A bar with every part and three widgets, all of them with something to show.
+    fn everything(st: &mut State) {
+        use smooth_core::config::BarWidget as W;
+        st.cfg.bar.order = smooth_core::taskbar::ORDER.to_vec();
+        st.cfg.bar.widgets = vec![W::Bin, W::Mic, W::Views];
+        st.barw.bin = Some((3 << 30, 12));
+        st.barw.youtube = Some((None, 12_345));
+        st.mic = smooth_platform::mic::Mic { present: true, muted: false, name: "Mic".into() };
+        st.langs = vec![
+            smooth_platform::lang::Layout { hkl: 1, short: "EN".into(), name: "English".into(), on: true },
+            smooth_platform::lang::Layout { hkl: 2, short: "HI".into(), name: "Hindi".into(), on: false },
+        ];
+        st.tasks = (0..14).map(|i| smooth_core::tasks::Task { id: format!("app{i}"), windows: vec![], pinned: true }).collect();
+    }
+    #[test]
+    fn every_style_width_and_text_size_keeps_the_bar_whole() {
+        use smooth_core::config::{BarStyle, Edge};
+        let sh = shared();
+        // Five widths of screen, three sizes of text: larger text is fewer units on the same screen.
+        for px in [1024.0, 1280.0, 1366.0, 1920.0, 2560.0] {
+            for text in [1.0, 1.25, 1.5] {
+                for style in BarStyle::ALL.iter().copied() {
+                    for (minimal, alone, edge) in [(false, true, Edge::Bottom), (true, true, Edge::Bottom), (false, false, Edge::Bottom), (false, true, Edge::Top)] {
+                        let (w, h) = (px / text, px * 9.0 / 16.0 / text);
+                        let (mut ctx, mut st) = screen(w, h);
+                        everything(&mut st);
+                        (st.cfg.bar.style, st.cfg.bar.minimal, st.cfg.island.alone, st.cfg.bar.edge) = (style, minimal, alone, edge);
+                        let v = islands(&st, &sh, &mut ctx, None);
+                        let bar: Vec<_> = v.iter().filter(|(i, _)| !(alone && *i == Island::Pill)).collect();
+                        let at = format!("{px}px at {text}x, {style:?}, minimal {minimal}, alone {alone}, {edge:?}");
+                        assert!(bar.iter().any(|(i, _)| *i == Island::Apps), "{at}");
+                        assert!(ctx.apps >= 4, "at least four apps on {at}: {}", ctx.apps);
+                        for (k, (i, r)) in bar.iter().enumerate() {
+                            assert!(r.x >= MARGIN - 0.5 && r.right() <= w - MARGIN + 0.5 && r.y >= 0.0 && r.bottom() <= h, "{i:?} {r:?} on {at}");
+                            for (j, q) in bar.iter().skip(k + 1) {
+                                assert!(r.right() <= q.x + 0.5 || q.right() <= r.x + 0.5, "{i:?} and {j:?} overlap on {at}");
+                            }
+                        }
+                        let has = |i: Island| bar.iter().any(|b| b.0 == i);
+                        if minimal {
+                            assert!(bar.iter().all(|(i, _)| matches!(i, Island::Apps | Island::Pill)), "{at}");
+                        } else {
+                            // Whatever had to go, the widgets went first and the clock last.
+                            if has(Island::Status) || has(Island::Quick) || has(Island::Tray) {
+                                assert!(!has(Island::Widgets) || has(Island::Status), "{at}");
+                            }
+                            if !has(Island::Status) {
+                                assert!(!has(Island::Quick) && !has(Island::Widgets), "{at}");
+                            }
+                        }
+                        // One bar or attached: its glass lies behind every part and stays on the screen.
+                        let parts: Vec<Rect> = bar.iter().map(|b| b.1).collect();
+                        match backing(&st, ctx, &parts) {
+                            Some((g, _)) => {
+                                assert!(style != BarStyle::Islands, "{at}");
+                                assert!(parts.iter().all(|p| p.x >= g.x && p.right() <= g.right() && p.y >= g.y && p.bottom() <= g.bottom()), "{at}");
+                                assert!(g.x >= 0.0 && g.right() <= w && g.y >= 0.0 && g.bottom() <= h, "{g:?} on {at}");
+                            }
+                            None => assert_eq!(style, BarStyle::Islands, "{at}"),
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn widgets_go_first_on_a_narrow_bar_and_minimal_changes_no_setting() {
+        let sh = shared();
+        let (mut ctx, mut st) = alone(1920.0, 1080.0);
+        everything(&mut st);
+        let wide = islands(&st, &sh, &mut ctx, None);
+        assert!(wide.iter().any(|i| i.0 == Island::Widgets), "with room the widgets are there");
+        let mut narrow = ctx;
+        narrow.w = 640.0;
+        let v = islands(&st, &sh, &mut narrow, None);
+        assert!(!v.iter().any(|i| i.0 == Island::Widgets), "{:?}", v.iter().map(|i| i.0).collect::<Vec<_>>());
+        assert!(v.iter().any(|i| i.0 == Island::Status), "the clock stays longer");
+        let before = st.cfg.clone();
+        st.cfg.bar.minimal = true;
+        assert!(islands(&st, &sh, &mut ctx, None).iter().all(|i| matches!(i.0, Island::Apps | Island::Pill)));
+        st.cfg.bar.minimal = false;
+        assert_eq!(st.cfg, before);
+        assert_eq!(islands(&st, &sh, &mut ctx, None), wide, "everything is back where it was");
+    }
 }

@@ -665,6 +665,9 @@ pub struct Bar {
     pub youtube: String,
     /// The user's own YouTube API key, encrypted for this Windows account, as hex.
     pub youtube_key: String,
+    /// A key just typed in, until the shell has encrypted it into `youtube_key`. Never written to the file.
+    #[serde(skip)]
+    pub youtube_key_new: String,
     pub tray: TrayShows,
     /// Only while the bar never hides.
     pub reserve_space: bool,
@@ -878,6 +881,7 @@ impl Default for Bar {
             gif: String::new(),
             youtube: String::new(),
             youtube_key: String::new(),
+            youtube_key_new: String::new(),
             tray: TrayShows::Chosen,
             reserve_space: true,
             icon_size: 26.0,

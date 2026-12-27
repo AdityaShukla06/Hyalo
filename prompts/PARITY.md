@@ -85,7 +85,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| T1 | Our taskbar in place of the Windows one | has | on | todo |
+| T1 | Our taskbar in place of the Windows one | has | on | done (general.replace_taskbar): killed with taskkill /F, the taskbar was back after 0.9 s |
 | T2 | Style: attached to the edge or floating | partly | floating | built (bar.style): islands, one bar, attached; pictures checked, waits for a live check |
 | T3 | Position: bottom, top, left, right | partly | bottom | todo |
 | T4 | On every screen | has | on | todo |
@@ -103,10 +103,10 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T16 | Windows key + 1 to 9 and 0 | partly, no 0 yet | on | built (bar.number_keys; Win+0 tested in the key machine), waits for a live check |
 | T17 | Keyboard language, click for the next | new | on with 2 or more | built (bar.island.lang; looks on front-window change, HSHELL_LANGUAGE and after Win+Space, Alt+Shift, Ctrl+Shift): untested with two languages |
 | T18 | Growing icons and how much they grow | partly | on, 140% | built (bar.grow 100–200 %), waits for a live check |
-| T19 | Up to three widgets on the bar: song with controls, AI use, GitHub, device batteries, GIF, followers, views, microphone, storage, Recycle Bin | partly | none | todo |
+| T19 | Up to three widgets on the bar: song with controls, AI use, GitHub, device batteries, GIF, followers, views, microphone, storage, Recycle Bin | partly | none | built (bar.widgets, bar.gif, bar.youtube, bar.youtube_key): pictures and tests checked, GIF within 4 MB measured; followers only GitHub and YouTube, other services need logins or page reading and are left out |
 | T20 | Alt+Tab styles: grid, ring, fan, flip | partly, grid exists | grid | todo |
 | T21 | Show every tray icon or choose which | partly | choose | built (bar.tray: chosen with arrow, all, as Windows; drag; blinking icons out for 10 s): logic tested, waits for a live check |
-| T22 | Only hide the Windows taskbar, without ours | new | off | built (bar.windows_only): guard path unchanged; kill test not done (needs permission to hide the real taskbar) |
+| T22 | Only hide the Windows taskbar, without ours | new | off | done (bar.windows_only): killed with taskkill /F, the taskbar was back after 0.6 s |
 | T23 | Hide the taskbar while the island is on a side | new | off | built (bar.side_hides), waits for a live check |
 | T24 | Bar turns solid when a window is maximised | new | on | partly (bar.covered = solid; turning back untested) |
 | T25 | Stat pills on the taskbar (storage, memory, processor, network), each with a switch in the Control Centre | has | off | done (bar.island.memory, bar.island.cpu, bar.island.disk, bar.island.network) |
@@ -192,3 +192,6 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 ## Left out by choice
 
 FPS strip and in-game overlays, phone as trackpad or remote, streaming tools (Twitch, YouTube chat, OBS), web browser drawer.
+
+Followers and views of services other than GitHub and YouTube (T19): Instagram, X, TikTok and the like give counts only
+to logged-in apps or through paid or reviewed access, and reading their web pages is not allowed here.

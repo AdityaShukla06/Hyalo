@@ -641,6 +641,24 @@ impl Page {
                         live.pic = Some((holder, l));
                     }
                     let (holder, l) = live.pic.as_ref().unwrap();
+                    if let Drawn::Flip { frames, ms, run, .. } = &s.draw {
+                        if fresh || changed || l.stale() {
+                            let n = (*frames).max(1) as f32;
+                            l.paint(s.r.w * n, s.r.h, k, |p| {
+                                let a = p.area();
+                                draw_sprite(p, &cx.pal, &s.draw, a)
+                            })?;
+                            l.stretch()?;
+                            l.visual.SetSize(Vector2 { X: r.w * n, Y: r.h })?;
+                            holder.SetSize(Vector2 { X: r.w, Y: r.h })?;
+                            holder.SetClip(&cx.gfx.compositor.CreateInsetClip()?)?;
+                            flip(&l.visual, n, r.w, *ms, *run && !cx.motion.reduced)?;
+                        }
+                        glide(holder, r.x, r.y, None)?;
+                        live.sprite = s.clone();
+                        self.sprites.insert(s.key.clone(), live);
+                        continue;
+                    }
                     if fresh || changed || l.stale() {
                         // Twice the pixels where the picture may grow.
                         let more = if s.magnify { 2.0 } else { 1.0 };
@@ -1078,4 +1096,21 @@ impl Surface {
         let b = self.page.tick(now);
         self.old.iter().map(|o| o.1).chain(a).chain(b).min()
     }
+}
+
+/// Step a strip of `n` frames, each `w` wide, through a window one frame wide, forever, one frame every `ms`. The
+/// compositor does it on its own thread; nothing here wakes up. Stopped, it shows the first frame.
+fn flip(v: &SpriteVisual, n: f32, w: f32, ms: u32, run: bool) -> Result<()> {
+    if !run || n < 2.0 {
+        v.StopAnimation(h!("Offset.X"))?;
+        return smooth_compose::glass::put(v, h!("Offset.X"), 0.0);
+    }
+    let c = v.Compositor()?;
+    let steps = c.CreateStepEasingFunctionWithStepCount(n as i32)?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrame(0.0, 0.0)?;
+    a.InsertKeyFrameWithEasingFunction(1.0, -n * w, &steps)?;
+    a.SetDuration(smooth_compose::glass::span(Duration::from_millis(ms as u64 * n as u64)))?;
+    a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+    v.StartAnimation(h!("Offset.X"), &a)
 }

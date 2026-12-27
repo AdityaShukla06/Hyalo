@@ -164,6 +164,42 @@ The bar reserves its strip as an ordinary app bar, so maximised windows end abov
 A second copy of the program (`--strip`, gone at once) says where the strip is: Windows hands the rectangle over in shared memory, but only
 between two processes, and the first `Shell_TrayWnd` it finds is our own.
 
+### Parts of the bar (prompt 09)
+
+The bar is a row of parts, each a value of `Island` in `bar.order`: the bell, the clock, quick settings, the keyboard
+language, tray icons, widgets, Start with the apps, and the islands of earlier prompts. `core/taskbar.rs` decides
+without Windows: where a part goes when it is switched on (`put`), which parts a screen shows (`parts`: minimal keeps
+Start and the apps; the song and the timer take the island's place only while it is on its own), and who gives way
+on a narrow bar (`fit`: widgets first, the clock last, the apps never; at least four apps keep their place). A part
+with nothing to show, such as one keyboard language, keeps its place in the order and takes no room.
+
+- **Styles.** Islands apart, one bar, or attached. The last two put one glass behind all parts (`taskbar::backing`,
+  `Overlay::back`) and make the parts bare while they rest; a part that grows into a panel takes its own glass again.
+- **Hiding.** "Hide when not in use" and one choice for a window that reaches the bar: turn solid, stay or hide.
+  The speed changes only the bar's own movements. Only hiding the Windows taskbar (T22) builds no bar at all and
+  keeps the same guard: killed, the taskbar was back after 0.6 s.
+- **Apps on each screen** can follow Windows' own setting, `MMTaskbarMode`. An app started from a bar is asked to
+  open on that screen (`ShellExecuteEx` with `SEE_MASK_HMONITOR`); the app may still decide otherwise.
+- **Keyboard language.** Windows tells nobody but the shell when the window in front changes its language. Hyalo
+  looks when the window in front changes, when the shell hook says `HSHELL_LANGUAGE`, and 200 ms after Win+Space,
+  Alt+Shift or Ctrl+Shift went by in the key hook, which only looks at them. Switching posts
+  `WM_INPUTLANGCHANGEREQUEST` to the window in front.
+- **Tray icons.** The chosen ones with the rest behind an arrow, all, or those Windows promotes (its own list in
+  `Control Panel\NotifyIconSettings`, not documented). An icon whose picture changes three times within four seconds,
+  or that shows a balloon, comes out for ten seconds; one wake-up puts it back. Dragging an icon onto the bar's
+  icons pins it there, anywhere else puts it behind the arrow.
+- **Widgets on the bar** (`views/bar.rs`, `widgets`). Each source runs only while its widget is seen: the bin is
+  watched by the shell's change notices (only things coming and going: asking for the size touches the bin's own
+  files, and "updated" notices would answer every look with another), storage reads the existing sampler,
+  batteries come from the paired-device list every ten minutes, followers and views once an hour. GitHub followers
+  come from `api.github.com/users/<name>` without a key (60 requests an hour allowed); YouTube from the Data API's
+  `channels.list` with the user's own key (1 unit of 10,000 a day), kept encrypted with DPAPI (`platform/secret.rs`).
+  Other services need a login or the reading of web pages, so they are left out.
+- **The GIF** is decoded once, its frames put together as a viewer would (disposal and offsets), at bar height, no
+  wider than three times that, and thinned to every n-th frame so that the frames take at most 4 MB and stand in one
+  strip of at most 8192 pixels (`taskbar::gif_plan`). The compositor steps through the strip with a stepped
+  animation; nothing in Hyalo wakes for it. Paused, or on battery saver, it rests on its first frame.
+
 ## Hiding
 
 What a screen shows of the bar is one of four things (`Side` in `shell/overlay.rs`): all of it, only the pill, only a panel in the middle

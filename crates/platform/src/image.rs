@@ -230,6 +230,86 @@ pub fn trim(p: Pixels) -> Pixels {
     Pixels { w: s as u32, h: s as u32, bgra: out }
 }
 
+/// The frames of an animated GIF, put together as a viewer shows them, at the size `plan` decides from the
+/// picture's size and its number of frames (T19). Frames the plan leaves out are still put together, since each
+/// one draws on the one before.
+pub struct Animation {
+    pub frames: Vec<Pixels>,
+    /// The average time of one kept frame, in milliseconds.
+    pub delay: u32,
+}
+pub fn gif(path: &str, plan: impl Fn(u32, u32, usize) -> (u32, u32, usize)) -> Result<Animation> {
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    // SAFETY: WIC calls on objects we own; every buffer has the length WIC is told.
+    unsafe {
+        let f = wic()?;
+        let d = f.CreateDecoderFromFilename(&HSTRING::from(path), None, GENERIC_READ, WICDecodeMetadataCacheOnDemand)?;
+        let n = (d.GetFrameCount()? as usize).min(smooth_core::taskbar::GIF_FRAMES);
+        if n == 0 {
+            return Err(E_FAIL.into());
+        }
+        let read = |q: &IWICMetadataQueryReader, name: PCWSTR| -> u32 {
+            let mut v = PROPVARIANT::default();
+            if q.GetMetadataByName(name, &mut v).is_err() {
+                return 0;
+            }
+            u32::try_from(&v).unwrap_or(0)
+        };
+        let first = d.GetFrame(0)?;
+        let (mut w, mut h) = (0, 0);
+        first.GetSize(&mut w, &mut h)?;
+        if let Ok(q) = d.GetMetadataQueryReader() {
+            let (lw, lh) = (read(&q, w!("/logscrdesc/Width")), read(&q, w!("/logscrdesc/Height")));
+            if lw > 0 && lh > 0 {
+                (w, h) = (lw, lh);
+            }
+        }
+        let (tw, th, step) = plan(w, h, n);
+        let mut canvas = Pixels { w, h, bgra: vec![0; (w * h * 4) as usize] };
+        let (mut frames, mut total) = (vec![], 0u32);
+        for i in 0..n {
+            let fr = d.GetFrame(i as u32)?;
+            let q = fr.GetMetadataQueryReader().ok();
+            let get = |name| q.as_ref().map_or(0, |q| read(q, name));
+            let (left, top, disposal) = (get(w!("/imgdesc/Left")), get(w!("/imgdesc/Top")), get(w!("/grctlext/Disposal")));
+            // Browsers treat very short delays as 100 ms.
+            let delay = match get(w!("/grctlext/Delay")) * 10 {
+                ms if ms < 20 => 100,
+                ms => ms,
+            };
+            let p = copy_out(&f, &fr.cast()?, 0)?;
+            let before = (disposal == 3).then(|| canvas.bgra.clone());
+            for y in 0..p.h {
+                for x in 0..p.w {
+                    let (cx, cy) = (left + x, top + y);
+                    let s = ((y * p.w + x) * 4) as usize;
+                    if cx < w && cy < h && p.bgra[s + 3] > 0 {
+                        let t = ((cy * w + cx) * 4) as usize;
+                        canvas.bgra[t..t + 4].copy_from_slice(&p.bgra[s..s + 4]);
+                    }
+                }
+            }
+            if i % step.max(1) == 0 {
+                frames.push(canvas.shrink(tw, th));
+            }
+            total += delay;
+            match disposal {
+                2 => {
+                    for y in top..(top + p.h).min(h) {
+                        let a = ((y * w + left.min(w)) * 4) as usize;
+                        let b = ((y * w + (left + p.w).min(w)) * 4) as usize;
+                        canvas.bgra[a..b].fill(0);
+                    }
+                }
+                3 => canvas.bgra = before.unwrap_or_default(),
+                _ => {}
+            }
+        }
+        let delay = (total / frames.len().max(1) as u32).max(20);
+        Ok(Animation { frames, delay })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

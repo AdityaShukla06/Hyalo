@@ -430,6 +430,44 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.cfg.bar.minimal = name == "taskbar-minimal";
             return Some(vec![]);
         }
+        "taskbar-widgets" | "taskbar-widgets-2" | "taskbar-widgets-3" => {
+            // Three widgets on the bar (T19), with made-up sources.
+            use smooth_core::config::BarWidget as W;
+            on_its_own(st);
+            demo_tray(st);
+            st.cfg.bar.widgets = match name {
+                "taskbar-widgets" => vec![W::Song, W::Gif, W::Bin],
+                "taskbar-widgets-2" => vec![W::Github, W::Batteries, W::Storage],
+                _ => vec![W::Ai, W::Followers, W::Mic],
+            };
+            st.barw.bin = Some((3_650_000_000, 214));
+            st.barw.followers = Some(1284);
+            st.barw.youtube = Some((Some(48_200), 2_310_000));
+            st.mic = smooth_platform::mic::Mic { present: true, muted: false, name: "Microphone".into() };
+            st.net.devices = vec![
+                os::net::Bluetooth { name: "MX Master 3S mouse".into(), connected: true, battery: Some(82) },
+                os::net::Bluetooth { name: "WH-1000XM5".into(), connected: true, battery: Some(14) },
+                os::net::Bluetooth { name: "Keyboard K380".into(), connected: true, battery: None },
+            ];
+            // A small strip of a ball that rises and falls, the way a decoded GIF arrives.
+            let (w, h, n) = (45u32, 45u32, 8u32);
+            let mut strip = vec![0u8; (w * n * h * 4) as usize];
+            for f in 0..n {
+                let cy = 30.0 - 18.0 * ((f as f32 / n as f32) * std::f32::consts::PI).sin();
+                for y in 0..h {
+                    for x in 0..w {
+                        let d = ((x as f32 - 22.0).powi(2) + (y as f32 - cy).powi(2)).sqrt();
+                        if d < 9.0 {
+                            let i = ((y * w * n + f * w + x) * 4) as usize;
+                            strip[i..i + 4].copy_from_slice(&[60, 160, 250, 255]);
+                        }
+                    }
+                }
+            }
+            st.cfg.bar.gif = "demo.gif".into();
+            st.barw.gif = Some(crate::state::Gif { path: "demo.gif".into(), sheet: Bitmap::new(w * n, h, strip), frames: n, w, h, ms: 80 });
+            return Some(vec![]);
+        }
         "tray-quick" | "tray-pins" | "tray-bar" => {
             demo_tray(st);
             match name {
@@ -800,7 +838,14 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
             p.stroke(r, q, 2.0, pal.accent);
         }
         for s in &out.sprites {
-            draw_sprite(p, &pal, &s.draw, s.r);
+            if let Drawn::Flip { frames, .. } = &s.draw {
+                // A still picture shows the first frame of the strip.
+                p.clip(s.r);
+                draw_sprite(p, &pal, &s.draw, rect(s.r.x, s.r.y, s.r.w * *frames as f32, s.r.h));
+                p.unclip();
+            } else {
+                draw_sprite(p, &pal, &s.draw, s.r);
+            }
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {

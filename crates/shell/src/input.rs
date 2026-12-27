@@ -798,7 +798,13 @@ impl App {
         // Over the island on its own the wheel can be turned round (I7).
         let delta = if isle && self.st.cfg.island.reverse_wheel { -delta } else { delta };
         let card = self.screens[n].surface(slot).filter(|s| isle && s.what == What::Home).map(|s| crate::views::home::wheel_at(&self.st, y - s.rect.y));
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Quick)));
+        // Over the song on the bar, the wheel is the volume too (T19).
+        let song = slot == Slot::Bar(Island::Widgets)
+            && self.screens[n]
+                .hit(&self.st, x, y)
+                .and_then(|(_, p)| self.screens[n].spot(slot, p?))
+                .is_some_and(|(s, _)| matches!(s.act, Act::Toggle(What::Home) | Act::Media(_) | Act::Slide(Slide::Seek)));
+        let bar = song || matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Quick)));
         if matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Lang))) {
             self.turned += delta;
             let steps = self.turned / 120;

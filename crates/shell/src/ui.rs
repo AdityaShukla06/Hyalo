@@ -26,6 +26,10 @@ pub mod g {
     pub const NEXT: char = '\u{F8AD}';
     pub const PREV: char = '\u{F8AC}';
     pub const BELL: char = '\u{EA8F}';
+    pub const PEOPLE: char = '\u{E716}';
+    pub const EYE: char = '\u{E890}';
+    pub const MOUSE: char = '\u{E962}';
+    pub const GAME: char = '\u{E7FC}';
     pub const CALENDAR: char = '\u{E787}';
     pub const ADD: char = '\u{E710}';
     pub const DOWNLOAD: char = '\u{E896}';
@@ -146,6 +150,14 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start.
     Mark,
+    /// Frames side by side in one strip, stepped through by the compositor every `ms`; at the first frame while
+    /// `run` is off (the GIF on the bar, T19).
+    Flip {
+        sheet: Rc<Bitmap>,
+        frames: u32,
+        ms: u32,
+        run: bool,
+    },
 }
 impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
@@ -154,6 +166,7 @@ impl PartialEq for Drawn {
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::Mark, Drawn::Mark) => true,
+            (Drawn::Flip { sheet: a, run: x, .. }, Drawn::Flip { sheet: b, run: y, .. }) => Rc::ptr_eq(a, b) && x == y,
             _ => false,
         }
     }
@@ -429,6 +442,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Flip { sheet, .. } => p.image(sheet, r, 0.0, 1.0),
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

@@ -80,6 +80,8 @@ pub enum Menu {
     Desk(u32),
     /// The keyboard languages, to choose one.
     Lang,
+    /// Empty the Recycle Bin?
+    Bin,
 }
 
 pub use smooth_core::features::{Page, Value};
@@ -332,6 +334,10 @@ pub enum Act {
     NextLang(i32),
     /// This keyboard language for the window in front.
     Lang(isize),
+    /// Pause or play the GIF on the bar.
+    GifPause,
+    /// Empty the Recycle Bin; asked first by its menu.
+    EmptyBin,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -477,6 +483,33 @@ pub struct Sung {
     pub lyrics: smooth_core::lyrics::Lyrics,
 }
 
+/// What the widgets on the bar know that is not kept elsewhere (T19).
+#[derive(Default)]
+pub struct BarData {
+    /// Bytes and items in the Recycle Bin.
+    pub bin: Option<(u64, u64)>,
+    /// Followers on GitHub.
+    pub followers: Option<u64>,
+    /// Subscribers (none when the channel hides them) and views on YouTube.
+    pub youtube: Option<(Option<u64>, u64)>,
+    /// The last question to YouTube failed: a wrong key or channel, or no quota left.
+    pub youtube_failed: bool,
+    pub gif: Option<Gif>,
+    pub gif_paused: bool,
+    /// When the online counts were asked for last.
+    pub asked: Option<Instant>,
+}
+/// The frames of the GIF widget side by side in one strip.
+pub struct Gif {
+    pub path: String,
+    pub sheet: Rc<Bitmap>,
+    pub frames: u32,
+    /// One frame, in pixels.
+    pub w: u32,
+    pub h: u32,
+    pub ms: u32,
+}
+
 /// What the widgets show that is not kept elsewhere in the state.
 #[derive(Default)]
 pub struct Gadgets {
@@ -586,6 +619,7 @@ pub struct State {
     pub promoted: Vec<String>,
     /// Keyboard languages, while the bar shows them (T17).
     pub langs: Vec<os::lang::Layout>,
+    pub barw: BarData,
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
@@ -743,6 +777,7 @@ impl State {
             shot: None,
             tray: vec![],
             langs: vec![],
+            barw: Default::default(),
             calls: Default::default(),
             promoted: vec![],
             windows_apps: AppsOn::Everywhere,
@@ -1057,7 +1092,16 @@ mod tests {
         assert_eq!(windows(&st, "b", 2), [12], "better the one elsewhere than a second one");
         st.cfg.bar.apps_on = AppsOn::Own;
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
+        // "As in Windows" takes Windows' own setting of its taskbars (T5).
+        st.cfg.bar.apps_on = AppsOn::Windows;
+        st.windows_apps = AppsOn::from_windows(2);
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
+        st.windows_apps = AppsOn::from_windows(1);
+        assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a2 b1".into(), "a1".into()));
+        st.windows_apps = AppsOn::from_windows(0);
+        assert_eq!(shown(&st, 2), "pin0 a2 b1");
         // With a single bar nothing may go missing.
+        st.cfg.bar.apps_on = AppsOn::Own;
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
     }

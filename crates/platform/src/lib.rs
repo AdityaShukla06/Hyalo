@@ -5,6 +5,7 @@
 pub mod agents;
 pub mod apps;
 pub mod audio;
+pub mod bin;
 pub mod clipboard;
 pub mod desktop;
 pub mod downloads;
@@ -20,6 +21,7 @@ pub mod net;
 pub mod notify;
 pub mod power;
 pub mod privacy;
+pub mod secret;
 pub mod sqlite;
 pub mod stats;
 pub mod taskbar;

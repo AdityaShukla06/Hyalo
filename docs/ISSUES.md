@@ -84,3 +84,18 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - Sun and moon use the time zone of this PC for the weather town's sunrise; a town in another zone shows its times in this PC's time.
 - The colour "wheel" is three rings of swatches with a brightness row and a hex field, not a continuous wheel.
 - Several monitors, different scaling per screen, and a screen being unplugged with widgets on it were only tested as logic (`widgets::place`).
+
+## Prompt 09 (the taskbar, part by part)
+- Measured with `--try`, idle, release: the default bar 19.5 MB private working set (baseline 21.6 MB); with the song,
+  a GIF and the Recycle Bin on the bar 22.9 MB. Idle CPU stays near 1.6 % of one core, as in the baseline.
+- Kill test passed: the Windows taskbar was back 0.9 s after `taskkill /F`, 0.6 s with only the Windows taskbar hidden.
+- Untested: two screens (T4, T5, opening on the asking screen), two keyboard languages (T17), tray drag and blinking
+  icons in daily use (T21), the choice on click with several windows (T14), autohide, the "reaching" choice and the
+  speed on the real desktop (T6 to T8), the bin widget after a real delete, YouTube with a real key, the GIF of a real
+  file larger than the test one, device batteries with a device.
+- `HSHELL_LANGUAGE` may never reach a window that is not the shell; the other triggers cover it.
+- "As in Windows" for tray icons reads `Control Panel\NotifyIconSettings`, which Microsoft does not document.
+- The GIF keeps one average frame time; GIFs with uneven delays play evenly.
+- **Check by hand:** a day with the bar; every part off and on; a second keyboard language with Win+Space; Win+0 and
+  Win+N; drag a tray icon onto the bar and back; click an app with several windows.
+

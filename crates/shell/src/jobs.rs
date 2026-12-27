@@ -94,6 +94,12 @@ pub enum Msg {
     DotIgnore(String),
     /// Something a widget asked for.
     Gadget(crate::gadgets::Got),
+    /// Followers on GitHub (T19).
+    Followers(Option<u64>),
+    /// Subscribers and views on YouTube, or `None` when asking failed.
+    Youtube(Option<(Option<u64>, u64)>),
+    /// The frames of the GIF widget, for that file.
+    Gif(String, Option<os::image::Animation>),
 }
 
 /// A way back to the interface's thread, which it wakes up.
@@ -389,6 +395,49 @@ pub fn github(link: &Link, user: &str) {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(feeds::contributions(&t)));
         }
+    });
+}
+
+/// Followers of a GitHub account, from GitHub's public API (no key; 60 questions an hour are allowed, this asks one).
+pub fn followers(link: &Link, user: &str) {
+    if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return;
+    }
+    let url = format!("https://api.github.com/users/{user}");
+    let link = link.clone();
+    thread("followers", move || {
+        let n = os::web::get(&url).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v["followers"].as_u64());
+        link.send(Msg::Followers(n));
+    });
+}
+/// Subscribers and views of a YouTube channel, from the YouTube Data API with the user's own key (one unit of the
+/// daily quota of 10,000).
+pub fn youtube(link: &Link, channel: &str, key: String) {
+    if channel.is_empty() || !channel.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return;
+    }
+    let url = format!("https://www.googleapis.com/youtube/v3/channels?part=statistics&id={channel}&key={}", smooth_core::search::encode(&key));
+    let link = link.clone();
+    thread("youtube", move || {
+        let got = os::web::get(&url).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| {
+            let s = &v["items"][0]["statistics"];
+            let num = |k: &str| s[k].as_str().and_then(|x| x.parse::<u64>().ok());
+            let hidden = s["hiddenSubscriberCount"].as_bool().unwrap_or(false);
+            Some((num("subscriberCount").filter(|_| !hidden), num("viewCount")?))
+        });
+        link.send(Msg::Youtube(got));
+    });
+}
+/// Decode the GIF widget's picture into frames `height` pixels high, within the memory limit (T19).
+pub fn gif(link: &Link, path: String, height: u32) {
+    let link = link.clone();
+    thread("gif", move || {
+        let plan = |w, h, n| {
+            let p = smooth_core::taskbar::gif_plan(w, h, n, height, smooth_core::taskbar::GIF_BUDGET);
+            (p.w, p.h, p.step)
+        };
+        let a = os::image::gif(&path, plan).ok();
+        link.send(Msg::Gif(path, a));
     });
 }
 

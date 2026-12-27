@@ -179,6 +179,57 @@ pub fn why_not(c: &crate::config::Config, id: &str) -> Option<&'static str> {
     }
 }
 
+/// The most the frames of the GIF widget may take in memory: 4 MB, and as much again for the strip the compositor
+/// shows (T19).
+pub const GIF_BUDGET: usize = 4 << 20;
+/// The frames stand side by side in one strip, at most this many pixels long.
+pub const GIF_ROW: u32 = 8192;
+/// At most this many frames are looked at, however long the GIF is.
+pub const GIF_FRAMES: usize = 600;
+
+/// How a GIF of `w`×`h` with `frames` frames is kept for the bar: its size at `height` pixels (never wider than three
+/// times that), and which frames: every `step`-th, so that all of them fit into `budget` bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GifPlan {
+    pub w: u32,
+    pub h: u32,
+    pub step: usize,
+    pub kept: usize,
+}
+pub fn gif_plan(w: u32, h: u32, frames: usize, height: u32, budget: usize) -> GifPlan {
+    let (w, h, frames) = (w.max(1), h.max(1), frames.clamp(1, GIF_FRAMES));
+    let th = height.clamp(1, h.max(1));
+    let tw = ((w as f32 * th as f32 / h as f32).round() as u32).clamp(1, th * 3);
+    let th = th.min(((tw as f32 * h as f32 / w as f32).round() as u32).max(1));
+    let each = tw as usize * th as usize * 4;
+    let fit = (budget / each).min((GIF_ROW / tw) as usize).max(1);
+    let step = frames.div_ceil(fit);
+    GifPlan { w: tw, h: th, step, kept: frames.div_ceil(step) }
+}
+
+/// Days in a row with contributions up to today; today without any yet does not break the row (T19).
+pub fn streak(days: &[(crate::date::Date, u8, u32)], today: crate::date::Date) -> u32 {
+    let count = |d: crate::date::Date| days.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
+    let mut d = if count(today) > 0 { today } else { today.add(-1) };
+    let mut n = 0;
+    while count(d) > 0 && n < 4000 {
+        n += 1;
+        d = d.add(-1);
+    }
+    n
+}
+
+/// A count in a few letters: 999, 1.2K, 34K, 1.2M.
+pub fn short_count(n: u64) -> String {
+    let f = |v: f64, unit: &str| if v < 10.0 { format!("{:.1}{unit}", (v * 10.0).floor() / 10.0) } else { format!("{}{unit}", v.floor()) };
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => f(n as f64 / 1e3, "K"),
+        1_000_000..=999_999_999 => f(n as f64 / 1e6, "M"),
+        _ => f(n as f64 / 1e9, "B"),
+    }
+}
+
 /// A tray icon as the bar sees it (T21).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrayIcon {
@@ -497,6 +548,35 @@ hide = "
         assert!(c.calling("mail", 200));
         c.tidy(&[], 200);
         assert!(!c.calling("mail", 200) && c.next(200).is_none());
+    }
+    #[test]
+    fn a_gif_stays_within_its_memory() {
+        let p = gif_plan(480, 270, 120, 30, GIF_BUDGET);
+        assert_eq!((p.w, p.h, p.step, p.kept), (53, 30, 1, 120));
+        // The strip stays short enough for one surface.
+        let p = gif_plan(480, 270, 600, 45, GIF_BUDGET);
+        assert!(p.kept as u32 * p.w <= GIF_ROW, "{p:?}");
+        // Many large frames: every second one, and still within the limit.
+        let p = gif_plan(1920, 1080, 600, 45, GIF_BUDGET);
+        assert!(p.w <= 45 * 3 && p.kept * p.w as usize * p.h as usize * 4 <= GIF_BUDGET, "{p:?}");
+        let p = gif_plan(100, 100, 600, 1000, 1 << 20);
+        assert!(p.step > 1 && p.kept * 100 * 100 * 4 <= 1 << 20, "{p:?}");
+        // A wide banner is cut to three times the height.
+        let p = gif_plan(1000, 50, 1, 30, GIF_BUDGET);
+        assert_eq!((p.w, p.h), (90, 5));
+        assert_eq!(gif_plan(0, 0, 0, 30, GIF_BUDGET).kept, 1);
+    }
+    #[test]
+    fn days_in_a_row_and_short_numbers() {
+        use crate::date::Date;
+        let t = Date::new(2026, 12, 27);
+        let days = [(t.add(-3), 1, 2), (t.add(-2), 1, 1), (t.add(-1), 1, 5)];
+        assert_eq!(streak(&days, t), 3, "today has nothing yet");
+        let mut more = days.to_vec();
+        more.push((t, 1, 1));
+        assert_eq!(streak(&more, t), 4);
+        assert_eq!(streak(&days[..2], t), 0);
+        assert_eq!([short_count(999), short_count(1234), short_count(34_567), short_count(1_250_000), short_count(9_999)], ["999", "1.2K", "34K", "1.2M", "9.9K"]);
     }
     #[test]
     fn keyboard_languages_are_short_and_go_round() {

@@ -25,6 +25,8 @@ pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 pub const REST_MAX: f32 = 470.0;
 /// One item of the upright island on a side.
 const UPRIGHT_ITEM: f32 = 40.0;
+/// How high the GIF on the bar is, in units of the interface (T19).
+pub const GIF_H: f32 = 30.0;
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -310,6 +312,290 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
+/// Up to three small widgets (T19), side by side, each of them a button of its own.
+fn widgets(f: &mut Flow, st: &State) {
+    use smooth_core::config::BarWidget as W;
+    let start = f.x;
+    for w in &st.cfg.bar.widgets {
+        let before = f.x;
+        f.gap(if f.x > start { 4.0 } else { 10.0 });
+        let at = f.x;
+        match w {
+            W::Song => w_song(f, st),
+            W::Ai => w_ai(f, st),
+            W::Github => w_github(f, st),
+            W::Batteries => w_batteries(f, st),
+            W::Gif => w_gif(f, st),
+            W::Followers => w_followers(f, st),
+            W::Views => w_views(f, st),
+            W::Mic => w_mic(f, st),
+            W::Storage => w_storage(f, st),
+            W::Bin => w_bin(f, st),
+        }
+        // A widget with nothing to show takes no room.
+        if f.x == at {
+            f.x = before;
+        }
+    }
+    if f.x > start {
+        f.gap(10.0);
+    }
+}
+
+/// A part of a widget that is one button: what it is called, what it says when asked, what a click and a right
+/// click do. The button lies under what is drawn on it, so smaller buttons inside win.
+fn button(f: &mut Flow, label: &str, detail: String, act: Act, alt: Act, draw: impl FnOnce(&mut Flow)) {
+    let from = f.x;
+    let at = f.ui.as_ref().map(|u| u.out.spots.len());
+    f.gap(6.0);
+    draw(f);
+    f.gap(6.0);
+    if let (Some(ui), Some(at)) = (&mut f.ui, at) {
+        let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+        let s = ui.spot(r, label, 14.0, act);
+        s.alt = alt;
+        s.detail = detail;
+        let s = ui.out.spots.pop().expect("just added");
+        ui.out.spots.insert(at, s);
+    }
+}
+
+fn w_song(f: &mut Flow, st: &State) {
+    let Some(t) = &st.track else { return };
+    let c = f.c;
+    let lyric = super::lyrics::current(st).and_then(|i| st.lyrics_now()?.lyrics.lines.get(i).map(|l| l.text.clone())).filter(|l| !l.is_empty());
+    let second = lyric.clone().unwrap_or_else(|| t.artist.clone());
+    let text_w = f.sh.measure(&t.title, 12.0, 600, None).0.max(f.sh.measure(&second, 11.0, 400, None).0).ceil().clamp(60.0, 140.0);
+    let name = format!("{} – {}", t.title, t.artist);
+    button(f, &name, if t.playing { tr("Playing").into() } else { tr("Paused").into() }, Act::Toggle(What::Home), Act::Open(What::Menu(Menu::Bar)), |f| {
+        f.add(24.0, |ui, r| {
+            let r = r.center(24.0, 24.0);
+            match &st.cover {
+                Some(k) => ui.p.image(&k.1, r, 6.0, 1.0),
+                None => ui.picture(&IconRef::App(t.app.clone()), r),
+            }
+        });
+        f.gap(7.0);
+        f.add(text_w, |ui, r| {
+            ui.text(&t.title, rect(r.x, 6.0, r.w, 15.0), 12.0, 600, c.text);
+            ui.text(&second, rect(r.x, 20.0, r.w, 13.0), 11.0, if lyric.is_some() { 600 } else { 400 }, if lyric.is_some() { music_color(st) } else { c.dim });
+            if t.duration > 0.0 {
+                // The place in the song, moved by the compositor; a click goes there.
+                use std::hash::{Hash, Hasher};
+                let line = rect(r.x, r.h - 5.0, r.w, 3.0);
+                let v = (t.now() / t.duration).clamp(0.0, 1.0) as f32;
+                let rate = if t.rate > 0.0 { t.rate } else { 1.0 };
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                (&t.title, t.position.to_bits(), rate.to_bits(), t.playing, t.duration.to_bits()).hash(&mut h);
+                let left = t.playing.then_some(((t.duration - t.now()) / rate) as f32);
+                ui.out.meter = Some(Meter { r: line, look: smooth_compose::meter::Look::Simple, fill: music_color(st), track: c.track, at: v, left, playing: t.playing, stamp: h.finish() });
+                let s = ui.spot(line.inset(0.0, -3.0), tr("Position"), 0.0, if t.can_seek { Act::Slide(Slide::Seek) } else { Act::None });
+                s.role = Role::Slider;
+                s.value = v;
+            }
+        });
+    });
+    for (glyph, label, cmd, on) in [
+        (g::PREV, tr("Previous"), smooth_platform::media::Cmd::Prev, t.can_prev),
+        (if t.playing { g::PAUSE } else { g::PLAY }, if t.playing { tr("Pause") } else { tr("Play") }, smooth_platform::media::Cmd::Toggle, true),
+        (g::NEXT, tr("Next"), smooth_platform::media::Cmd::Next, t.can_next),
+    ] {
+        f.add(22.0, |ui, r| {
+            let q = r.center(22.0, 26.0);
+            ui.p.icon(glyph, q, 11.0, if on { c.text } else { c.faint });
+            ui.spot(q, label, 8.0, if on { Act::Media(cmd) } else { Act::None });
+        });
+    }
+}
+
+fn w_ai(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let cfg = &st.cfg.ai;
+    let rings: Vec<_> = on_bar(st).take(3).map(|(p, w)| (p.name.clone(), w.used / 100.0)).collect();
+    let detail = rings.iter().map(|(n, v)| format!("{n} {}", percent(cfg.shown(*v)))).collect::<Vec<_>>().join(", ");
+    button(f, tr("AI use"), detail, Act::Toggle(What::Widget(Island::Ai)), Act::Open(What::Menu(Menu::Bar)), |f| {
+        if rings.is_empty() {
+            f.icon(g::BOLT, 14.0, c.dim);
+            return;
+        }
+        f.add(24.0, |ui, r| {
+            for (i, (_, v)) in rings.iter().enumerate() {
+                ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(*v), load_color(&c, *v), load_track(&c, *v));
+            }
+        });
+        f.gap(6.0);
+        let first = rings[0].1;
+        f.sized(&percent(cfg.shown(first)), "88%", 12.5, 600, c.text);
+    });
+}
+
+fn w_github(f: &mut Flow, st: &State) {
+    if st.cfg.feeds.github.is_empty() {
+        return;
+    }
+    let c = f.c;
+    let day = Date::of(st.now);
+    let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
+    let row = smooth_core::taskbar::streak(&st.github, day);
+    let detail = format!("{} {}, {} {}", today, tr("today"), row, tr("days in a row"));
+    button(f, "GitHub", detail, Act::Toggle(What::Widget(Island::Github)), Act::Open(What::Menu(Menu::Bar)), |f| {
+        // Twelve weeks, a column a week, ending this week.
+        let monday = day.add(-(day.weekday() as i64));
+        f.add(12.0 * 4.0, |ui, r| {
+            for wk in 0..12 {
+                for d in 0..7 {
+                    let date = monday.add((wk as i64 - 11) * 7 + d);
+                    if date > day {
+                        continue;
+                    }
+                    let level = st.github.iter().find(|x| x.0 == date).map_or(0, |x| x.1);
+                    ui.p.fill(rect(r.x + wk as f32 * 4.0, 6.0 + d as f32 * 4.0, 3.0, 3.0), 0.8, level_color(&c, level));
+                }
+            }
+        });
+        f.gap(8.0);
+        f.text(&today.to_string(), 12.5, 600, c.text);
+        f.gap(6.0);
+        f.icon(g::BOLT, 11.0, if row > 0 { c.warn } else { c.faint });
+        f.text(&row.to_string(), 12.0, 400, c.dim);
+    });
+}
+
+fn device_glyph(name: &str) -> char {
+    let n = name.to_lowercase();
+    if ["mouse", "mx ", "trackball"].iter().any(|k| n.contains(k)) {
+        g::MOUSE
+    } else if ["keyboard", "keys"].iter().any(|k| n.contains(k)) {
+        g::KEYBOARD
+    } else if ["controller", "gamepad", "xbox", "dualsense", "dualshock"].iter().any(|k| n.contains(k)) {
+        g::GAME
+    } else if ["bud", "head", "ear", "pods", "wh-", "wf-", "airpods", "audio"].iter().any(|k| n.contains(k)) {
+        g::HEADPHONES
+    } else {
+        g::BLUETOOTH
+    }
+}
+
+fn w_batteries(f: &mut Flow, st: &State) {
+    let on: Vec<_> = st.net.devices.iter().filter(|d| d.connected).collect();
+    if on.is_empty() {
+        return;
+    }
+    let c = f.c;
+    let silent: Vec<&str> = on.iter().filter(|d| d.battery.is_none()).map(|d| d.name.as_str()).collect();
+    let mut detail = on.iter().filter_map(|d| Some(format!("{} {}%", d.name, d.battery?))).collect::<Vec<_>>().join(", ");
+    if !silent.is_empty() {
+        // Only what Windows tells: some devices never report their battery to it.
+        detail = format!("{detail}. {}: {}", tr("Not reporting a battery"), silent.join(", ")).trim_start_matches(". ").to_string();
+    }
+    button(f, tr("Device batteries"), detail, Act::Toggle(What::Quick(Quick::Bluetooth)), Act::Open(What::Menu(Menu::Bar)), |f| {
+        for (i, d) in on.iter().take(4).enumerate() {
+            if i > 0 {
+                f.gap(9.0);
+            }
+            f.icon(device_glyph(&d.name), 13.0, c.dim);
+            f.gap(3.0);
+            match d.battery {
+                Some(v) => f.sized(&format!("{v}%"), "88%", 12.0, 600, if v <= 15 { c.bad } else { c.text }),
+                None => f.text("–", 12.0, 400, c.faint),
+            }
+        }
+    });
+}
+
+fn w_gif(f: &mut Flow, st: &State) {
+    let Some(gif) = &st.barw.gif else {
+        if !st.cfg.bar.gif.is_empty() {
+            return;
+        }
+        let c = f.c;
+        button(f, "GIF", tr("Choose a GIF in the settings").into(), Act::Open(What::Settings(Page::Taskbar)), Act::Open(What::Menu(Menu::Bar)), |f| {
+            f.icon(g::PICTURE, 14.0, c.dim);
+        });
+        return;
+    };
+    // Never on battery saver, and not while paused: then it rests on its first frame.
+    let saver = st.battery.as_ref().is_some_and(|b| b.saver);
+    let run = !st.barw.gif_paused && !saver;
+    let w = (GIF_H * gif.w as f32 / gif.h.max(1) as f32).round();
+    let label = if run { tr("Pause the GIF") } else { tr("Play the GIF") };
+    let detail = if saver { tr("Resting while battery saver is on").to_string() } else { String::new() };
+    button(f, label, detail, Act::GifPause, Act::Open(What::Menu(Menu::Bar)), |f| {
+        f.add(w, |ui, r| {
+            let q = rect(r.x, (r.h - GIF_H) / 2.0, w, GIF_H);
+            ui.out.sprites.push(Sprite { key: "bar:gif".into(), r: q, draw: Drawn::Flip { sheet: gif.sheet.clone(), frames: gif.frames, ms: gif.ms, run }, magnify: false });
+        });
+    });
+}
+
+fn w_followers(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let gh = st.barw.followers.filter(|_| !st.cfg.feeds.github.is_empty());
+    let yt = st.barw.youtube.and_then(|y| y.0);
+    if gh.is_none() && yt.is_none() {
+        let why = if st.cfg.feeds.github.is_empty() && st.cfg.bar.youtube.is_empty() { tr("Add your GitHub name or YouTube channel in the settings") } else { tr("Not known yet") };
+        button(f, tr("Followers"), why.into(), Act::Open(What::Settings(Page::Taskbar)), Act::Open(What::Menu(Menu::Bar)), |f| f.icon(g::PEOPLE, 14.0, c.faint));
+        return;
+    }
+    let detail = [gh.map(|n| format!("GitHub {n}")), yt.map(|n| format!("YouTube {n}"))].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    button(f, tr("Followers"), detail, Act::None, Act::Open(What::Menu(Menu::Bar)), |f| {
+        f.icon(g::PEOPLE, 14.0, c.dim);
+        for (i, n) in [gh, yt].into_iter().flatten().enumerate() {
+            f.gap(if i == 0 { 5.0 } else { 8.0 });
+            f.text(&smooth_core::taskbar::short_count(n), 12.5, 600, c.text);
+        }
+    });
+}
+
+fn w_views(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let (text, detail) = match st.barw.youtube {
+        Some((_, v)) => (smooth_core::taskbar::short_count(v), format!("YouTube {v}")),
+        None if st.cfg.bar.youtube.is_empty() || st.cfg.bar.youtube_key.is_empty() => ("–".into(), tr("Add your YouTube channel and your own API key in the settings").into()),
+        None if st.barw.youtube_failed => ("!".into(), tr("YouTube did not answer: check the channel and the key").into()),
+        None => ("…".into(), tr("Not known yet").into()),
+    };
+    button(f, tr("Views"), detail, Act::Open(What::Settings(Page::Taskbar)), Act::Open(What::Menu(Menu::Bar)), |f| {
+        f.icon(g::EYE, 14.0, c.dim);
+        f.gap(5.0);
+        f.text(&text, 12.5, 600, c.text);
+    });
+}
+
+fn w_mic(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let m = &st.mic;
+    if !m.present {
+        return;
+    }
+    let (glyph, col, label) = if m.muted { (g::MIC_OFF, c.bad, tr("Microphone muted")) } else { (g::MIC, if st.in_use.microphone.is_empty() { c.text } else { c.warn }, tr("Microphone on")) };
+    button(f, label, m.name.clone(), Act::MicToggle, Act::Open(What::Menu(Menu::Bar)), |f| f.icon(glyph, 15.0, col));
+}
+
+fn w_storage(f: &mut Flow, st: &State) {
+    let Some(d) = st.stats.disks.first() else { return };
+    let c = f.c;
+    let used = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
+    button(f, tr("Storage"), format!("{} {}", bytes(d.free), tr("free")), Act::Url("shell:MyComputerFolder".into()), Act::Open(What::Menu(Menu::Bar)), |f| {
+        gauge(f, used, g::DISK);
+        f.gap(6.0);
+        f.text(&bytes(d.free), 12.5, 600, c.text);
+    });
+}
+
+fn w_bin(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let (size, items) = st.barw.bin.unwrap_or_default();
+    let detail = if items == 0 { tr("Empty").to_string() } else { format!("{}, {}", bytes(size), plural(items, "item", "items")) };
+    button(f, tr("Recycle Bin"), detail, Act::Url("shell:RecycleBinFolder".into()), if items > 0 { Act::Open(What::Menu(Menu::Bin)) } else { Act::None }, |f| {
+        f.icon(g::DELETE, 14.0, if items > 0 { c.text } else { c.dim });
+        if items > 0 {
+            f.gap(5.0);
+            f.text(&bytes(size), 12.5, 600, c.text);
+        }
+    });
+}
+
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
@@ -319,7 +605,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Tray => return tray(f, st, ctx),
         Island::Song => return song(f, st),
         Island::Timer => return timer(f, st),
-        Island::Widgets => return,
+        Island::Widgets => return widgets(f, st),
         Island::Quick => {
             f.gap(15.0);
             if !st.in_use.microphone.is_empty() {

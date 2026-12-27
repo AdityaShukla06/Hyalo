@@ -100,6 +100,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             ]);
             v
         }
+        Menu::Bin => {
+            let (size, items) = st.barw.bin.unwrap_or_default();
+            let q = format!("{} ({}, {})", tr("Empty the Recycle Bin?"), bytes(size), smooth_core::i18n::plural(items, "item", "items"));
+            vec![Some(Item { glyph: QUESTION, label: q, act: Act::None, bad: false }), None, bad(g::DELETE, tr("Empty"), Act::EmptyBin), i(g::CLOSE, tr("Cancel"), Act::None)]
+        }
         Menu::Lang => st.langs.iter().map(|l| i(if l.on { g::CHECK } else { ' ' }, &l.name, Act::Lang(l.hkl))).collect(),
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),

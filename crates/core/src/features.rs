@@ -497,6 +497,15 @@ const BAR_WIDGETS: &[(&str, &str)] = &[
     ("storage", "Storage"),
     ("bin", "Recycle Bin"),
 ];
+/// The key is never shown again; what is typed is encrypted by the shell.
+fn youtube_key_get(_: &Config) -> Value {
+    Value::Text(String::new())
+}
+fn youtube_key_set(c: &mut Config, v: &Value) {
+    if let Value::Text(k) = v {
+        c.bar.youtube_key_new = k.trim().to_string();
+    }
+}
 fn widgets_get(c: &Config) -> Value {
     Value::List(c.bar.widgets.iter().filter_map(|w| if let Value::Pick(s) = pick(w) { Some(s) } else { None }).collect())
 }
@@ -1160,6 +1169,25 @@ pub static ALL: &[Feature] = &[
         .needs(&["bar.island.widgets"])
         .parity(&["T19"])
         .words("gif song github battery recycle bin microphone storage followers views"),
+    f("bar.gif", Taskbar, "Widgets", "GIF", "The path of a GIF of your own, shown at bar height. Its frames take at most 4 MB, it plays only while it can be seen, never on battery saver, and a click pauses it.")
+        .text("")
+        .io(s!(bar.gif))
+        .needs(&["bar.island.widgets"])
+        .parity(&["T19"])
+        .words("animation picture"),
+    f("bar.youtube", Taskbar, "Widgets", "YouTube channel", "The id of your channel, starting with UC, for the followers and views widgets. Asked once an hour with your own key.")
+        .text("")
+        .io(s!(bar.youtube))
+        .needs(&["bar.island.widgets"])
+        .online()
+        .parity(&["T19"])
+        .words("subscribers views"),
+    f("bar.youtube_key", Taskbar, "Widgets", "YouTube API key", "Your own key for the YouTube Data API. It is kept encrypted for your Windows account and sent only to Google's API. Leave the field empty to keep the saved one.")
+        .text("")
+        .io((youtube_key_get, youtube_key_set))
+        .needs(&["bar.island.widgets"])
+        .online()
+        .parity(&["T19"]),
     f("bar.previews", Taskbar, "Apps", "Live window previews", "Pointing at an app shows live pictures of its windows. Without them, a click on an app with several windows goes to the next one.")
         .switch(true)
         .io(b!(bar.previews))
@@ -1698,7 +1726,12 @@ mod tests {
                 Kind::Action => vec![Value::Nothing],
             }
         };
-        for f in ALL {
+        // A key that is never shown again: what is typed waits for the shell to encrypt it.
+        let mut c = Config::default();
+        assert!(set(&mut c, "bar.youtube_key", &Value::Text(" k ".into())));
+        assert_eq!((c.bar.youtube_key_new.as_str(), find("bar.youtube_key").unwrap().get(&c)), ("k", Value::Text(String::new())));
+        assert!(!toml::to_string_pretty(&c).unwrap().contains("youtube_key_new"));
+        for f in ALL.iter().filter(|f| f.id != "bar.youtube_key") {
             for v in samples(f) {
                 let mut c = Config::default();
                 assert!(set(&mut c, f.id, &v), "{} refused {v:?}", f.id);

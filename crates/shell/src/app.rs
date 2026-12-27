@@ -102,6 +102,10 @@ pub enum Tick {
     Lang,
     /// A tray icon that called for attention goes back behind the arrow (T21).
     TrayCall,
+    /// The widgets on the bar look at their sources again: device batteries, followers and views (T19).
+    BarData,
+    /// The Recycle Bin changed a moment ago.
+    Bin,
     /// The pointer has rested on the island on its own long enough: it opens.
     IsleOpen,
     /// The next thing a widget that can be seen shows: a second hand, or a source that is due.
@@ -157,6 +161,8 @@ pub struct Services {
     pub downloads: Option<os::downloads::Watch>,
     /// Paired Bluetooth devices, watched while the island tells of them.
     pub bluetooth: Option<net::BluetoothWatch>,
+    /// The Recycle Bin, watched while its widget is on the bar (T19).
+    pub bin: Option<os::bin::Watch>,
     pub stats: Option<Sender<Option<bool>>>,
     pub clips: Option<Sender<()>>,
     pub loader: Loader,
@@ -197,6 +203,10 @@ pub struct App {
     walls: HashMap<isize, Rc<Bitmap>>,
     /// How full each limit was at the last look: account, limit, length.
     used_up: HashMap<(String, String, i64), f32>,
+    /// The GIF file whose frames were asked for last.
+    gif_asked: Option<String>,
+    /// When the size of the Recycle Bin was asked for last.
+    bin_looked: Option<Instant>,
     /// When T3 Code last wrote something.
     agents_at: Option<(u64, std::time::SystemTime)>,
     // The pointer and the keyboard.
@@ -391,6 +401,7 @@ impl App {
             light_events: None,
             downloads: None,
             bluetooth: None,
+            bin: None,
             stats: None,
             clips: None,
             loader: Loader::new(&link),
@@ -413,6 +424,8 @@ impl App {
             lister: wins::Lister::default(),
             walls: HashMap::new(),
             used_up: HashMap::new(),
+            gif_asked: None,
+            bin_looked: None,
             agents_at: None,
             hover: None,
             pointer: None,
@@ -641,6 +654,7 @@ impl App {
 
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
+        self.bar_sources();
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
@@ -655,7 +669,9 @@ impl App {
             smooth_core::island::measure(self.st.alone(), self.visible && !self.game, open, &shows, resting)
         };
         let widgets = self.widget_sources();
-        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured) || isle || widgets;
+        // Storage on the bar reads the same sampler as everything else.
+        let storage = self.bar_widgets().contains(&smooth_core::config::BarWidget::Storage);
+        let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured) || isle || widgets || storage;
         if stats && self.to.stats.is_none() {
             self.to.stats = Some(jobs::stats(&self.link));
         } else if !stats {
@@ -909,6 +925,12 @@ impl App {
             Tick::SolidDone => self.screens.iter().for_each(|s| s.solid_tick()),
             Tick::TrayMenu => self.tray_foreground(true),
             Tick::Lang => self.langs(),
+            Tick::BarData => self.bar_data(),
+            Tick::Bin => {
+                self.bin_looked = Some(Instant::now());
+                self.st.barw.bin = os::bin::size();
+                self.dirty |= topic::WIDGETS;
+            }
             Tick::TrayCall => {
                 self.calls_due(util::now_ms() as u64);
                 self.dirty |= topic::TRAY;
@@ -999,6 +1021,9 @@ impl App {
                 self.live_update();
             }
             Ev::Power => self.power(),
+            // News within a moment of our own look is the echo of it.
+            Ev::Bin if self.bin_looked.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) => self.after(Tick::Bin, 400),
+            Ev::Bin => {}
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
@@ -1284,6 +1309,32 @@ impl App {
                 self.dirty |= topic::STATS;
             }
             Msg::Copied(c) => self.copied(c),
+            Msg::Followers(n) => {
+                st.barw.followers = n.or(st.barw.followers);
+                self.dirty |= topic::WIDGETS;
+            }
+            Msg::Youtube(y) => {
+                st.barw.youtube_failed = y.is_none();
+                st.barw.youtube = y.or(st.barw.youtube);
+                self.dirty |= topic::WIDGETS;
+            }
+            Msg::Gif(path, a) => {
+                if path == st.cfg.bar.gif {
+                    st.barw.gif = a.filter(|a| !a.frames.is_empty()).map(|a| {
+                        let (w, h, n) = (a.frames[0].w, a.frames[0].h, a.frames.len() as u32);
+                        // One strip, the frames side by side, for the compositor to step through.
+                        let mut strip = vec![0u8; (w * n * h * 4) as usize];
+                        for (i, f) in a.frames.iter().enumerate() {
+                            for y in 0..h as usize {
+                                let to = (y * (w * n) as usize + i * w as usize) * 4;
+                                strip[to..to + w as usize * 4].copy_from_slice(&f.bgra[y * w as usize * 4..(y + 1) * w as usize * 4]);
+                            }
+                        }
+                        crate::state::Gif { path, sheet: Bitmap::new(w * n, h, strip), frames: n, w, h, ms: a.delay }
+                    });
+                    self.dirty |= topic::WIDGETS;
+                }
+            }
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -2577,6 +2628,63 @@ impl App {
             }
         }
     }
+    /// The widgets the bar shows now on some screen (T19). None while the bar is away, minimal, or without them.
+    pub fn bar_widgets(&self) -> Vec<smooth_core::config::BarWidget> {
+        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.bar_here && s.side == Side::Here);
+        if bar && crate::layout::on_bar(&self.st, Island::Widgets) {
+            self.st.cfg.bar.widgets.clone()
+        } else {
+            vec![]
+        }
+    }
+    /// Start what the widgets on the bar need while they are seen, and end it when they are not.
+    fn bar_sources(&mut self) {
+        use smooth_core::config::BarWidget as W;
+        let seen = self.bar_widgets();
+        let bin = seen.contains(&W::Bin);
+        if bin != self.to.bin.is_some() {
+            self.to.bin = if bin { os::bin::watch(self.host, win::BIN) } else { None };
+            if bin {
+                self.bin_looked = Some(Instant::now());
+                self.st.barw.bin = os::bin::size();
+            }
+        }
+        let gif = &self.st.cfg.bar.gif;
+        if seen.contains(&W::Gif) && !gif.is_empty() && self.st.barw.gif.as_ref().is_none_or(|g| g.path != *gif) && self.gif_asked.as_deref() != Some(gif.as_str()) {
+            self.gif_asked = Some(gif.clone());
+            let k = self.screens.iter().map(|s| s.scale).fold(1.0f32, f32::max);
+            jobs::gif(&self.link, gif.clone(), (crate::views::bar::GIF_H * k).round() as u32);
+        }
+        if !seen.contains(&W::Gif) && self.st.barw.gif.is_some() {
+            // Its frames go with it.
+            (self.st.barw.gif, self.gif_asked) = (None, None);
+        }
+        if seen.iter().any(|w| matches!(w, W::Batteries | W::Followers | W::Views)) && !self.waiting(Tick::BarData) {
+            self.after(Tick::BarData, 0);
+        }
+    }
+    /// Device batteries every ten minutes, followers and views once an hour, only while their widgets are seen.
+    fn bar_data(&mut self) {
+        use smooth_core::config::BarWidget as W;
+        let seen = self.bar_widgets();
+        if seen.contains(&W::Batteries) {
+            let _ = self.to.net.send(net::Cmd::Scan);
+        }
+        let online = seen.iter().any(|w| matches!(w, W::Followers | W::Views));
+        if online && self.st.barw.asked.is_none_or(|t| t.elapsed() >= Duration::from_secs(55 * 60)) {
+            self.st.barw.asked = Some(Instant::now());
+            let b = &self.st.cfg.bar;
+            if seen.contains(&W::Followers) {
+                jobs::followers(&self.link, &self.st.cfg.feeds.github);
+            }
+            if let Some(key) = os::secret::open(&b.youtube_key).filter(|_| !b.youtube.is_empty()) {
+                jobs::youtube(&self.link, &b.youtube, key);
+            }
+        }
+        if seen.iter().any(|w| matches!(w, W::Batteries | W::Followers | W::Views)) {
+            self.after(Tick::BarData, 10 * 60_000);
+        }
+    }
     /// Look again when the next calling tray icon goes back behind the arrow, and not before.
     fn calls_due(&mut self, now: u64) {
         if let Some(ms) = self.st.calls.next(now) {
@@ -2760,6 +2868,17 @@ impl App {
                 self.wallpaper();
             }
             self.after(Tick::Restyle, 25);
+        }
+        // A YouTube key typed in is kept only encrypted (T19).
+        if !self.st.cfg.bar.youtube_key_new.is_empty() {
+            let plain = std::mem::take(&mut self.st.cfg.bar.youtube_key_new);
+            self.st.cfg.bar.youtube_key = os::secret::seal(&plain);
+            self.st.barw.asked = None;
+            self.unsaved.config = true;
+            self.after(Tick::Save, 500);
+        }
+        if (&was.bar.youtube, &was.feeds.github) != (&now.bar.youtube, &now.feeds.github) {
+            self.st.barw.asked = None;
         }
         let only = |c: &Config| smooth_core::features::effective(c, "bar.windows_only");
         if was.general.scale != now.general.scale || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens || only(&was) != only(&now) {

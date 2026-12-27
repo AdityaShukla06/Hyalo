@@ -538,6 +538,17 @@ impl App {
             }
             Act::Quit => self.quit(),
             Act::Bell => self.bell(at),
+            Act::GifPause => {
+                self.st.barw.gif_paused ^= true;
+                self.dirty |= topic::WIDGETS;
+            }
+            Act::EmptyBin => {
+                // Windows may take a while over a full bin; the watch says when it is done.
+                util::thread("bin", || {
+                    smooth_platform::bin::empty();
+                });
+                self.after(crate::app::Tick::Bin, 1500);
+            }
             Act::NextLang(step) => self.next_lang(step),
             Act::Lang(hkl) => self.lang_to(hkl),
             Act::MicToggle => {
