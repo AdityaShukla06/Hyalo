@@ -2,6 +2,7 @@
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
+pub use smooth_compose::{Thumb, Tilt};
 use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -183,7 +184,10 @@ pub struct Out {
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
-    pub thumbs: Vec<(isize, Rect)>,
+    /// Live pictures of windows, back to front.
+    pub thumbs: Vec<Thumb>,
+    /// The pictures travel to new places on a spring instead of jumping.
+    pub glide: bool,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.

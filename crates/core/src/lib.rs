@@ -29,6 +29,7 @@ pub mod sky;
 pub mod stash;
 pub mod store;
 pub mod surface;
+pub mod switcher;
 pub mod taskbar;
 pub mod tasks;
 pub mod toast;

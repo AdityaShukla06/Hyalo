@@ -502,7 +502,7 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     }
     ui.p.fill(shot, 9.0, ui.c.card);
     if !w.minimized {
-        ui.out.thumbs.push((w.hwnd, shot));
+        ui.out.thumbs.push(Thumb { source: w.hwnd, at: shot, tilt: Tilt::FLAT });
     } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
         if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
             if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {

@@ -8,7 +8,7 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::Island;
+use smooth_core::config::{Island, SwitchStyle};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item};
@@ -386,8 +386,10 @@ impl App {
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
-        // Pointing chooses in the switcher only after the cursor has moved.
-        if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
+        // Pointing chooses in the switcher only after the cursor has moved, and never where the cards travel when
+        // another is chosen: the card under the pointer would change at once.
+        let still = matches!(self.st.cfg.general.alt_tab_style, SwitchStyle::Grid | SwitchStyle::Fan);
+        if let (Some(What::Switcher), Some(Act::Window(w)), true) = (self.panel(), spot.as_ref().map(|s| &s.act), still) {
             if self.switch_cursor.is_none() {
                 if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
                     self.st.selected = i;
@@ -1336,7 +1338,8 @@ impl App {
             VK_ESCAPE => return self.end_switch(),
             VK_LEFT => return self.choose(-1),
             VK_RIGHT => return self.choose(1),
-            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
+            VK_UP | VK_DOWN if self.st.cfg.general.alt_tab_style == SwitchStyle::Grid => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
+            VK_UP | VK_DOWN => return self.choose(if k == VK_UP { -1 } else { 1 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
                     wins::close(h);

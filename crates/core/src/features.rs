@@ -1521,9 +1521,10 @@ pub static ALL: &[Feature] = &[
     f("keys.table", Keys, "All shortcuts", "Shortcuts", "Every shortcut, to record, clear or reset. Clashes with other shortcuts are shown.").parity(&["K1"]).words("hotkey keyboard"),
     f("keys.alt_tab_style", Keys, "Taken over from Windows", "Alt+Tab style", "How the switcher lays out the windows: grid, ring, fan or flip.")
         .choice(&[("grid", "Grid"), ("ring", "Ring"), ("fan", "Fan"), ("flip", "Flip")], "grid")
+        .io(e!(general.alt_tab_style))
         .needs(&["general.alt_tab"])
         .parity(&["T20"])
-        .planned(),
+        .words("switcher carousel"),
     // Performance.
     f("general.tier", Performance, "How much it does", "Level", "Lite does the least and costs the least memory. Full does everything. Choosing one sets the other settings to fit it.")
         .choice(&[("lite", "Lite"), ("balanced", "Balanced"), ("full", "Full")], "balanced")
@@ -1825,16 +1826,16 @@ mod tests {
     #[test]
     fn planned_values_keep_their_place() {
         let mut c = Config::default();
-        let f = find("keys.alt_tab_style").unwrap();
+        let f = find("island.no_capture").unwrap();
         assert!(f.planned);
-        assert!(set(&mut c, "keys.alt_tab_style", &Value::Pick("fan".into())));
-        assert_eq!(f.get(&c), Value::Pick("fan".into()));
-        assert!(!set(&mut c, "keys.alt_tab_style", &Value::Pick("zigzag".into())), "not a choice");
-        assert!(set(&mut c, "keys.alt_tab_style", &Value::Pick("grid".into())));
+        assert!(set(&mut c, "island.no_capture", &Value::Bool(true)));
+        assert_eq!(f.get(&c), Value::Bool(true));
+        assert!(!set(&mut c, "island.no_capture", &Value::Pick("yes".into())), "not a switch");
+        assert!(set(&mut c, "island.no_capture", &Value::Bool(false)));
         assert!(c.more.is_empty(), "a default is not written down");
         // A wrong value in the file falls back alone.
-        let c = Config::parse("[more]\n\"keys.alt_tab_style\" = 3\n\"island.no_capture\" = true\n");
-        assert_eq!((f.get(&c), find("island.no_capture").unwrap().get(&c)), (Value::Pick("grid".into()), Value::Bool(true)));
+        let c = Config::parse("[more]\n\"island.no_capture\" = 3\n\"panels.phone\" = true\n");
+        assert_eq!((f.get(&c), find("panels.phone").unwrap().get(&c)), (Value::Bool(false), Value::Bool(true)));
     }
 
     #[test]

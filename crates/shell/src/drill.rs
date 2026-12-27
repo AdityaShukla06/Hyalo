@@ -3,20 +3,26 @@
 //! the folder `drill`, and ends. Nothing here runs otherwise.
 use crate::app::{App, Tick};
 use crate::state::*;
-use smooth_core::config::Island;
+use smooth_core::config::{Island, SwitchStyle};
 use smooth_core::Rect;
 use smooth_platform::check::{self, Pacer};
+use smooth_platform::keys;
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// Start and a menu rising out of the bar, looked at while they move, then interrupted twenty times (T10).
     Drop,
+    /// Alt+Tab in every style over plain windows of a helper process: time to the first picture, frames, memory, and
+    /// the next window chosen twenty times while the pictures still travel (T20).
+    Switcher,
 }
 impl Kind {
     pub fn parse(s: &str) -> Option<Kind> {
         match s {
             "drop" => Some(Kind::Drop),
+            "switcher" => Some(Kind::Switcher),
             _ => None,
         }
     }
@@ -36,10 +42,12 @@ pub struct Drill {
     look: Option<(i32, i32, i32, i32)>,
     /// The bar has been asked to come and rest first.
     ready: bool,
+    /// The helper process with windows to switch between.
+    helper: Option<std::process::Child>,
 }
 impl Drill {
     pub fn new(kind: Kind) -> Drill {
-        Drill { kind, step: 0, log: vec![], base: (0, (0, 0)), pacer: None, t0: Instant::now(), seed: 0x9E37_79B9_7F4A_7C15, look: None, ready: false }
+        Drill { kind, step: 0, log: vec![], base: (0, (0, 0)), pacer: None, t0: Instant::now(), seed: 0x9E37_79B9_7F4A_7C15, look: None, ready: false, helper: None }
     }
     /// The same "random" waits every run, between `lo` and `hi` milliseconds.
     fn wait(&mut self, lo: u64, hi: u64) -> u64 {
@@ -61,6 +69,7 @@ impl App {
         let Some(mut d) = self.drill.take() else { return };
         let next = match d.kind {
             Kind::Drop => self.drop_drill(&mut d),
+            Kind::Switcher => self.switcher_drill(&mut d),
         };
         match next {
             Some(ms) => {
@@ -266,3 +275,105 @@ impl App {
 
 /// How long the drill waits for the program to settle before it starts.
 pub const SETTLE: Duration = Duration::from_secs(3);
+
+/// `hyalo --drill-windows <n>`: the switcher drill's helper. Its windows close after two minutes at the latest.
+pub fn windows(n: usize) {
+    check::plain_windows(n, 120);
+}
+
+const STYLES: [SwitchStyle; 4] = [SwitchStyle::Grid, SwitchStyle::Ring, SwitchStyle::Fan, SwitchStyle::Flip];
+
+impl App {
+    fn pictures(&self) -> usize {
+        self.screens.iter().map(|s| s.pictures_shown()).sum()
+    }
+
+    fn switcher_drill(&mut self, d: &mut Drill) -> Option<u64> {
+        if !d.ready {
+            d.ready = true;
+            let n: usize = std::env::var("HYALO_DRILL_WINDOWS").ok().and_then(|v| v.parse().ok()).unwrap_or(20);
+            d.helper = std::env::current_exe().ok().and_then(|exe| std::process::Command::new(exe).args(["--drill-windows", &n.to_string()]).spawn().ok());
+            d.log.push(format!("{} {}, drill: switcher; {n} windows of a helper asked for", smooth_core::APP, env!("CARGO_PKG_VERSION")));
+            return Some(2500);
+        }
+        let (si, k) = ((d.step / 100) as usize, d.step % 100);
+        d.step += 1;
+        let Some(style) = STYLES.get(si).copied() else {
+            if let Some(mut c) = d.helper.take() {
+                let _ = c.kill();
+            }
+            return None;
+        };
+        let name = format!("{style:?}").to_lowercase();
+        let last = 3 + ROUNDS;
+        match k {
+            0 => {
+                self.st.cfg.general.alt_tab_style = style;
+                if si == 0 {
+                    d.base = (self.visuals(), check::memory());
+                    d.log.push(format!("visuals before: {}", d.base.0));
+                }
+                d.log.push(format!("-- {name}"));
+                self.memory_say(d, "memory before");
+                self.frames_from(d);
+                d.t0 = Instant::now();
+                keys::SWITCHING.store(true, Relaxed);
+                self.key(keys::Key::Switch(false));
+                self.paint_now();
+                Some(4)
+            }
+            1 => {
+                let ms = d.t0.elapsed().as_millis() as u64;
+                if self.pictures() == 0 && ms < 2000 {
+                    // Not yet: look again soon.
+                    d.step -= 1;
+                    return Some(4);
+                }
+                d.log.push(format!("{} windows listed; first picture {ms} ms after the key ({} pictures)", self.st.switch.len(), self.pictures()));
+                let sheet = |slot| self.screens.first().and_then(|s| s.surface(slot)).map(|p| p.rect);
+                d.look = sheet(crate::overlay::Slot::Sheet).or_else(|| sheet(crate::overlay::Slot::Pop)).and_then(|r| self.around(r));
+                self.picture(d, &format!("{name}-first"));
+                Some(400)
+            }
+            2 => {
+                self.picture(d, &format!("{name}-open"));
+                self.frames_say(d, "opening");
+                self.memory_say(d, "memory while open");
+                self.frames_from(d);
+                Some(50)
+            }
+            n if n < last => {
+                self.key(keys::Key::Switch(false));
+                self.paint_now();
+                if n == 3 + ROUNDS / 2 {
+                    d.t0 = Instant::now();
+                    return Some(70);
+                }
+                if n == 4 + ROUNDS / 2 {
+                    self.picture(d, &format!("{name}-moving-{}ms", d.t0.elapsed().as_millis()));
+                }
+                Some(d.wait(8, 220))
+            }
+            n if n == last => {
+                self.key(keys::Key::Switch(false));
+                self.paint_now();
+                Some(1200)
+            }
+            n if n == last + 1 => {
+                self.frames_say(d, "next window chosen twenty times, then settled");
+                self.picture(d, &format!("{name}-settled"));
+                self.memory_say(d, "memory while open, after");
+                self.key(keys::Key::SwitchKey(windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE.0));
+                self.paint_now();
+                Some(900)
+            }
+            _ => {
+                let now = self.visuals();
+                d.log.push(format!("visuals after closing: {now} (before {}); pictures left: {}", d.base.0, self.pictures()));
+                self.memory_say(d, "memory after");
+                d.step = (si as u32 + 1) * 100;
+                Some(600)
+            }
+        }
+    }
+}

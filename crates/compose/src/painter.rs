@@ -384,6 +384,23 @@ impl<'a> Painter<'a> {
             Some(g)
         }
     }
+    /// A four-cornered shape, filled from top to bottom with `stops` and edged with a thin line.
+    pub fn quad(&self, pts: [(f32, f32); 4], stops: &[(f32, Color)], edge: Color) {
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(v2(pts[0].0, pts[0].1), D2D1_FIGURE_BEGIN_FILLED);
+            for p in &pts[1..] {
+                s.AddLine(v2(p.0, p.1));
+            }
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        let (top, bottom) = pts.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        if let (Some(g), Some(b)) = (&g, self.gradient(stops, (0.0, top), (0.0, bottom))) {
+            unsafe { self.dc.FillGeometry(g, &b, None) }
+        }
+        if let (Some(g), Some(b)) = (&g, self.brush(edge)) {
+            unsafe { self.dc.DrawGeometry(g, &b, 1.0, None) }
+        }
+    }
     /// An arc from twelve o'clock, clockwise; `from` and `to` in 0..=1.
     #[allow(clippy::too_many_arguments)]
     pub fn arc(&self, x: f32, y: f32, radius: f32, width: f32, from: f32, to: f32, col: Color) {

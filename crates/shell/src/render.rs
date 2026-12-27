@@ -3,7 +3,7 @@
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
-use smooth_compose::{Bitmap, Gfx, Painter};
+use smooth_compose::{Bitmap, Gfx, Painter, Thumb};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{rgb, Color, Palette};
 use smooth_core::config::{Agents, Config, Island};
@@ -54,6 +54,29 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         if let Some(e) = val("style").and_then(|e| smooth_core::config::BarStyle::ALL.iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(e))) {
             st.cfg.bar.style = *e;
+        }
+        // The switcher: `switch=ring`, with `windows=20` of them and the `chosen=3`rd picked.
+        if let Some(s) = val("switch").and_then(|e| smooth_core::config::SwitchStyle::ALL.iter().find(|x| format!("{x:?}").eq_ignore_ascii_case(e))) {
+            st.cfg.general.alt_tab_style = *s;
+        }
+        if let Some(n) = val("windows").and_then(|t| t.parse::<usize>().ok()) {
+            let first = st.wins.clone();
+            st.wins = (0..n)
+                .map(|i| {
+                    let w = &first[i % first.len()];
+                    os::wins::Win { hwnd: 1000 + i as isize, title: if i < first.len() { w.title.clone() } else { format!("{} {}", w.title, i / first.len() + 1) }, minimized: false, ..w.clone() }
+                })
+                .collect();
+            for (i, w) in st.wins.iter().enumerate() {
+                if let Some(o) = first.get(i % first.len()).and_then(|f| st.owner.get(&f.hwnd)).cloned() {
+                    st.owner.insert(w.hwnd, o);
+                }
+            }
+            st.switch = st.wins.iter().map(|w| w.hwnd).collect();
+            st.selected = st.selected.min(n.saturating_sub(1));
+        }
+        if let Some(k) = val("chosen").and_then(|t| t.parse::<usize>().ok()) {
+            st.selected = k.min(st.switch.len().saturating_sub(1));
         }
         if let Some(c) = val("corners").and_then(|t| t.parse::<f32>().ok()) {
             st.cfg.look.corners = c / 100.0;
@@ -745,7 +768,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
-                "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
+                "windows": out.thumbs.iter().map(|s| serde_json::json!({ "id": s.source, "at": four(s.at), "turn": s.tilt.turn, "lean": s.tilt.lean, "fade": s.tilt.fade })).collect::<Vec<_>>(),
                 "spots": out.spots.iter().map(|s| serde_json::json!({ "name": s.label, "at": four(s.r) })).collect::<Vec<_>>(),
             });
             all.insert(key, view);
@@ -880,8 +903,8 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some(r) = out.caret {
             p.fill(r, 0.8, pal.accent);
         }
-        for (_, r) in &out.thumbs {
-            p.fill_gradient(*r, 9.0, &[(0.0, rgb(0x2b3350)), (1.0, rgb(0x10131f))], false);
+        for s in &out.thumbs {
+            shot_still(p, s);
         }
         if let Some((r, h)) = out.body {
             p.clip(r);
@@ -1298,4 +1321,11 @@ fn soft(st: &mut State) {
         let dark = st.pal.dark;
         st.soft = Some((0, dark, Rc::new(smooth_core::music::soft_backdrop(&c.0.rgba(), c.0.w, c.0.h, dark))));
     }
+}
+
+/// What stands in for a live picture of a window in a still picture of a view, turned as the real one would be.
+fn shot_still(p: &Painter, s: &Thumb) {
+    let c = smooth_compose::thumbs::corners(s.at, s.tilt, (s.at.w, s.at.h));
+    let a = s.tilt.fade;
+    p.quad(c, &[(0.0, rgb(0x2b3350).alpha(a)), (1.0, rgb(0x10131f).alpha(a))], rgb(0x6b7390).alpha(0.6 * a));
 }

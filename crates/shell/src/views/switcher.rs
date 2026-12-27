@@ -1,8 +1,11 @@
-//! Alt+Tab: live pictures of every window, numbered, filtered by typing.
+//! Alt+Tab: live pictures of every window, numbered, filtered by typing. Laid out as a grid, or as a ring, a fan or
+//! a pile (flip) where the pictures turn in perspective and travel on a spring when another window is chosen.
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::config::SwitchStyle;
 use smooth_core::i18n::tr;
-use smooth_core::rect;
+use smooth_core::switcher::{lay, LENS};
+use smooth_core::{rect, Rect};
 
 const PAD: f32 = 16.0;
 const HEAD: f32 = 32.0;
@@ -23,11 +26,17 @@ fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
     (cols, most, most / 1.6 + HEAD)
 }
 
+/// Room below the cards for the chosen window's name, in the styles that are not a grid.
+const NAME: f32 = 56.0;
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.switch.len();
     let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
     if n == 0 {
         return (380.0, 130.0 + filter);
+    }
+    if st.cfg.general.alt_tab_style != SwitchStyle::Grid {
+        return ((ctx.w * 0.92).min(1700.0), (ctx.h * 0.78).min(980.0));
     }
     let (cols, w, h) = grid(n, ctx);
     ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
@@ -44,6 +53,10 @@ pub fn draw(ui: &mut Ui) {
     }
     if st.switch.is_empty() {
         return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+    }
+    let style = st.cfg.general.alt_tab_style;
+    if style != SwitchStyle::Grid {
+        return cards(ui, style, a);
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;
@@ -70,9 +83,56 @@ pub fn draw(ui: &mut Ui) {
         if win.minimized {
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         } else {
-            ui.out.thumbs.push((*hwnd, shot));
+            ui.out.thumbs.push(Thumb { source: *hwnd, at: shot, tilt: Tilt::FLAT });
         }
     }
+}
+
+/// Ring, fan or flip: the pictures are the cards, the chosen window's name below them.
+fn cards(ui: &mut Ui, style: SwitchStyle, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let mut name = a.cut_bottom(NAME);
+    let n = st.switch.len();
+    ui.out.glide = true;
+    for card in lay(style, n, st.selected, (a.x, a.y, a.w, a.h)) {
+        let hwnd = st.switch[card.index];
+        let Some(win) = st.wins.iter().find(|x| x.hwnd == hwnd) else { continue };
+        let at = rect(card.x - card.w / 2.0, card.y - card.h / 2.0, card.w, card.h);
+        if card.fade > 0.0 {
+            let (x, y, w, h) = card.bounds();
+            let s = ui.spot(rect(x, y, w, h), &win.title, 12.0, Act::Window(hwnd));
+            s.role = Role::Radio(card.index == st.selected);
+            s.glow = None;
+        }
+        let tilt = Tilt { turn: card.turn, lean: card.tilt, lens: LENS * card.w, fade: card.fade };
+        if win.minimized {
+            // No live picture of a minimised window: a card standing like the others with its icon, drawn under the
+            // live pictures.
+            if card.fade > 0.0 {
+                let id = st.owner.get(&hwnd).cloned().unwrap_or_default();
+                let q = smooth_compose::thumbs::corners(at.center(at.w * 0.9, at.h * 0.9), tilt, (at.w, at.h));
+                let f = card.fade;
+                ui.p.quad(q, &[(0.0, c.card.alpha(c.card.a * f)), (1.0, c.card.alpha(c.card.a * f * 0.8))], c.line.alpha(c.line.a * f));
+                let (mx, my) = (q.iter().map(|p| p.0).sum::<f32>() / 4.0, q.iter().map(|p| p.1).sum::<f32>() / 4.0);
+                let s = (at.h * 0.32).min(64.0);
+                ui.picture(&IconRef::App(id), rect(mx - s / 2.0, my - s / 2.0, s, s));
+            }
+        } else {
+            ui.out.thumbs.push(Thumb { source: hwnd, at, tilt });
+        }
+    }
+    let Some(hwnd) = st.switch.get(st.selected) else { return };
+    let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { return };
+    let id = st.owner.get(hwnd).cloned().unwrap_or_default();
+    let count = format!("{} / {n}", st.selected + 1);
+    let cw = ui.p.measure(&count, 12.0, 500) + 8.0;
+    let tw = (ui.p.measure(&win.title, 15.0, 600) + 34.0).min(name.w - cw - 40.0);
+    let mut row = name.cut_top(NAME).center(tw + cw + 14.0, 28.0);
+    ui.picture(&IconRef::App(id), row.cut_left(22.0).center(20.0, 20.0));
+    row.cut_left(10.0);
+    ui.text(&win.title, row.cut_left(tw - 32.0), 15.0, 600, c.text);
+    row.cut_left(14.0);
+    ui.text(&count, row, 12.0, 500, c.faint);
 }
 
 #[cfg(test)]

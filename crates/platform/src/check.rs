@@ -76,3 +76,63 @@ pub fn memory() -> (u64, u64) {
     }
     (m.PrivateUsage as u64, m.WorkingSetSize as u64)
 }
+
+/// Opens `n` plain windows, each its own colour with its number, cascaded over the main screen, for the switcher drill
+/// to switch between. Returns after `secs` seconds or when they are all closed; the process should end then.
+pub fn plain_windows(n: usize, secs: u64) {
+    use windows::core::w;
+    use windows::Win32::Foundation::*;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        // SAFETY: a window procedure of this thread's own windows; painting uses only the device context it is given.
+        unsafe {
+            match m {
+                WM_PAINT => {
+                    let mut ps = PAINTSTRUCT::default();
+                    let dc = BeginPaint(h, &mut ps);
+                    let mut r = RECT::default();
+                    let _ = GetClientRect(h, &mut r);
+                    let i = GetWindowLongPtrW(h, GWLP_USERDATA) as u32;
+                    let hue = [0x00c06030u32, 0x0030a0c0, 0x0060c030, 0x00c03090, 0x003070e0, 0x0080c0c0][i as usize % 6];
+                    let b = CreateSolidBrush(COLORREF(hue));
+                    FillRect(dc, &r, b);
+                    let _ = DeleteObject(b.into());
+                    SetBkMode(dc, TRANSPARENT);
+                    SetTextColor(dc, COLORREF(0x00ffffff));
+                    let mut text: Vec<u16> = format!("Window {}", i + 1).encode_utf16().collect();
+                    DrawTextW(dc, &mut text, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                    let _ = EndPaint(h, &ps);
+                    LRESULT(0)
+                }
+                _ => DefWindowProcW(h, m, wp, lp),
+            }
+        }
+    }
+    // SAFETY: a window class and windows of this thread, pumped here until the time is up; nothing outlives the call
+    // but the windows, which end with the process.
+    unsafe {
+        let Ok(inst) = GetModuleHandleW(None) else { return };
+        let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: w!("HyaloDrillWindow"), ..Default::default() };
+        RegisterClassW(&wc);
+        let mut all = vec![];
+        for i in 0..n {
+            let (x, y) = (80 + (i as i32 % 12) * 40, 60 + (i as i32 % 12) * 30);
+            let title: Vec<u16> = format!("Drill window {}\0", i + 1).encode_utf16().collect();
+            if let Ok(h) = CreateWindowExW(WINDOW_EX_STYLE(0), w!("HyaloDrillWindow"), windows::core::PCWSTR(title.as_ptr()), WS_OVERLAPPEDWINDOW, x, y, 720, 460, None, None, Some(inst.into()), None)
+            {
+                SetWindowLongPtrW(h, GWLP_USERDATA, i as isize);
+                let _ = ShowWindow(h, SW_SHOWNOACTIVATE);
+                all.push(h);
+            }
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        let mut m = MSG::default();
+        while std::time::Instant::now() < end && all.iter().any(|h| IsWindow(Some(*h)).as_bool()) {
+            while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&m);
+            }
+            let _ = MsgWaitForMultipleObjects(None, false, 200, QS_ALLINPUT);
+        }
+    }
+}

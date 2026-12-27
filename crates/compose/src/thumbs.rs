@@ -1,22 +1,55 @@
 //! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
+//!
+//! A picture can also be turned and leaned in perspective, and moved there by the compositor on a spring: the window
+//! switcher's ring, fan and flip. The window manager keeps such a picture live whatever its transform.
+use smooth_motion::{Animated, Spring};
 use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
+use std::time::Instant;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::LibraryLoader::*;
-use windows_numerics::Matrix3x2;
+use windows_numerics::{Matrix3x2, Matrix4x4};
 
 type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
 
 /// Not in the documentation, but what the system's own window switcher is made of. Without it
-/// the pictures still work, only their corners are square.
+/// the pictures still work, only their corners are square and they cannot be turned.
 fn shared() -> Option<Shared> {
     unsafe {
         let f = GetProcAddress(GetModuleHandleW(w!("dwmapi.dll")).ok()?, PCSTR(147 as _))?;
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, Shared>(f))
     }
+}
+
+/// How a picture stands: turned round its upright axis and leaned in the screen's plane (radians), seen from `lens`
+/// pixels away, and how clear it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tilt {
+    pub turn: f32,
+    pub lean: f32,
+    pub lens: f32,
+    pub fade: f32,
+}
+
+impl Tilt {
+    pub const FLAT: Tilt = Tilt { turn: 0.0, lean: 0.0, lens: 1000.0, fade: 1.0 };
+}
+
+impl Default for Tilt {
+    fn default() -> Self {
+        Tilt::FLAT
+    }
+}
+
+/// One window's picture: fitted inside `at`, in pixels of our window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thumb {
+    pub source: isize,
+    pub at: Rect,
+    pub tilt: Tilt,
 }
 
 struct Tree {
@@ -40,6 +73,23 @@ struct Pic {
     id: isize,
     /// Only with rounded corners.
     page: Option<IDCompositionVisual2>,
+    /// The size of the window's picture, in its own pixels.
+    size: (f32, f32),
+    /// Set once it has been turned or moved on a spring.
+    moving: Option<Box<Moving>>,
+}
+
+/// The parts of a transform the compositor moves, and where each one is heading.
+struct Moving {
+    /// Middle x, middle y, scale, lean, turn, clearness.
+    now: [Animated; 6],
+    /// The perspective's distance, set at once.
+    far: f32,
+    scale: IDCompositionScaleTransform3D,
+    lean: IDCompositionRotateTransform3D,
+    turn: IDCompositionRotateTransform3D,
+    lens: IDCompositionMatrixTransform3D,
+    place: IDCompositionTranslateTransform3D,
 }
 
 impl Thumbs {
@@ -61,19 +111,27 @@ impl Thumbs {
         }
         self.tree.as_ref()
     }
-    /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
-    pub fn show(&mut self, list: &[(isize, Rect)], radius: f32) {
-        if self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1) {
+    /// Show exactly these windows, back to front, each fitted inside its place in pixels of our window. With a spring,
+    /// a picture that was already shown travels to its new place instead of jumping, and the compositor plays it; a
+    /// new one appears in place.
+    pub fn arrange(&mut self, list: &[Thumb], radius: f32, spring: Option<Spring>) {
+        let same_order = self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.source);
+        if same_order && self.shown.iter().zip(list).all(|(a, b)| a.at == b.at && a.tilt() == b.tilt) {
             return;
         }
+        let springy = spring.is_some() || list.iter().any(|s| s.tilt != Tilt::FLAT);
+        let now = Instant::now();
         let mut old = std::mem::take(&mut self.shown);
-        for (source, at) in list {
+        for s in list {
             // Starting over makes it blink, so one that has only moved is moved. Rounding to whole
-            // pixels may have changed its size by one.
-            let same = |p: &Pic| p.source == *source && (p.at.w - at.w).abs() < 1.5 && (p.at.h - at.h).abs() < 1.5;
+            // pixels may have changed its size by one. Turned ones change size as they travel.
+            let same = |p: &Pic| p.source == s.source && (springy && p.page.is_some() || (p.at.w - s.at.w).abs() < 1.5 && (p.at.h - s.at.h).abs() < 1.5);
             let pic = match old.iter().position(same) {
-                Some(i) => Some(old.remove(i).moved(*at)),
-                None => self.add(*source, *at, radius),
+                Some(i) => {
+                    let p = old.remove(i);
+                    Some(if springy { self.turned(p, s, spring, now) } else { p.moved(s.at) })
+                }
+                None => self.add(s.source, s.at, radius).map(|p| if s.tilt != Tilt::FLAT { self.turned(p, s, None, now) } else { p }),
             };
             self.shown.extend(pic);
         }
@@ -82,6 +140,13 @@ impl Thumbs {
         }
         if let Some(t) = &self.tree {
             unsafe {
+                if !same_order {
+                    // Back to front, as given.
+                    let _ = t.host.RemoveAllVisuals();
+                    for v in self.shown.iter().filter_map(|p| p.page.as_ref()) {
+                        let _ = t.host.AddVisual(v, false, None);
+                    }
+                }
                 let _ = t.dev.Commit();
             }
         }
@@ -98,6 +163,18 @@ impl Thumbs {
                 let _ = t.dev.Commit();
             }
         }
+    }
+    /// How many pictures are shown.
+    pub fn count(&self) -> usize {
+        self.shown.len()
+    }
+    /// Whether exactly these windows are shown already, in any order and place.
+    pub fn showing(&self, list: impl Iterator<Item = isize>) -> bool {
+        let mut a: Vec<isize> = self.shown.iter().map(|p| p.source).collect();
+        let mut b: Vec<isize> = list.collect();
+        a.sort_unstable();
+        b.sort_unstable();
+        !a.is_empty() && a == b
     }
     fn drop_pic(&self, p: Pic) {
         unsafe {
@@ -137,20 +214,77 @@ impl Thumbs {
                     let v = IUnknown::from_raw(v);
                     if let Ok(page) = place(t, &v, q, k, (w, h), radius) {
                         let _ = DwmUnregisterThumbnail(plain);
-                        return Some(Pic { source: src, at, fills: q, k, id, page: Some(page) });
+                        return Some(Pic { source: src, at, fills: q, k, id, page: Some(page), size: (w, h), moving: None });
                     }
                     let _ = DwmUnregisterThumbnail(id);
                 }
             }
-            let p = Pic { source: src, at, fills: q, k, id: plain, page: None };
+            let p = Pic { source: src, at, fills: q, k, id: plain, page: None, size: (w, h), moving: None };
             p.put();
             Some(p)
         }
+    }
+    /// Turn, lean and move a picture to `s`, on the spring if there is one.
+    fn turned(&self, mut p: Pic, s: &Thumb, spring: Option<Spring>, now: Instant) -> Pic {
+        let (Some(page), Some(t)) = (p.page.clone(), &self.tree) else {
+            return p.moved(s.at);
+        };
+        let (w, h) = p.size;
+        let k = (s.at.w / w).min(s.at.h / h).min(1.0);
+        let goal = [s.at.cx(), s.at.cy(), k, s.tilt.lean.to_degrees(), s.tilt.turn.to_degrees(), s.tilt.fade];
+        // SAFETY: COM calls on the device, the picture's own visual and transforms made here, all of this thread.
+        let r = unsafe {
+            (|| -> Result<()> {
+                if p.moving.is_none() {
+                    // From where it stands now.
+                    let from = [p.fills.cx(), p.fills.cy(), p.k, 0.0, 0.0, 1.0];
+                    p.moving = Some(Box::new(Moving::new(&t.dev, &page, (w, h), from)?));
+                }
+                let m = p.moving.as_mut().unwrap();
+                let dev: IDCompositionDevice2 = t.dev.cast()?;
+                let mut go = |i: usize| -> Result<Option<IDCompositionAnimation>> {
+                    let v0 = m.now[i].go(now, goal[i], spring);
+                    if m.now[i].settled(now) {
+                        return Ok(None);
+                    }
+                    let from = m.now[i].value(now);
+                    curve(&dev, from, v0, goal[i], m.now[i].spring).map(Some)
+                };
+                let anims: Vec<Option<IDCompositionAnimation>> = (0..6).map(&mut go).collect::<Result<_>>()?;
+                let set = |a: &Option<IDCompositionAnimation>, i: usize, f: &dyn Fn(&IDCompositionAnimation) -> Result<()>, g: &dyn Fn(f32) -> Result<()>| match a {
+                    Some(a) => f(a),
+                    None => g(goal[i]),
+                };
+                set(&anims[0], 0, &|a| m.place.SetOffsetX(a), &|v| m.place.SetOffsetX2(v))?;
+                set(&anims[1], 1, &|a| m.place.SetOffsetY(a), &|v| m.place.SetOffsetY2(v))?;
+                set(&anims[2], 2, &|a| m.scale.SetScaleX(a).and(m.scale.SetScaleY(a)), &|v| m.scale.SetScaleX2(v).and(m.scale.SetScaleY2(v)))?;
+                set(&anims[3], 3, &|a| m.lean.SetAngle(a), &|v| m.lean.SetAngle2(v))?;
+                set(&anims[4], 4, &|a| m.turn.SetAngle(a), &|v| m.turn.SetAngle2(v))?;
+                let page3: IDCompositionVisual3 = page.cast()?;
+                set(&anims[5], 5, &|a| page3.SetOpacity(a), &|v| page3.SetOpacity2(v))?;
+                m.far = s.tilt.lens.max(1.0);
+                m.lens.SetMatrix(&lens(m.far))?;
+                Ok(())
+            })()
+        };
+        if r.is_err() {
+            return p.moved(s.at);
+        }
+        p.k = k;
+        p.at = s.at;
+        p.fills = s.at.center(w * k, h * k);
+        p
     }
 }
 
 impl Pic {
     fn moved(mut self, at: Rect) -> Pic {
+        if self.moving.take().is_some() {
+            // Flat again: the plain transform below takes the place of the turned one.
+            self.fills = at.center(self.size.0 * self.k, self.size.1 * self.k);
+            self.fills = rect(self.fills.x.round(), self.fills.y.round(), self.fills.w, self.fills.h);
+            self.at = at;
+        }
         self.fills = self.fills.offset(at.x - self.at.x, at.y - self.at.y);
         self.at = at;
         self.put();
@@ -168,6 +302,89 @@ impl Pic {
                 }
             };
         }
+    }
+    /// Where it was last sent, to compare with a new one.
+    fn tilt(&self) -> Tilt {
+        match &self.moving {
+            Some(m) => Tilt { lean: m.now[3].target().to_radians(), turn: m.now[4].target().to_radians(), fade: m.now[5].target(), lens: m.far },
+            None => Tilt::FLAT,
+        }
+    }
+}
+
+impl Moving {
+    /// Middle of the picture to the origin, scale, lean, turn, perspective, then to its place.
+    fn new(dev: &IDCompositionDesktopDevice, page: &IDCompositionVisual2, (w, h): (f32, f32), from: [f32; 6]) -> Result<Moving> {
+        // SAFETY: COM calls that make transforms on this thread's device and give them to a visual of the same device.
+        unsafe {
+            let centre = dev.CreateTranslateTransform3D()?;
+            centre.SetOffsetX2(-w / 2.0)?;
+            centre.SetOffsetY2(-h / 2.0)?;
+            let scale = dev.CreateScaleTransform3D()?;
+            scale.SetScaleX2(from[2])?;
+            scale.SetScaleY2(from[2])?;
+            let lean = dev.CreateRotateTransform3D()?;
+            lean.SetAxisX2(0.0)?;
+            lean.SetAxisY2(0.0)?;
+            lean.SetAxisZ2(1.0)?;
+            lean.SetAngle2(from[3])?;
+            let turn = dev.CreateRotateTransform3D()?;
+            turn.SetAxisX2(0.0)?;
+            turn.SetAxisY2(1.0)?;
+            turn.SetAxisZ2(0.0)?;
+            turn.SetAngle2(from[4])?;
+            let lens_t = dev.CreateMatrixTransform3D()?;
+            lens_t.SetMatrix(&lens(1000.0))?;
+            let place = dev.CreateTranslateTransform3D()?;
+            place.SetOffsetX2(from[0])?;
+            place.SetOffsetY2(from[1])?;
+            let parts: [Option<IDCompositionTransform3D>; 6] = [Some(centre.cast()?), Some(scale.cast()?), Some(lean.cast()?), Some(turn.cast()?), Some(lens_t.cast()?), Some(place.cast()?)];
+            let group = dev.cast::<IDCompositionDevice2>()?.CreateTransform3DGroup(&parts)?;
+            page.cast::<IDCompositionVisual3>()?.SetTransform(&group)?;
+            let now = from.map(Animated::new);
+            Ok(Moving { now, far: 1000.0, scale, lean, turn, lens: lens_t, place })
+        }
+    }
+}
+
+/// Where the corners of a picture of `size` end up when it is fitted in `at` and stands as `tilt`: the same steps as
+/// the compositor's transform, for still pictures of a view. Top left, top right, bottom right, bottom left.
+pub fn corners(at: Rect, tilt: Tilt, size: (f32, f32)) -> [(f32, f32); 4] {
+    let k = (at.w / size.0).min(at.h / size.1).min(1.0);
+    let (hw, hh) = (size.0 * k / 2.0, size.1 * k / 2.0);
+    let (ls, lc) = tilt.lean.sin_cos();
+    let (ts, tc) = tilt.turn.sin_cos();
+    [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)].map(|(x, y)| {
+        let (x, y) = (x * lc - y * ls, x * ls + y * lc);
+        let w = 1.0 + x * ts / tilt.lens.max(1.0);
+        (at.cx() + x * tc / w, at.cy() + y / w)
+    })
+}
+
+/// Perspective seen from `d` pixels in front of the middle.
+fn lens(d: f32) -> Matrix4x4 {
+    Matrix4x4 { M11: 1.0, M12: 0.0, M13: 0.0, M14: 0.0, M21: 0.0, M22: 1.0, M23: 0.0, M24: 0.0, M31: 0.0, M32: 0.0, M33: 1.0, M34: -1.0 / d, M41: 0.0, M42: 0.0, M43: 0.0, M44: 1.0 }
+}
+
+/// The spring from `from` (moving at `v0`) to `to`, as joined cubic pieces the compositor plays by itself.
+fn curve(dev: &IDCompositionDevice2, from: f32, v0: f32, to: f32, spring: Spring) -> Result<IDCompositionAnimation> {
+    const PIECES: usize = 12;
+    let end = spring.settle(0.0005).clamp(0.05, 2.0);
+    let dt = end / PIECES as f32;
+    // SAFETY: an animation made and filled here; the segments are added in increasing time as required.
+    unsafe {
+        let a = dev.CreateAnimation()?;
+        for i in 0..PIECES {
+            let t0 = i as f32 * dt;
+            let (x0, u0) = spring.sample(from, v0, to, t0);
+            let (x1, u1) = spring.sample(from, v0, to, t0 + dt);
+            // Hermite: the piece matches the spring's place and speed at both ends.
+            let c2 = 3.0 * (x1 - x0) / (dt * dt) - (2.0 * u0 + u1) / dt;
+            let c3 = 2.0 * (x0 - x1) / (dt * dt * dt) + (u0 + u1) / (dt * dt);
+            a.AddCubic(t0 as f64, x0, u0, c2, c3)?;
+        }
+        a.End(end as f64, to)?;
+        Ok(a)
     }
 }
 

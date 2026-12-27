@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumb, Thumbs, Tilt};
 use smooth_core::config::{Edge, Island};
 use smooth_core::island::{Show, Side4};
 use smooth_core::{rect, Rect};
@@ -755,7 +755,7 @@ impl Overlay {
         if self.cargo.is_some() {
             self.thumbs_at = None;
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            self.thumbs.arrange(&list, 9.0 * self.scale, None);
         }
 
         let k = self.scale;
@@ -804,13 +804,21 @@ impl Overlay {
         if list.is_empty() {
             self.thumbs.clear();
             self.thumbs_at = None;
+        } else if self.thumbs_at.is_none() && self.thumbs.showing(list.iter().map(|s| s.source)) {
+            // The same windows in new places, as when another is chosen in the ring: they travel there now.
+            let glide = self.gliding().then(|| motion.panel()).flatten();
+            self.thumbs.arrange(&list, 9.0 * self.scale, glide);
         } else {
             self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
         }
     }
-    fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
+    fn wanted_pictures(&self) -> Vec<Thumb> {
         let k = self.scale;
-        [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
+        let surfaces = [&self.sheet, &self.pop, &self.cargo].into_iter().flatten();
+        surfaces.flat_map(|s| s.page.out.thumbs.iter().map(move |t| Thumb { source: t.source, at: px(t.at.offset(s.rect.x, s.rect.y), k), tilt: Tilt { lens: t.tilt.lens * k, ..t.tilt } })).collect()
+    }
+    fn gliding(&self) -> bool {
+        [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().any(|s| s.page.out.glide)
     }
 
     /// Take clicks exactly where there is glass.
@@ -942,6 +950,10 @@ impl Overlay {
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
+    }
+    /// How many live pictures of windows this screen shows, for the drills.
+    pub fn pictures_shown(&self) -> usize {
+        self.thumbs.count()
     }
     /// How many visuals this screen holds, for the drills.
     pub fn visuals(&self) -> usize {
@@ -1232,7 +1244,7 @@ impl Overlay {
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            self.thumbs.arrange(&list, 9.0 * self.scale, None);
         }
         soon(self.thumbs_at);
         let panels = &self.panels;
