@@ -127,14 +127,38 @@ pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
 }
 pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {
     unsafe {
+        let s = wic()?.CreateStream()?;
+        s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)?;
+        png_into(&s.cast()?, p)
+    }
+}
+/// A PNG file in memory, for what must not reach the disk unsealed.
+pub fn encode_png(p: &Pixels) -> Result<Vec<u8>> {
+    // SAFETY: the stream is ours and lives in memory; its block is locked only while it is copied.
+    unsafe {
+        use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, GetHGlobalFromStream};
+        let s = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
+        png_into(&s, p)?;
+        let g = GetHGlobalFromStream(&s)?;
+        let mut size = 0u64;
+        s.Seek(0, STREAM_SEEK_CUR, Some(&mut size))?;
+        let at = windows::Win32::System::Memory::GlobalLock(g) as *const u8;
+        if at.is_null() {
+            return Err(E_FAIL.into());
+        }
+        let v = std::slice::from_raw_parts(at, size as usize).to_vec();
+        let _ = windows::Win32::System::Memory::GlobalUnlock(g);
+        Ok(v)
+    }
+}
+fn png_into(s: &IStream, p: &Pixels) -> Result<()> {
+    unsafe {
         let f = wic()?;
         let bmp = f.CreateBitmapFromMemory(p.w, p.h, &GUID_WICPixelFormat32bppPBGRA, p.w * 4, &p.bgra)?;
         let c = f.CreateFormatConverter()?;
         c.Initialize(&bmp, &GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, None, 0.0, WICBitmapPaletteTypeCustom)?;
-        let s = f.CreateStream()?;
-        s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)?;
         let e = f.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null())?;
-        e.Initialize(&s, WICBitmapEncoderNoCache)?;
+        e.Initialize(s, WICBitmapEncoderNoCache)?;
         let mut fr = None;
         e.CreateNewFrame(&mut fr, std::ptr::null_mut())?;
         let fr = fr.ok_or(Error::from(E_FAIL))?;
@@ -324,6 +348,14 @@ mod tests {
         let t = trim(p);
         assert_eq!((t.w, t.h), (16, 16));
         assert_eq!(t.bgra.as_chunks::<4>().0.iter().filter(|q| q[3] == 255).count(), 8 * 16);
+    }
+    #[test]
+    fn a_png_made_in_memory_reads_back() {
+        let _com = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let p = Pixels { w: 3, h: 2, bgra: [[10, 20, 30, 255]; 6].concat() };
+        let b = encode_png(&p).unwrap();
+        assert!(b.starts_with(&[0x89, b'P', b'N', b'G']));
+        assert_eq!(decode(&b, 0).unwrap(), p);
     }
     #[test]
     fn blur_keeps_brightness() {

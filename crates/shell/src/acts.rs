@@ -102,6 +102,8 @@ impl App {
             | Act::AddVideo
             | Act::RuleFromFile
             | Act::DotIgnoreFromFile
+            | Act::ClipIgnoreFromFile
+            | Act::StashWipe
             | Act::Restoring(_)
             | Act::Record(_)
             | Act::ClearKey(_)
@@ -479,6 +481,8 @@ impl App {
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
             Act::Url(u) => {
+                // A picture of the history opens from a plain copy that goes again after a while.
+                let Some(u) = self.plain(&u, crate::clips::EDITING) else { return };
                 self.expect();
                 self.close(false);
                 let shot = u.starts_with("ms-screenclip:");
@@ -490,6 +494,8 @@ impl App {
                     util::open(&u);
                 });
             }
+            // A picture of the history is sealed: it is saved in Pictures as a plain copy, and shown there.
+            Act::Reveal(p) if smooth_core::vault::is_sealed(&p) => self.save_picture(&p),
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);

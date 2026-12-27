@@ -178,14 +178,57 @@ pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
     TAKERS.iter().any(|t| p.starts_with(t)) || HELPERS.contains(&p) && keys.is_some_and(|s| s <= 60)
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+/// What the clipboard says about a copy besides its contents. Password managers and other programs
+/// mark what must not be kept; Windows' own history goes by the same marks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Marks {
+    /// `ExcludeClipboardContentFromMonitorProcessing` is there.
+    pub exclude: bool,
+    /// The older `Clipboard Viewer Ignore` is there.
+    pub viewer_ignore: bool,
+    /// The bytes of `CanIncludeInClipboardHistory`, if it is there: a DWORD, 0 means no.
+    pub history: Option<Vec<u8>>,
+    /// The bytes of `CanUploadToCloudClipboard`, the same way. Not a reason on its own: the
+    /// clipboard history of Windows keeps such copies too.
+    pub cloud: Option<Vec<u8>>,
+}
+
+/// Must this copy be left alone? Anything marked is, and so is a mark that cannot be read: a
+/// program that bothered to say something did not mean "keep it".
+pub fn private(m: &Marks) -> bool {
+    let no = |b: &Option<Vec<u8>>| b.as_ref().is_some_and(|b| b.len() < 4 || u32::from_le_bytes([b[0], b[1], b[2], b[3]]) == 0);
+    m.exclude || m.viewer_ignore || no(&m.history)
+}
+
+/// How many are kept, not counting pinned ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub pictures: usize,
+    pub others: usize,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Limits { pictures: 60, others: 150 }
+    }
+}
+impl Limits {
+    /// From the setting: pictures get two fifths of it.
+    pub fn of(count: u32) -> Limits {
+        let others = (count as usize).clamp(10, 1000);
+        Limits { pictures: (others * 2 / 5).max(4), others }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stash {
     pub items: Vec<StashItem>,
     next: u64,
+    #[serde(skip)]
+    pub limits: Limits,
 }
 
 impl Stash {
-    /// How many are kept, not counting pinned ones: pictures, and everything else.
+    /// How many are kept by default, not counting pinned ones: pictures, and everything else.
     pub const PICTURES: usize = 60;
     pub const OTHERS: usize = 150;
     /// How much all of them may take.
@@ -211,7 +254,7 @@ impl Stash {
     }
     /// Let go of the oldest ones of a kind while there are too many. The newest always stays.
     fn trim(&mut self, image: bool) -> Vec<String> {
-        let (most, bytes) = if image { (Self::PICTURES, Self::PICTURE_BYTES) } else { (Self::OTHERS, Self::TEXT_BYTES) };
+        let (most, bytes) = if image { (self.limits.pictures, Self::PICTURE_BYTES) } else { (self.limits.others, Self::TEXT_BYTES) };
         let mut gone = vec![];
         loop {
             let of: Vec<usize> = (0..self.items.len()).filter(|&i| !self.items[i].pinned && self.items[i].is_image() == image).collect();
@@ -229,6 +272,42 @@ impl Stash {
         let (gone, keep) = std::mem::take(&mut self.items).into_iter().partition(|i| i.id == id);
         self.items = keep;
         images(&gone)
+    }
+    /// New limits; what no longer fits falls out. Returns image files that fell out.
+    pub fn limit(&mut self, l: Limits) -> Vec<String> {
+        self.limits = l;
+        let mut gone = self.trim(true);
+        gone.extend(self.trim(false));
+        gone
+    }
+    /// Forget what is older than so many days, pinned ones aside; 0 days keeps everything.
+    pub fn expire(&mut self, now: i64, days: u32) -> Vec<String> {
+        if days == 0 {
+            return vec![];
+        }
+        let oldest = now - days as i64 * 86_400;
+        let (keep, gone) = std::mem::take(&mut self.items).into_iter().partition(|i| i.pinned || i.at >= oldest);
+        self.items = keep;
+        images(&gone)
+    }
+    /// Everything, pinned ones too.
+    pub fn clear_all(&mut self) -> Vec<String> {
+        images(&std::mem::take(&mut self.items))
+    }
+    /// Every picture file it refers to.
+    pub fn pictures(&self) -> Vec<String> {
+        images(&self.items)
+    }
+    /// The newest texts, for the phone page. Codes from messages are not among them.
+    pub fn texts(&self, n: usize) -> Vec<&str> {
+        self.items
+            .iter()
+            .filter_map(|i| match &i.kind {
+                StashKind::Text(t) => Some(t.as_str()),
+                _ => None,
+            })
+            .take(n)
+            .collect()
     }
     /// Pinned things survive.
     pub fn clear(&mut self) -> Vec<String> {
@@ -375,6 +454,46 @@ mod tests {
         ] {
             assert_eq!(is_shot(program, keys), is, "{program}");
         }
+    }
+    #[test]
+    fn private_copies_are_never_kept() {
+        let dword = |v: u32| Some(v.to_le_bytes().to_vec());
+        assert!(!private(&Marks::default()), "an ordinary copy");
+        assert!(private(&Marks { exclude: true, ..Default::default() }), "password managers");
+        assert!(private(&Marks { viewer_ignore: true, ..Default::default() }));
+        assert!(private(&Marks { history: dword(0), ..Default::default() }), "not for the history");
+        assert!(!private(&Marks { history: dword(1), ..Default::default() }));
+        // 256 starts with a zero byte and still means yes.
+        assert!(!private(&Marks { history: dword(256), ..Default::default() }));
+        assert!(private(&Marks { history: Some(vec![]), ..Default::default() }), "a mark that cannot be read");
+        assert!(private(&Marks { history: Some(vec![1]), ..Default::default() }));
+        assert!(!private(&Marks { cloud: dword(0), ..Default::default() }), "only the cloud is refused");
+        assert!(private(&Marks { exclude: true, history: dword(1), ..Default::default() }));
+    }
+    #[test]
+    fn limits_age_and_clearing() {
+        let mut s = Stash::default();
+        for i in 0..40 {
+            s.push(text(&i.to_string()), 1000 + i, None);
+        }
+        s.items[39].pinned = true;
+        assert!(s.limit(Limits::of(10)).is_empty());
+        assert_eq!(s.items.len(), 11, "ten and the pinned one");
+        assert_eq!(Limits::of(150), Limits::default());
+        assert_eq!(Limits::of(0).others, 10);
+        let mut s = Stash::default();
+        s.push(image("old"), 0, Some(SHOT));
+        s.push(text("old"), 10, None);
+        s.push(text("kept"), 0, None);
+        s.items[0].pinned = true;
+        s.push(text("new"), 86_400 * 3, None);
+        assert!(s.expire(86_400 * 3, 0).is_empty());
+        assert_eq!(s.expire(86_400 * 3 + 5, 2), ["old.png"]);
+        assert_eq!(s.items.iter().map(|i| i.line()).collect::<Vec<_>>(), ["new", "kept"]);
+        assert_eq!(s.texts(5), ["new", "kept"]);
+        s.push(image("p"), 9, None);
+        assert_eq!(s.clear_all(), ["p.png"]);
+        assert!(s.items.is_empty());
     }
     #[test]
     fn reads_what_older_versions_wrote() {

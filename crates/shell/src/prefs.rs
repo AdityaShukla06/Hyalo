@@ -57,6 +57,18 @@ impl App {
                     }
                 });
             }
+            Act::ClipIgnoreFromFile => {
+                let link = self.link.clone();
+                smooth_platform::util::thread("pick", move || {
+                    if let Some(p) = crate::pick::program() {
+                        link.send(Msg::ClipIgnore(p));
+                    }
+                });
+            }
+            Act::StashWipe => {
+                self.stash_wipe();
+                self.dirty |= topic::VIEW;
+            }
             Act::DotIgnoreFromFile => {
                 let link = self.link.clone();
                 smooth_platform::util::thread("pick", move || {

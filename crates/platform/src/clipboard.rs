@@ -112,13 +112,8 @@ pub fn read_changed(owner: isize, last: &mut u32) -> Option<Clip> {
 fn read_open() -> Option<Clip> {
     unsafe {
         let has = |f: u32| IsClipboardFormatAvailable(f).is_ok();
-        for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")] {
-            if has(RegisterClipboardFormatW(name)) {
-                return None;
-            }
-        }
-        let history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
-        if has(history) && bytes(history).is_some_and(|b| b.first() == Some(&0)) {
+        // What a password manager marks as private is never read further (`stash::private`).
+        if smooth_core::stash::private(&marks()) {
             return None;
         }
         if has(CF_HDROP.0 as u32) {
@@ -137,6 +132,25 @@ fn read_open() -> Option<Clip> {
             return dib(&bytes(CF_DIB.0 as u32)?).map(Clip::Image);
         }
         None
+    }
+}
+
+/// The marks a copy carries. The clipboard must be open.
+fn marks() -> smooth_core::stash::Marks {
+    // SAFETY: only called with the clipboard open; the data is copied before it is closed.
+    unsafe {
+        let has = |f: u32| IsClipboardFormatAvailable(f).is_ok();
+        let format = |name: PCWSTR| RegisterClipboardFormatW(name);
+        let dword = |name: PCWSTR| {
+            let f = format(name);
+            has(f).then(|| bytes(f).unwrap_or_default())
+        };
+        smooth_core::stash::Marks {
+            exclude: has(format(w!("ExcludeClipboardContentFromMonitorProcessing"))),
+            viewer_ignore: has(format(w!("Clipboard Viewer Ignore"))),
+            history: dword(w!("CanIncludeInClipboardHistory")),
+            cloud: dword(w!("CanUploadToCloudClipboard")),
+        }
     }
 }
 

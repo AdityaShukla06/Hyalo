@@ -151,7 +151,21 @@ goes back to where it was before Start.
 
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
 of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
-picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
+picture, so the same one is never there twice. By default there is room for 60 pictures and 150 other things (pictures get two
+fifths of the chosen number); what is kept for good does not count. Things older than the chosen age go when something is copied
+or the list is opened, never by a timer.
+
+- **Sealed.** The list (`stash.sealed`) and every picture (`<name>.png.sealed`) are encrypted with DPAPI for the current Windows
+  account (`platform/secret.rs`, `core/vault.rs`); a mark at the start of each file keeps anything else from being taken for one.
+  Pictures are opened in memory only. A program that needs a file (a drag, the editor, "Open") gets a plain copy in
+  `%TEMP%\Hyalo-out`, which goes a minute after the drop (half an hour for an editor) and at every start and end.
+  "Save to Pictures" leaves a plain copy on purpose.
+- **Moving over.** A plain `stash.json` from an older version is moved once: every picture is sealed and read back, then the
+  list, and only when all of it reads back the same are the plain files removed. If anything fails, the plain list stays and is used.
+- **Private copies.** `stash::private` decides from the marks a copy carries: `ExcludeClipboardContentFromMonitorProcessing`,
+  `Clipboard Viewer Ignore`, or `CanIncludeInClipboardHistory` set to 0 (and a mark that cannot be read counts as private).
+  Programs on the ignore list are not read at all. With the history off nothing is read and the list is not even decrypted;
+  "Forget everything" deletes it either way.
 
 Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
 pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that

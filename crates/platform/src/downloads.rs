@@ -11,13 +11,24 @@ use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, INFINITE};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
-use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG};
+use windows::Win32::UI::Shell::{FOLDERID_Downloads, FOLDERID_Pictures, FOLDERID_Videos, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG};
 
 /// The Downloads folder as Windows knows it, also after it was moved.
 pub fn folder() -> Option<PathBuf> {
+    known(&FOLDERID_Downloads)
+}
+/// The Pictures folder, also after it was moved.
+pub fn pictures() -> Option<PathBuf> {
+    known(&FOLDERID_Pictures)
+}
+/// The Videos folder, also after it was moved.
+pub fn videos() -> Option<PathBuf> {
+    known(&FOLDERID_Videos)
+}
+fn known(id: &GUID) -> Option<PathBuf> {
     // SAFETY: Windows hands over a string that is ours to free.
     unsafe {
-        let p = SHGetKnownFolderPath(&FOLDERID_Downloads, KNOWN_FOLDER_FLAG(0), None).ok()?;
+        let p = SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None).ok()?;
         let s = p.to_string().ok();
         CoTaskMemFree(Some(p.0 as _));
         s.map(PathBuf::from)

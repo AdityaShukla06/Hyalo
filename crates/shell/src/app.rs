@@ -114,6 +114,8 @@ pub enum Tick {
     IsleOpen,
     /// The next thing a widget that can be seen shows: a second hand, or a source that is due.
     Widgets,
+    /// A plain copy of a sealed picture has had its time.
+    Exports,
 }
 
 struct TrayMenu {
@@ -168,7 +170,7 @@ pub struct Services {
     /// The Recycle Bin, watched while its widget is on the bar (T19).
     pub bin: Option<os::bin::Watch>,
     pub stats: Option<Sender<Option<bool>>>,
-    pub clips: Option<Sender<()>>,
+    pub clips: Option<Sender<jobs::Watch>>,
     pub loader: Loader,
 }
 
@@ -287,6 +289,10 @@ pub struct App {
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
     pub taking: Option<crate::clips::Taking>,
+    /// Plain copies of sealed pictures, made for another program, and when they go.
+    pub exports: Vec<(PathBuf, Instant)>,
+    /// The clipboard list has been read from its sealed file. While the history is off it is not.
+    pub stash_loaded: bool,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// The ordinary settings window, while it is open, and whether it should show its mark.
@@ -389,7 +395,12 @@ impl App {
         st.windows_apps = taskbar::apps_mode();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
-        st.stash = store::load(&file("stash.json"));
+        // Sealed for this account (`vault`); read only while the history is on.
+        let stash_loaded = st.cfg.feeds.clipboard;
+        if stash_loaded {
+            st.stash = crate::clips::load_stash(&st.cfg);
+        }
+        crate::clips::forget_exports_now();
         st.screen = store::load(&file("screen.json"));
         if st.cfg.notices.keep_history {
             st.history = store::load(&file("history.json"));
@@ -479,6 +490,8 @@ impl App {
             shots: Default::default(),
             sketch: None,
             taking: None,
+            exports: vec![],
+            stash_loaded,
             reveal: false,
             window: None,
             lyrics_win: None,
@@ -920,6 +933,7 @@ impl App {
             Tick::Clean if self.st.update.busy() => {}
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
+            Tick::Exports => self.tidy_exports(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
@@ -989,7 +1003,7 @@ impl App {
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
                 if let Some(c) = &self.to.clips {
-                    let _ = c.send(());
+                    let _ = c.send(jobs::Watch { ignore: self.st.cfg.clip.clone() });
                 }
                 // Only that something was copied, never what (P11). What Hyalo copies itself it says itself.
                 if self.st.cfg.notices.copied && os::clipboard::owner() != self.host {
@@ -1527,6 +1541,17 @@ impl App {
                     self.set(move |c| {
                         if !c.notices.dot_ignore.contains(&name) {
                             c.notices.dot_ignore.push(name);
+                        }
+                    });
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Msg::ClipIgnore(p) => {
+                let name = p.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+                if !name.is_empty() {
+                    self.set(move |c| {
+                        if !c.clip.ignore.contains(&name) {
+                            c.clip.ignore.push(name);
                         }
                     });
                     self.dirty |= topic::VIEW;
@@ -3145,7 +3170,11 @@ impl App {
         }
         if clips != self.to.clips.is_some() {
             self.to.clips = clips.then(|| jobs::clips(&self.link));
+            if clips {
+                self.stash_on();
+            }
         }
+        self.stash_rules();
         // "Copied" needs to hear of copies, but not to read them.
         let watch = clips || copied;
         if watch != self.clip_watch {
@@ -3216,8 +3245,9 @@ impl App {
         if u.own {
             ok &= store::save(&file("events.json"), &st.own).is_ok();
         }
-        if u.stash {
-            ok &= store::save(&file("stash.json"), &st.stash).is_ok();
+        // A list that was never read is never written over.
+        if u.stash && self.stash_loaded {
+            ok &= smooth_core::vault::save(&util::data_dir(), &os::secret::Dpapi, &st.stash).is_ok();
         }
         if u.screen {
             ok &= store::save(&file("screen.json"), &st.screen).is_ok();
@@ -3252,6 +3282,7 @@ impl App {
     fn leave(&mut self) {
         self.live_quit();
         self.screen_time();
+        self.leave_clips();
         self.save();
         audio::stop_listening();
         keys::stop();

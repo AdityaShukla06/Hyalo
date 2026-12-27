@@ -124,7 +124,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | P7 | Screenshots and recordings go onto the shelf | partly | on | todo |
 | P8 | Send files to the phone and back with a QR code | new | off | todo |
 | P9 | Last copied texts on the phone page | new | off | todo |
-| P10 | Clipboard history, encrypted, with pins | partly, not encrypted yet | on | todo |
+| P10 | Clipboard history, encrypted, with pins | partly, not encrypted yet | on | done (feeds.clipboard, clip.count, clip.days, clip.pictures, clip.forget_at_exit, clip.ignore, clip.clear): list and pictures sealed with DPAPI, an old plain list moved over and read back first; private copies and ignored apps never read, checked live |
 | P11 | Say "Copied" for a moment | new | off | done (panels.copied) |
 
 ## Widgets (prompt 08), each for the open island (up to four) and the desktop

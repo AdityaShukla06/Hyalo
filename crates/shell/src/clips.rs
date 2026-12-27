@@ -15,7 +15,8 @@ use smooth_core::config::Island;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
+use smooth_core::stash::{is_shot, Limits, Picture, Sort, StashKind};
+use smooth_core::vault;
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, clipboard, keys, util, wins};
 use std::rc::Rc;
@@ -43,6 +44,8 @@ pub struct Taking {
     /// How fast it goes to the right, in pixels a second, and how far it leans for that.
     speed: f32,
     lean: f32,
+    /// The plain copy of a sealed picture that is on its way.
+    plain: Option<std::path::PathBuf>,
 }
 /// A picture that is about to fly into the pill, and from where.
 pub struct Flight {
@@ -59,6 +62,40 @@ const AGAIN: Duration = Duration::from_secs(5);
 const SNIPPING: &str = "Microsoft.ScreenSketch_";
 /// How many large pictures stay in memory while the list is open.
 const LARGE: usize = 12;
+/// How long a plain copy of a sealed picture stays: while it is dragged, after the drop, and while an
+/// editor has it.
+const DRAGGING: Duration = Duration::from_secs(600);
+const AFTER_DROP: Duration = Duration::from_secs(60);
+pub const EDITING: Duration = Duration::from_secs(1800);
+
+/// Read the list, moving a plain one of an older version over first.
+pub fn load_stash(cfg: &smooth_core::config::Config) -> smooth_core::stash::Stash {
+    let mut s = vault::load(&util::data_dir(), &smooth_platform::secret::Dpapi).stash();
+    s.limits = Limits::of(cfg.clip.count);
+    let _ = s.expire(util::now(), cfg.clip.days);
+    s
+}
+/// Plain copies left behind, also by a run before this one.
+pub fn forget_exports_now() {
+    let _ = std::fs::remove_dir_all(out_dir());
+}
+/// Is something of the history kept on this PC, read or not?
+pub fn stash_on_disk() -> bool {
+    [vault::LIST, "stash.json"].iter().any(|f| file(f).exists())
+}
+
+/// Where plain copies wait for the program they are for.
+fn out_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("{}-out", smooth_core::APP))
+}
+/// The bytes of a picture of the list, sealed or not.
+pub fn picture_bytes(p: &str) -> Option<Vec<u8>> {
+    if vault::is_sealed(p) {
+        vault::read(std::path::Path::new(p), &smooth_platform::secret::Dpapi)
+    } else {
+        std::fs::read(p).ok()
+    }
+}
 
 impl App {
     /// Something was copied somewhere.
@@ -94,7 +131,8 @@ impl App {
         self.keep_as(k, None);
     }
     fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
-        let gone = self.st.stash.push(k, util::now(), p);
+        let mut gone = self.st.stash.push(k, util::now(), p);
+        gone.extend(self.st.stash.expire(util::now(), self.st.cfg.clip.days));
         self.forget_pictures(gone);
     }
     /// The list has changed, and these pictures are no longer in it.
@@ -146,6 +184,7 @@ impl App {
         self.dirty |= topic::LISTS;
     }
     pub fn open_clips(&mut self) {
+        self.stash_rules();
         self.st.drafts.insert(Field::Clips, TextBox::default());
         self.st.now = util::local_now();
         self.sort_clips(Sort::All);
@@ -234,7 +273,7 @@ impl App {
         let clip = match k {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Some(clipboard::Clip::Text(t.clone())),
             StashKind::Files(f) => Some(f.iter().filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files),
-            StashKind::Image(p) => std::fs::read(p).ok().map(clipboard::Clip::Png),
+            StashKind::Image(p) => picture_bytes(p).map(clipboard::Clip::Png),
         };
         match clip {
             Some(c) => clipboard::write(self.link_host(), &c),
@@ -371,6 +410,8 @@ impl App {
         aumid.starts_with(SNIPPING) && self.shots.recent(Instant::now())
     }
     pub fn draw_on(&mut self, path: String) {
+        // The editor gets a plain copy, which goes again after a while.
+        let Some(path) = self.plain(&path, EDITING) else { return };
         self.expect();
         self.close(false);
         self.drop_shot();
@@ -379,14 +420,123 @@ impl App {
         });
     }
 
+    // Plain copies of sealed pictures, for other programs.
+
+    /// The path another program can read: the file itself, or for a sealed picture a plain copy that is
+    /// removed again after `keep`. `None` when the picture cannot be read.
+    pub fn plain(&mut self, path: &str, keep: Duration) -> Option<String> {
+        if !vault::is_sealed(path) {
+            return Some(path.to_string());
+        }
+        let Some(bytes) = picture_bytes(path) else {
+            self.say(tr("It is no longer there"), tr("The file was moved or deleted"));
+            return None;
+        };
+        // In a folder named like the sealed one, so that the same picture is never there twice.
+        let own = std::path::Path::new(path).parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let to = out_dir().join(own).join(vault::plain_name(path));
+        std::fs::create_dir_all(to.parent()?).ok()?;
+        std::fs::write(&to, bytes).ok()?;
+        self.export_until(to.clone(), keep);
+        Some(to.to_string_lossy().into_owned())
+    }
+    fn export_until(&mut self, p: std::path::PathBuf, keep: Duration) {
+        let until = Instant::now() + keep;
+        self.exports.retain(|(x, _)| *x != p);
+        self.exports.push((p, until));
+        self.tidy_exports();
+    }
+    /// Remove plain copies whose time is up, and wait for the next one.
+    pub fn tidy_exports(&mut self) {
+        let now = Instant::now();
+        self.exports.retain(|(p, until)| {
+            if *until > now {
+                return true;
+            }
+            let _ = std::fs::remove_file(p);
+            if let Some(d) = p.parent() {
+                let _ = std::fs::remove_dir(d);
+            }
+            false
+        });
+        match self.exports.iter().map(|e| e.1).min() {
+            Some(next) => self.at(Tick::Exports, next),
+            None => self.cancel(Tick::Exports),
+        }
+    }
+    /// The end: plain copies go, and what is not pinned too if the user wants it forgotten.
+    pub fn leave_clips(&mut self) {
+        forget_exports_now();
+        self.exports.clear();
+        if self.stash_loaded && self.st.cfg.clip.forget_at_exit {
+            let gone = self.st.stash.clear();
+            self.forget_pictures(gone);
+        }
+    }
+    /// The history is switched on: its list is read now.
+    pub fn stash_on(&mut self) {
+        if !self.stash_loaded {
+            self.stash_loaded = true;
+            self.st.stash = load_stash(&self.st.cfg);
+            self.dirty |= topic::LISTS;
+        }
+    }
+    /// What the settings ask of the list now: how many, how old.
+    pub fn stash_rules(&mut self) {
+        if !self.stash_loaded {
+            return;
+        }
+        let c = &self.st.cfg.clip;
+        let mut gone = self.st.stash.limit(Limits::of(c.count));
+        gone.extend(self.st.stash.expire(util::now(), c.days));
+        if !gone.is_empty() {
+            self.forget_pictures(gone);
+        }
+    }
+    /// Forget everything of the history, pinned things too, and its files.
+    pub fn stash_wipe(&mut self) {
+        if !self.stash_loaded {
+            // Never read: read it now only to know which pictures go with it.
+            self.st.stash = load_stash(&self.st.cfg);
+        }
+        let gone = self.st.stash.clear_all();
+        self.forget_pictures(gone);
+        let _ = std::fs::remove_dir_all(file("stash"));
+        for f in [vault::LIST, "stash.json", "stash.bad", "stash.tmp"] {
+            let _ = std::fs::remove_file(file(f));
+        }
+        self.unsaved.stash = false;
+        self.stash_loaded = self.st.cfg.feeds.clipboard;
+        self.say(tr("Forgotten"), tr("Nothing copied is kept on this PC now"));
+    }
+    /// Save a plain copy where the user keeps pictures, and show it there.
+    pub fn save_picture(&mut self, path: &str) {
+        let Some(bytes) = picture_bytes(path) else { return self.say(tr("It is no longer there"), tr("The file was moved or deleted")) };
+        let Some(dir) = smooth_platform::downloads::pictures() else { return };
+        let name = vault::plain_name(path);
+        let to = smooth_core::names::free(&dir, name, |p| p.exists());
+        if std::fs::write(&to, bytes).is_ok() {
+            let p = to.to_string_lossy().into_owned();
+            util::thread("open", move || util::reveal(&p));
+        }
+    }
+
     // Dragging it into another program.
 
     pub fn take_out(&mut self, id: u64, scale: f32) {
         let Some(item) = self.st.stash.get(id).cloned() else { return };
+        let mut plain = None;
         let load = match &item.kind {
             StashKind::Text(t) | StashKind::Code { code: t, .. } => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),
-            StashKind::Image(p) => Load::Files(vec![p.clone()]),
+            // The other program gets a plain copy; it goes soon after the drop (`taken`).
+            StashKind::Image(p) => match self.plain(p, DRAGGING) {
+                Some(x) => {
+                    plain = (x != *p).then(|| x.clone().into());
+                    Load::Files(vec![x])
+                }
+                None => return,
+            },
         };
         // What hangs on the pointer: the picture, or a scrap with the text or the name on it.
         let face = item.face().and_then(|p| [BIG, "preview:"].iter().find_map(|k| self.st.icons.borrow().get(&format!("{k}{p}")).cloned().flatten()));
@@ -428,7 +578,7 @@ impl App {
             self.stop_flight();
             self.dirty |= topic::PILL;
         }
-        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0 });
+        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0, plain });
         self.aside();
         self.hang();
         if self.run.hands_off || !take::start(&self.link, load) {
@@ -471,6 +621,10 @@ impl App {
     /// It was let go of, over a program that took it or not.
     pub fn taken(&mut self, yes: bool) {
         let Some(t) = self.taking.take() else { return };
+        // The program that took a plain copy has read it by now, or has a copy of its own.
+        if let Some(p) = t.plain {
+            self.export_until(p, AFTER_DROP);
+        }
         self.cancel(Tick::Level);
         let shot = self.st.shot.filter(|s| s.id == t.id);
         // A screenshot nobody wanted returns to the pill.

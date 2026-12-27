@@ -293,6 +293,10 @@ pub enum Act {
     RuleFromFile,
     /// Pick a program that never lights the privacy dot.
     DotIgnoreFromFile,
+    /// Pick a program whose copies are never read.
+    ClipIgnoreFromFile,
+    /// Forget all the clipboard history kept, pinned things and files too.
+    StashWipe,
     /// Yes or no to the restore that was read.
     Restoring(bool),
     /// Wait for keys for a shortcut; `None` stops waiting.

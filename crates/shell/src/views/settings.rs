@@ -584,6 +584,17 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
                 );
             }
         }
+        "clip.ignore" => {
+            for id in &cfg.clip.ignore {
+                let k = id.clone();
+                l.button(&st.app_name(id), tr("What it copies is never read"), tr("Remove"), Act::Set(Rc::new(move |c| c.clip.ignore.retain(|x| *x != k))), &x);
+            }
+            l.button(title, desc, tr("Choose a file"), Act::ClipIgnoreFromFile, &x);
+        }
+        "clip.clear" => {
+            let x = Extra { why_not: (!crate::clips::stash_on_disk()).then(|| tr("Nothing is kept now.").to_string()), ..x };
+            l.button(title, desc, tr("Forget everything"), Act::StashWipe, &x);
+        }
         "mic.ignore" => {
             for id in &cfg.notices.dot_ignore {
                 let k = id.clone();

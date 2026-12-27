@@ -17,6 +17,11 @@ pub const BIG: &str = "big:";
 
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {
+    // A picture of the clipboard history is opened in memory only.
+    if let Some(p) = key.strip_prefix("preview:").or_else(|| key.strip_prefix(BIG)).filter(|p| smooth_core::vault::is_sealed(p)) {
+        let b = smooth_core::vault::read(std::path::Path::new(p), &smooth_platform::secret::Dpapi)?;
+        return image::decode(&b, if key.starts_with(BIG) { crate::jobs::BIG } else { 256 }).ok();
+    }
     if let Some(p) = key.strip_prefix("preview:") {
         return apps::preview(p, 256);
     }

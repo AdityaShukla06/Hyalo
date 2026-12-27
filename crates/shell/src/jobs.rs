@@ -92,6 +92,8 @@ pub enum Msg {
     RuleApp(String),
     /// A program file that never lights the privacy dot.
     DotIgnore(String),
+    /// A program file whose copies are never read.
+    ClipIgnore(String),
     /// Something a widget asked for.
     Gadget(crate::gadgets::Got),
     /// Followers on GitHub (T19).
@@ -162,28 +164,41 @@ pub struct Copied {
     pub small: Option<Pixels>,
 }
 
+/// What the clipboard thread is to leave alone, sent with every change.
+pub struct Watch {
+    pub ignore: smooth_core::config::ClipCfg,
+}
+
 /// Reads what was copied, when told that something was. Programs may take their time to hand it over,
 /// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
-    let (tx, rx) = channel::<()>();
+pub fn clips(link: &Link) -> Sender<Watch> {
+    let (tx, rx) = channel::<Watch>();
     let link = link.clone();
     thread("clipboard", move || {
         let mut sequence = 0;
-        while rx.recv().is_ok() {
+        while let Ok(mut w) = rx.recv() {
             // Of several in a row only the last is still there.
-            while rx.try_recv().is_ok() {}
+            while let Ok(later) = rx.try_recv() {
+                w = later;
+            }
             // What we copied ourselves is already where it belongs.
             if os::clipboard::owner() == link.host {
                 continue;
             }
             // Asked first: the program may be gone once its picture has been read.
             let from = os::clipboard::owner_program().unwrap_or_default();
+            // A program on the list is not even read.
+            if w.ignore.ignores(&from) {
+                continue;
+            }
             let plain = |kind| Some(Copied { kind, picture: None, small: None });
+            let pictures = w.ignore.pictures;
             let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
-                os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
-                os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
+                os::clipboard::Clip::Image(p) if pictures => keep_picture(&p, None, &from),
+                os::clipboard::Clip::Png(b) if pictures => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
+                os::clipboard::Clip::Image(_) | os::clipboard::Clip::Png(_) => None,
             });
             if let Some(c) = c {
                 link.send(Msg::Copied(c));
@@ -194,33 +209,40 @@ pub fn clips(link: &Link) -> Sender<()> {
 }
 /// The longer side of a picture that is looked at closely.
 pub const BIG: u32 = 720;
-/// Save a picture that was copied. It gets a name that says something wherever it is dragged to, in a
-/// folder of its own.
+/// Save a picture that was copied, sealed for this account (`vault`). It gets a name that says something
+/// wherever it is dragged to, in a folder of its own.
 fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
+    use smooth_core::vault::{self, SEALED};
     let shot = is_shot(from, os::keys::since_snip());
     let dir = data_dir().join("stash");
     // The same picture gets the same name, so copying it twice keeps it once.
     let sum = p.bgra.as_chunks::<8>().0.iter().fold(p.w as u64 * 31 + p.h as u64, |h, c| (h.rotate_left(5) ^ u64::from_le_bytes(*c)).wrapping_mul(0x517c_c1b7_2722_0a95));
     let own = dir.join(format!("{sum:016x}"));
-    // Versions before 0.4 had no folders.
-    let old = own.with_extension("png");
-    let there = || std::fs::read_dir(&own).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png"));
-    let path = match Some(old).filter(|o| o.exists()).or_else(there) {
-        Some(p) => p,
+    let there = || std::fs::read_dir(&own).ok()?.flatten().map(|e| e.path()).find(|p| vault::is_sealed(&p.to_string_lossy()));
+    let (path, bytes) = match there() {
+        Some(p) => {
+            let n = p.metadata().map_or(0, |m| m.len());
+            (p, n)
+        }
         None => {
             std::fs::create_dir_all(&own).ok()?;
             let what = if shot { tr("Screenshot") } else { tr("Picture") };
-            let path = own.join(format!("{what} {}.png", date::stamp(os::util::local_now())));
-            match png {
-                Some(b) => smooth_core::store::write_atomic(&path, b).ok()?,
-                None => os::image::save_png(&path, p).ok()?,
-            }
-            path
+            let path = own.join(format!("{what} {}.png{SEALED}", date::stamp(os::util::local_now())));
+            let made;
+            let b = match png {
+                Some(b) => b,
+                None => {
+                    made = os::image::encode_png(p).ok()?;
+                    &made
+                }
+            };
+            vault::write(&path, &os::secret::Dpapi, b).ok()?;
+            (path, b.len() as u64)
         }
     };
     let k = (BIG as f32 / p.w.max(p.h) as f32).min(1.0);
     Some(Copied {
-        picture: Some(Picture { w: p.w, h: p.h, bytes: path.metadata().map_or(0, |m| m.len()), shot }),
+        picture: Some(Picture { w: p.w, h: p.h, bytes, shot }),
         small: shot.then(|| p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32)),
         kind: StashKind::Image(path.to_string_lossy().into_owned()),
     })

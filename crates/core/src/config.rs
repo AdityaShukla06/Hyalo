@@ -274,6 +274,9 @@ pub struct Config {
     pub music: Music,
     pub mic: Mic,
     pub widgets: crate::widgets::WidgetsCfg,
+    pub clip: ClipCfg,
+    pub shelf: ShelfCfg,
+    pub phone: PhoneCfg,
     /// Shortcut id → keys, such as `win+shift+s`. Empty means cleared; missing means the default.
     pub keys: BTreeMap<String, String>,
     /// Settings of the registry that have no field of their own yet, by id.
@@ -949,6 +952,65 @@ impl Default for Games {
         Self { step_aside: true, exes: vec![] }
     }
 }
+/// What the clipboard history keeps (P10). Whether it keeps anything at all is `feeds.clipboard`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipCfg {
+    /// How many things besides pictures; pictures get two fifths of it. Pinned ones do not count.
+    pub count: u32,
+    /// Days before a thing is forgotten; 0 keeps it until it falls out.
+    pub days: u32,
+    pub pictures: bool,
+    /// Everything not pinned is forgotten when Hyalo ends.
+    pub forget_at_exit: bool,
+    /// Program files, such as `keepass.exe`, whose copies are never read.
+    pub ignore: Vec<String>,
+}
+impl Default for ClipCfg {
+    fn default() -> Self {
+        Self { count: 150, days: 0, pictures: true, forget_at_exit: false, ignore: vec![] }
+    }
+}
+impl ClipCfg {
+    /// Copies of this program are not read. `program` is a path or a file name.
+    pub fn ignores(&self, program: &str) -> bool {
+        let name = program.rsplit(['\\', '/']).next().unwrap_or("").to_lowercase();
+        !name.is_empty() && self.ignore.iter().any(|i| i.to_lowercase() == name)
+    }
+}
+
+/// Files kept on the island (P6, P7).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ShelfCfg {
+    pub on: bool,
+    /// What is on the shelf is still there after Hyalo starts again.
+    pub keep: bool,
+    /// New screenshots and screen recordings that Windows saves land on the shelf.
+    pub shots: bool,
+}
+impl Default for ShelfCfg {
+    fn default() -> Self {
+        Self { on: true, keep: true, shots: true }
+    }
+}
+
+/// Sending files to the phone and back over the own network (P8, P9).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PhoneCfg {
+    pub on: bool,
+    /// The last copied texts on the phone page.
+    pub texts: bool,
+    /// The largest file the phone may send, in megabytes.
+    pub max_mb: u32,
+}
+impl Default for PhoneCfg {
+    fn default() -> Self {
+        Self { on: false, texts: false, max_mb: 4096 }
+    }
+}
+
 impl Default for Feeds {
     fn default() -> Self {
         Self { github: String::new(), calendars: vec![], clipboard: true }
@@ -1007,6 +1069,9 @@ impl Config {
             music: section(&t, "music"),
             mic: section(&t, "mic"),
             widgets: section(&t, "widgets"),
+            clip: section(&t, "clip"),
+            shelf: section(&t, "shelf"),
+            phone: section(&t, "phone"),
             keys: section(&t, "keys"),
             more: section(&t, "more"),
         };

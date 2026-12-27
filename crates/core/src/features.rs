@@ -1282,12 +1282,44 @@ pub static ALL: &[Feature] = &[
     f("alerts.reveal_apps", Panels, "Notifications", "What each app shows", "For an app that has sent something: who and what, only who, or only that a message came.")
         .list()
         .needs(&["alerts.in_pill"]),
-    f("feeds.clipboard", Panels, "Clipboard", "Remember what I copy", "Keeps what you copy, with pictures, on this PC. Passwords from password managers are always skipped.")
+    f(
+        "feeds.clipboard",
+        Panels,
+        "Clipboard",
+        "Remember what I copy",
+        "Keeps what you copy, with pictures, encrypted for your Windows account on this PC. Copies that apps mark as private, such as passwords, are never kept.",
+    )
+    .switch(true)
+    .io(b!(feeds.clipboard))
+    .feature()
+    .parity(&["P10"])
+    .words("history clipboard encrypted"),
+    f("clip.count", Panels, "Clipboard", "How many to keep", "Texts, links and files kept before the oldest go. Pictures get two fifths of this. Pinned things do not count.")
+        .slider(10.0, 500.0, 10.0, "", 150.0)
+        .io((|c: &Config| Value::Num(c.clip.count as f32), |c: &mut Config, v: &Value| if let Value::Num(x) = v { c.clip.count = x.round() as u32 }))
+        .needs(&["feeds.clipboard"])
+        .words("history limit number"),
+    f("clip.days", Panels, "Clipboard", "How long to keep", "Things older than this are forgotten. Pinned things stay.")
+        .choice(&[("0", "Until they fall out"), ("1", "A day"), ("7", "A week"), ("30", "A month")], "0")
+        .io(n!(clip.days))
+        .needs(&["feeds.clipboard"])
+        .words("history age expire"),
+    f("clip.pictures", Panels, "Clipboard", "Keep pictures", "Copied pictures and screenshots are kept too. Off, only texts, links and files are.")
         .switch(true)
-        .io(b!(feeds.clipboard))
-        .feature()
-        .parity(&["P10"])
-        .words("history clipboard"),
+        .io(b!(clip.pictures))
+        .needs(&["feeds.clipboard"])
+        .words("images screenshots"),
+    f("clip.forget_at_exit", Panels, "Clipboard", "Forget when Hyalo ends", "Everything that is not pinned is forgotten when Hyalo ends or Windows shuts down.")
+        .switch(false)
+        .io(b!(clip.forget_at_exit))
+        .needs(&["feeds.clipboard"])
+        .words("history exit quit"),
+    f("clip.ignore", Panels, "Clipboard", "Apps to ignore", "What these programs copy is never read, whatever they mark it as.").list().io(l!(clip.ignore)).needs(&["feeds.clipboard"]).words("exclude password manager"),
+    f("clip.clear", Panels, "Clipboard", "Forget everything", "Deletes all that the history kept, pinned things too. This also works while the history is switched off.").words("delete wipe clear history"),
+    f("panels.copied", Panels, "Clipboard", "Say Copied", "The island says Copied for a moment when you copy something. What you copied is not shown.")
+        .switch(false)
+        .io(b!(notices.copied))
+        .parity(&["P11"]),
     f("panels.clock_times", Panels, "Notifications", "Show the time", "Shows the time a notification came instead of how long ago.").switch(false).io(b!(notices.clock_times)).parity(&["P5"]),
     f("alerts.reveal", Panels, "Notifications", "What a notification shows", "Who sent it and what it says, only who sent it, or only that a message came. You can choose this for each app too.")
         .choice(&[("all", "Sender and message"), ("sender", "Sender only"), ("nothing", "Just \"New message\"")], "all")
@@ -1302,10 +1334,6 @@ pub static ALL: &[Feature] = &[
     f("panels.files", Panels, "Files", "Files tab", "Drop files on the island to keep them there, and drag them out again.").switch(true).feature().parity(&["P6"]).planned(),
     f("panels.phone", Panels, "Phone", "Send to the phone", "Send files to the phone and back with a QR code, over your own network.").switch(false).feature().parity(&["P8"]).planned(),
     f("panels.phone_texts", Panels, "Phone", "Copied texts on the phone", "The phone page also lists the texts you copied last.").switch(false).needs(&["panels.phone"]).parity(&["P9"]).planned(),
-    f("panels.copied", Panels, "Clipboard", "Say Copied", "The island says Copied for a moment when you copy something. What you copied is not shown.")
-        .switch(false)
-        .io(b!(notices.copied))
-        .parity(&["P11"]),
     // Widgets.
     f("widgets.gallery", Widgets, "Gallery", "All widgets", "Put a widget on the island card (up to four) or on the desktop. Each copy has its own options.").words("add widget desktop island"),
     f("widgets.arrange", Widgets, "On the desktop", "Arrange", "Shows a light grid over the desktop. Widgets snap to it, to the edges and to each other, and each move can be undone.").words("move grid snap layout"),
