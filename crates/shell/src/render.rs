@@ -886,6 +886,12 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
             None => {
                 let grown = (scene == 2).then(|| (Island::Pill, views::size(st, sh, ctx, &What::Home)));
                 let all = layout::islands(st, sh, &mut ctx, grown);
+                let parts: Vec<Rect> = all.iter().filter(|(i, _)| !(*i == Island::Pill && st.alone()) && grown.is_none_or(|g| g.0 != *i)).map(|p| p.1).collect();
+                let joined = layout::backing(st, ctx, &parts);
+                if let Some((r, radius)) = joined {
+                    let r = r.offset(0.0, h - ctx.h);
+                    glass(p, st, &What::Island(Island::Apps), r, radius);
+                }
                 for (i, r) in all {
                     // On the bar alone, the island on its own is up at the top, out of the picture.
                     if scene == 0 && i == Island::Pill && st.alone() {
@@ -893,7 +899,10 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
                     }
                     let r = r.offset(0.0, h - ctx.h);
                     let what = if grown.is_some() && i == Island::Pill { What::Home } else { What::Island(i) };
-                    glass(p, st, &what, r, views::radius(st, &what, r.h));
+                    let bare = joined.is_some() && matches!(what, What::Island(_)) && !(i == Island::Pill && st.alone());
+                    if !bare {
+                        glass(p, st, &what, r, views::radius(st, &what, r.h));
+                    }
                     view(p, st, ctx, &what, r);
                 }
             }

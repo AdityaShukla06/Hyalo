@@ -13,8 +13,12 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub enum Key {
     /// The Windows key on its own.
     Win,
-    /// Win+1…9, counted from 0; with Shift: a new window.
+    /// Win+1…9 and Win+0, counted from 0 (Win+0 is 9); with Shift: a new window.
     App(usize, bool),
+    /// Win+N: the notifications.
+    Notes,
+    /// A shortcut that may change the keyboard language went to Windows: Win+Space, Alt+Shift or Ctrl+Shift.
+    Language,
     Quick,
     Tray,
     Search,
@@ -39,6 +43,8 @@ pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 /// Tell when a lock key is let go. Only looks, so it may run when nothing is taken over.
 pub static LOCKS: AtomicBool = AtomicBool::new(false);
+/// Tell when a shortcut for the keyboard language went by (T17). Only looks.
+pub static LANGUAGE: AtomicBool = AtomicBool::new(false);
 /// Shortcuts left to Windows although their group is on, because they were cleared or moved: in the
 /// order of `smooth_core::shortcuts::HOOKED`.
 pub static OFF: AtomicU32 = AtomicU32::new(0);
@@ -207,6 +213,8 @@ impl Machine {
                     0x56 if on.clips && on.has(6) && !self.shift => Some(Key::Clips),
                     _ if !on.win => None,
                     0x31..=0x39 if on.has(if self.shift { 2 } else { 1 }) => Some(Key::App(vk as usize - 0x31, self.shift)),
+                    0x30 if on.has(if self.shift { 2 } else { 1 }) => Some(Key::App(9, self.shift)),
+                    0x4E if !self.shift && on.has(8) => Some(Key::Notes),
                     0x41 if !self.shift && on.has(3) => Some(Key::Quick),
                     0x42 if !self.shift && on.has(4) => Some(Key::Tray),
                     // Win+Shift+S is a screenshot and stays with Windows.
@@ -224,6 +232,15 @@ impl Machine {
         }
         out
     }
+}
+
+/// Win+Space, Alt+Shift and Ctrl+Shift, as Windows uses them to change the keyboard language. Seen on the press of
+/// the second key; the key itself goes on to Windows.
+fn language_key(v: VIRTUAL_KEY, win: bool, alt: bool, shift: bool, ctrl: bool) -> bool {
+    let is_shift = matches!(v, VK_LSHIFT | VK_RSHIFT | VK_SHIFT);
+    let is_alt = matches!(v, VK_LMENU | VK_RMENU | VK_MENU);
+    let is_ctrl = matches!(v, VK_LCONTROL | VK_RCONTROL | VK_CONTROL);
+    v == VK_SPACE && win || is_shift && (alt || ctrl) || (is_alt || is_ctrl) && shift
 }
 
 thread_local! {
@@ -278,6 +295,11 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     if !down && LOCKS.load(Relaxed) && matches!(v, VK_CAPITAL | VK_NUMLOCK | VK_SCROLL) {
                         if let Some(p) = post.as_ref() {
                             p(Key::Lock(v.0));
+                        }
+                    }
+                    if down && LANGUAGE.load(Relaxed) && language_key(v, held(VK_LWIN) || held(VK_RWIN), held(VK_MENU), held(VK_SHIFT), held(VK_CONTROL)) {
+                        if let Some(p) = post.as_ref() {
+                            p(Key::Language);
                         }
                     }
                     let v = m.step(k.vkCode as u16, down, &on);
@@ -355,6 +377,26 @@ mod tests {
     use super::*;
     const ALL: On = On { win: true, alt_tab: true, volume: true, clips: true, switching: false, off: 0 };
 
+    #[test]
+    fn win_0_is_the_tenth_app_and_win_n_the_notifications() {
+        let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (0x30, true), (0x30, false), (LWIN, false)]);
+        assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::App(9, false)) });
+        let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (0x4E, true), (0x4E, false), (LWIN, false)]);
+        assert_eq!(v[1].key, Some(Key::Notes));
+        assert!(v[1].swallow);
+        // Cleared, Win+N goes to Windows.
+        let v = run(&mut Machine::default(), &On { off: 1 << 8, ..ALL }, &[(LWIN, true), (0x4E, true)]);
+        assert!(!v[1].swallow && v[1].key.is_none());
+    }
+    #[test]
+    fn the_shortcuts_for_the_keyboard_language_are_seen() {
+        assert!(language_key(VK_SPACE, true, false, false, false));
+        assert!(language_key(VK_LSHIFT, false, true, false, false));
+        assert!(language_key(VK_LMENU, false, false, true, false));
+        assert!(language_key(VK_RCONTROL, false, false, true, false));
+        assert!(!language_key(VK_SPACE, false, false, false, false));
+        assert!(!language_key(VK_LSHIFT, false, false, false, false));
+    }
     #[test]
     fn cleared_shortcuts_go_to_windows() {
         // Win alone cleared: Windows opens its own Start, and Win+3 still opens our third app.

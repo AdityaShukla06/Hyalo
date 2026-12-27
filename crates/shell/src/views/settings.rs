@@ -293,6 +293,8 @@ fn extra(st: &State, f: &Feature) -> Extra<'static> {
         x.why_not = Some(tr("Not built yet.").into());
     } else if let Some(n) = reg::blocked_by(&st.cfg, f.id) {
         x.why_not = Some(format!("{} “{}”.", tr("Needs"), tr(n.title)));
+    } else if let Some(why) = smooth_core::taskbar::why_not(&st.cfg, f.id) {
+        x.why_not = Some(tr(why).into());
     }
     if f.online {
         x.tags.push(tr("Uses internet"));

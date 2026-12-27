@@ -366,6 +366,7 @@ impl App {
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
+        st.windows_apps = taskbar::apps_mode();
         st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
@@ -786,7 +787,7 @@ impl App {
                 self.look_around();
                 // Only what can hide the bar needs the regular look; full screen is also told by window events.
                 let c = &self.st.cfg;
-                if c.bar.hide() != Hide::Never || self.hides_when_covered() || smooth_core::features::effective(c, "games.step_aside") {
+                if c.bar.hide() != Hide::Never || self.hides_when_covered() || self.side_hides() || smooth_core::features::effective(c, "games.step_aside") {
                     self.after(Tick::Look, 2000);
                 }
             }
@@ -957,6 +958,12 @@ impl App {
                 // SPI_SETDESKWALLPAPER
                 if what == 0x14 {
                     self.wallpaper();
+                }
+                // Explorer says "TraySettings" when its taskbar settings change; the word is not passed on, so look.
+                let apps = taskbar::apps_mode();
+                if apps != self.st.windows_apps {
+                    self.st.windows_apps = apps;
+                    self.dirty |= topic::APPS;
                 }
                 let look = util::system_look();
                 if look != self.st.look {
@@ -1564,8 +1571,11 @@ impl App {
         };
         all.into_iter().filter(|m| bar.contains(&m.id) || isle.contains(&m.id)).collect()
     }
-    /// The screens with the bar.
+    /// The screens with the bar. None while only the Windows taskbar is hidden (T22).
     fn bar_monitors(&self, all: &[util::Monitor]) -> Vec<isize> {
+        if self.windows_only() {
+            return vec![];
+        }
         match self.run.screens {
             0 if self.st.cfg.bar.all_screens => all.iter().map(|m| m.id).collect(),
             0 => all.iter().take(1).map(|m| m.id).collect(),
@@ -1666,7 +1676,10 @@ impl App {
         // Lock keys are only looked at, so they are told about in a trial too.
         let locks = self.st.cfg.notices.locks;
         keys::LOCKS.store(locks, Relaxed);
-        if !self.game && (on && (g.win_key || g.alt_tab || g.media_keys || clips) || locks) {
+        // The keyboard language on the bar looks after the usual shortcuts, also in a trial (T17).
+        let language = self.st.cfg.bar.order.contains(&Island::Lang) && !self.st.cfg.bar.minimal && !self.windows_only();
+        keys::LANGUAGE.store(language, Relaxed);
+        if !self.game && (on && (g.win_key || g.alt_tab || g.media_keys || clips) || locks || language) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1793,6 +1806,27 @@ impl App {
         }
     }
 
+    /// Only the Windows taskbar is hidden and none of ours is shown (T22). Needs the island on its own.
+    pub fn windows_only(&self) -> bool {
+        smooth_core::features::effective(&self.st.cfg, "bar.windows_only")
+    }
+    /// The bar hides by itself while the island stands upright on a side (T23).
+    fn side_hides(&self) -> bool {
+        use smooth_core::config::Spot;
+        smooth_core::features::effective(&self.st.cfg, "bar.side_hides") && matches!(self.st.cfg.island.position, Spot::SideLeft | Spot::SideRight)
+    }
+    /// Movements of the bar coming and going, at the speed chosen for it (T8).
+    fn bar_motion(&self) -> Motion {
+        use smooth_core::config::BarSpeed;
+        let mut m = self.motion;
+        match self.st.cfg.bar.speed {
+            BarSpeed::Normal => {}
+            BarSpeed::Slow => m.speed = Speed::Relaxed,
+            BarSpeed::Fast => m.speed = Speed::Snappy,
+            BarSpeed::Off => m.reduced = true,
+        }
+        m
+    }
     /// Step aside on screens where something covers everything; let go of the keys during games.
     pub fn look_around(&mut self) {
         let front = wins::foreground();
@@ -1904,7 +1938,7 @@ impl App {
             let full = self.covered.contains(&id);
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
-            let away = full || self.st.cfg.bar.hide() == Hide::Always || self.reached.contains(&id);
+            let away = full || self.st.cfg.bar.hide() == Hide::Always || self.reached.contains(&id) || self.side_hides();
             // It does not leave from under the pointer, except for something that is full screen.
             if away && !full && s.side == Side::Here && self.revealed.is_none() && self.near(s) {
                 self.revealed = Some(id);
@@ -1932,7 +1966,8 @@ impl App {
             });
             if s.side != side {
                 let from = self.along(&self.screens[n]);
-                self.screens[n].step_aside(&self.st, self.motion, side, from);
+                let motion = self.bar_motion();
+                self.screens[n].step_aside(&self.st, motion, side, from);
                 self.dirty |= topic::CLOCK;
             }
             let input = self.screens[n].input;
@@ -2693,7 +2728,8 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        if was.general.scale != now.general.scale || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens {
+        let only = |c: &Config| smooth_core::features::effective(c, "bar.windows_only");
+        if was.general.scale != now.general.scale || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens || only(&was) != only(&now) {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.
@@ -2720,7 +2756,7 @@ impl App {
             self.dirty = topic::ALL;
             self.after(Tick::Look, 0);
         }
-        if was.bar.hide() != now.bar.hide() || was.bar.solid() != now.bar.solid() || was.games.step_aside != now.games.step_aside {
+        if was.bar.hide() != now.bar.hide() || was.bar.solid() != now.bar.solid() || was.bar.side_hides != now.bar.side_hides || was.games.step_aside != now.games.step_aside {
             self.after(Tick::Look, 0);
         }
         if g(&was) != g(&now) {
@@ -2770,7 +2806,7 @@ impl App {
         if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
             crate::search::pins_changed(&mut self.st);
         }
-        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
+        if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size || was.bar.grow != now.bar.grow {
             self.after(Tick::Restyle, 0);
         }
         self.dirty = topic::ALL;

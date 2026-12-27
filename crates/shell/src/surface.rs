@@ -32,9 +32,6 @@ pub struct Cx<'a> {
 }
 
 const TILE: f32 = 480.0;
-/// How much an icon grows right under the pointer.
-const GROWTH: f32 = 1.4;
-
 pub fn px(r: Rect, k: f32) -> Rect {
     let (x, y) = ((r.x * k).round(), (r.y * k).round());
     rect(x, y, (r.right() * k).round() - x, (r.bottom() * k).round() - y)
@@ -663,7 +660,8 @@ impl Page {
                     if fresh && s.magnify {
                         holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
+                            // How much it grows is the user's (T18), 100 – 200 %.
+                            cx.lens.attach(&holder.cast()?, 92.0 * k, cx.st.cfg.bar.grow / 100.0)?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {

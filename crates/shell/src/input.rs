@@ -355,7 +355,9 @@ impl App {
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
         let rest = if calling { 1000 } else { 450 };
         let windows = match &spot {
-            Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
+            Some((Act::App(id), _)) if self.st.cfg.bar.previews && matches!(hit, Some((_, Slot::Bar(_), _))) => {
+                self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone())
+            }
             _ => None,
         };
         if self.soft {
@@ -395,7 +397,7 @@ impl App {
         }
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
-        if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
+        if let (Act::App(id), Slot::Bar(_), true) = (&s.act, slot, self.st.cfg.bar.previews) {
             if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
                 if self.soft || self.shown.panel.is_none() {
                     self.open_soft(What::Windows(id.clone()), mon, r);
@@ -1207,6 +1209,12 @@ impl App {
                     self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
                 }
             }
+            Key::Notes => {
+                let at = self.keyboard();
+                self.act(Act::Bell, at);
+            }
+            // Windows answers the shortcut after it has gone by: look a moment later.
+            Key::Language => self.after(crate::app::Tick::Lang, 200),
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
             Key::Lock(vk) => self.lock_key(vk),

@@ -99,6 +99,17 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     out
 }
 
+/// The glass behind the whole bar in the joined and attached styles, and its corner radius (T2). `parts` are the
+/// places of the bar's parts, without the island on its own and without one that has grown into a panel.
+pub fn backing(st: &State, ctx: Ctx, parts: &[Rect]) -> Option<(Rect, f32)> {
+    use smooth_core::config::BarStyle;
+    const PAD: f32 = 3.0;
+    let style = st.cfg.bar.style;
+    let r = taskbar::backing(style, parts, (ctx.w, ctx.h), st.cfg.bar.edge == Edge::Bottom, PAD)?;
+    let radius = if style == BarStyle::Attached { 0.0 } else { (bar::PILL_H / 2.0 + PAD).min(28.0) * st.cfg.look.corners };
+    Some((r, radius))
+}
+
 /// Keep the whole row clear, even when a notification makes the pill taller.
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };

@@ -37,8 +37,8 @@ impl Shortcut {
 
 pub static ALL: &[Shortcut] = &[
     k("start", "Start and search", "Opens our Start, where typing searches apps, files and the web.", "Win").family().needs("general.win_key"),
-    k("apps", "Open an app on the bar", "Opens or switches to the app at that place on the bar.", "Win+1…9").family().needs("general.win_key"),
-    k("new_window", "New window of an app", "Opens a new window of the app at that place on the bar.", "Win+Shift+1…9").family().needs("general.win_key"),
+    k("apps", "Open an app on the bar", "Opens or switches to the app at that place on the bar. Win+0 is the tenth.", "Win+1…0").family().needs("general.win_key"),
+    k("new_window", "New window of an app", "Opens a new window of the app at that place on the bar.", "Win+Shift+1…0").family().needs("general.win_key"),
     k("quick", "Quick settings", "Opens Wi-Fi, Bluetooth, sound and brightness.", "Win+A").needs("general.win_key"),
     k("background", "Apps in the background", "Opens the icons of programs that run in the background.", "Win+B").needs("general.win_key"),
     k("search", "Search", "Opens Start with the search field ready.", "Win+S").needs("general.win_key"),
@@ -54,7 +54,7 @@ pub static ALL: &[Shortcut] = &[
     k("island.focus", "Start focus", "Starts a focus session; notifications wait until it ends.", ""),
     k("island.todo", "To-do", "Opens the island on the to-do list.", ""),
     k("island.calendar", "Calendar", "Opens the island on the calendar.", ""),
-    k("island.notifications", "Notifications", "Opens the island on the notifications.", ""),
+    k("island.notifications", "Notifications", "Opens the island on the notifications.", "Win+N").needs("general.win_key"),
     k("island.dnd", "Do not disturb", "Switches do not disturb on or off.", ""),
     k("settings.open", "Settings", "Opens the settings window.", ""),
     k("mic.mute", "Mute the microphone", "Mutes or unmutes the default microphone for every app.", "Ctrl+Alt+M").needs("mic.mute"),
@@ -202,7 +202,7 @@ pub fn windows_owns(keys: &str) -> bool {
 }
 
 /// The shortcuts the keyboard hook catches with their default keys, in the order of its switches.
-pub const HOOKED: [&str; 8] = ["start", "apps", "new_window", "quick", "background", "search", "clips", "switcher"];
+pub const HOOKED: [&str; 9] = ["start", "apps", "new_window", "quick", "background", "search", "clips", "switcher", "island.notifications"];
 
 /// Which of those the hook leaves alone now, because they were cleared or moved: bit `i` for `HOOKED[i]`.
 pub fn hook_off(c: &Config) -> u32 {

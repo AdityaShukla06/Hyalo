@@ -371,7 +371,11 @@ impl Feature {
     }
     /// On by its own value, without looking at what it needs.
     pub fn on(&self, c: &Config) -> bool {
-        self.off == Def::X || self.get(c) != self.off.value()
+        match self.off {
+            // A switch that is not a feature of its own, such as the island on its own, is still off when it is off.
+            Def::X => self.kind != Kind::Switch || self.get(c) == Value::Bool(true),
+            off => self.get(c) != off.value(),
+        }
     }
     /// Shown to the user: planned ones only in debug builds.
     pub fn shown(&self) -> bool {
@@ -1036,6 +1040,7 @@ pub static ALL: &[Feature] = &[
     f("bar.side_hides", Taskbar, "Hiding", "Hide while the island is on a side", "While the island stands upright on the left or right side, the bar hides by itself and comes back at the edge.")
         .switch(false)
         .io(b!(bar.side_hides))
+        .feature()
         .needs(&["island.alone"])
         .parity(&["T23"]),
     f("bar.reserve_space", Taskbar, "Hiding", "Keep space for the bar", "Maximised windows end above the bar instead of under it. Only while the bar does not hide.")
@@ -1123,6 +1128,7 @@ pub static ALL: &[Feature] = &[
     f("bar.battery_percent", Taskbar, "Parts", "Battery percentage", "The charge of the battery as a number beside its icon.")
         .switch(false)
         .io(b!(bar.battery_percent))
+        .feature()
         .needs(&["bar.island.quick"])
         .parity(&["T9"]),
     f("bar.island.clock", Taskbar, "Parts", "Clock and date", "The time and the day, and the weather when a town is set. A click opens the calendar.")
@@ -1181,7 +1187,8 @@ pub static ALL: &[Feature] = &[
     f("bar.windows_only", Taskbar, "Taskbar", "Only hide the Windows taskbar", "Hides the Windows taskbar and shows none of ours. Start still opens with the Windows key, and settings with the island. The Windows taskbar comes back when this app ends.")
         .switch(false)
         .io(b!(bar.windows_only))
-        .needs(&["island.alone"])
+        .feature()
+        .needs(&["island.alone", "general.replace_taskbar"])
         .parity(&["T22"]),
     f("search.engine", Taskbar, "Start and search", "Search the web with", "The search engine used when you search the web from Start.")
         .choice(&[("google", "Google"), ("duck-duck-go", "DuckDuckGo"), ("bing", "Bing"), ("brave", "Brave")], "google")

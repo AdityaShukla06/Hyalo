@@ -164,6 +164,49 @@ impl AppsOn {
     }
 }
 
+/// Why a setting of the bar cannot be used right now, beyond the settings it needs; English, the shell translates it.
+pub fn why_not(c: &crate::config::Config, id: &str) -> Option<&'static str> {
+    let b = &c.bar;
+    let only = crate::features::effective(c, "bar.windows_only");
+    match id {
+        "bar.covered" if b.autohide => Some("The bar hides anyway while “Hide when not in use” is on."),
+        "bar.reserve_space" if b.hide() != crate::config::Hide::Never => Some("Only while the bar does not hide."),
+        "bar.minimal" | "bar.style" | "bar.autohide" | "bar.covered" | "bar.speed" if only => Some("None of our taskbar is shown while only the Windows taskbar is hidden."),
+        "bar.island.widgets" | "bar.widgets" | "bar.island.quick" | "bar.island.clock" | "bar.island.bell" | "bar.island.lang" | "bar.island.tray" if b.minimal => {
+            Some("Minimal shows only Start and the apps. The switch keeps its place for when minimal is off.")
+        }
+        _ => None,
+    }
+}
+
+/// What a click on an app button does (T14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Click {
+    /// No window: start it.
+    Launch,
+    /// Its only window is in front: put it away.
+    Minimize,
+    /// Bring the window at this index forward.
+    Activate(usize),
+    /// Several windows and live previews: show them to choose from, or close the choice when it is open already.
+    Choose,
+}
+
+/// `windows` front to back; `front`: the index of the one in front, if it is one of them; `minimized`: that one is
+/// minimised; `choosing`: the choice of this app is open already.
+pub fn click(windows: usize, front: Option<usize>, minimized: bool, previews: bool, choosing: bool) -> Click {
+    let front = front.filter(|_| !minimized);
+    match (windows, front) {
+        (0, _) => Click::Launch,
+        (1, Some(_)) => Click::Minimize,
+        (1, None) => Click::Activate(0),
+        _ if previews && !choosing => Click::Choose,
+        // Without previews, the next window: the one at the very back comes next, so clicking again goes through all.
+        (n, Some(_)) => Click::Activate(n - 1),
+        (_, None) => Click::Activate(0),
+    }
+}
+
 /// What the bar shows for each keyboard language, from tags such as `en-GB`: the language in two letters, with
 /// the region when two share a language.
 pub fn lang_short(tags: &[String]) -> Vec<String> {
@@ -315,6 +358,31 @@ hide = "
         assert_eq!((c.keys["apps"].as_str(), c.keys["new_window"].as_str()), ("", ""));
         crate::features::set(&mut c, "bar.number_keys", &crate::features::Value::Bool(true));
         assert!(c.keys.is_empty());
+    }
+    #[test]
+    fn a_click_chooses_among_several_windows_or_goes_to_the_next() {
+        assert_eq!(click(0, None, false, true, false), Click::Launch);
+        assert_eq!(click(1, Some(0), false, true, false), Click::Minimize);
+        assert_eq!(click(1, Some(0), true, true, false), Click::Activate(0), "a minimised one comes back");
+        assert_eq!(click(3, None, false, true, false), Click::Choose);
+        assert_eq!(click(3, Some(0), false, true, false), Click::Choose);
+        assert_eq!(click(3, None, false, true, true), Click::Activate(0), "a second click while choosing takes the first");
+        // Previews off: the next one, round all of them.
+        assert_eq!(click(3, None, false, false, false), Click::Activate(0));
+        assert_eq!(click(3, Some(0), false, false, false), Click::Activate(2));
+    }
+    #[test]
+    fn settings_say_why_they_cannot_be_used() {
+        let mut c = crate::config::Config::default();
+        assert_eq!(why_not(&c, "bar.covered"), None);
+        c.bar.autohide = true;
+        assert!(why_not(&c, "bar.covered").is_some() && why_not(&c, "bar.reserve_space").is_some());
+        c.bar.minimal = true;
+        assert!(why_not(&c, "bar.widgets").is_some());
+        c.bar.windows_only = true;
+        assert!(why_not(&c, "bar.style").is_some());
+        c.island.alone = false;
+        assert!(why_not(&c, "bar.style").is_none(), "without the island on its own, our taskbar is there");
     }
     #[test]
     fn keyboard_languages_are_short_and_go_round() {

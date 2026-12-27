@@ -159,6 +159,8 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
+    /// The glass behind the whole bar in the joined and attached styles (T2); the parts on it are bare.
+    backing: Option<(smooth_compose::glass::Glass, Carrier)>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
     menu: Option<Surface>,
@@ -237,6 +239,7 @@ impl Overlay {
             strip: None,
             bar: vec![],
             carriers: vec![],
+            backing: None,
             pop: None,
             sheet: None,
             menu: None,
@@ -350,6 +353,9 @@ impl Overlay {
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
             s.redo(&cx, &styles[crate::state::part(&s.what) as usize])?;
         }
+        if let Some((g, _)) = &self.backing {
+            g.style(&styles[Part::Bar as usize], &st.pals[1])?;
+        }
         self.target = None;
         Ok(())
     }
@@ -357,16 +363,17 @@ impl Overlay {
     pub fn solidify(&mut self, on: bool, time: Duration) -> Option<Instant> {
         self.solid = on;
         let mut when = None;
-        for (_, s) in self.bar.iter().filter(|b| crate::state::part(&b.1.what) != smooth_core::surface::Part::Panels) {
-            if let Ok(Some(t)) = s.glass.solid(on, time) {
+        let glasses = self.bar.iter().filter(|b| crate::state::part(&b.1.what) != smooth_core::surface::Part::Panels).map(|b| &b.1.glass);
+        for g in glasses.chain(self.backing.as_ref().map(|b| &b.0)) {
+            if let Ok(Some(t)) = g.solid(on, time) {
                 when = Some(t);
             }
         }
         when
     }
     pub fn solid_tick(&self) {
-        for (_, s) in &self.bar {
-            let _ = s.glass.solid_tick();
+        for g in self.bar.iter().map(|b| &b.1.glass).chain(self.backing.as_ref().map(|b| &b.0)) {
+            let _ = g.solid_tick();
         }
     }
     fn style(&self, w: &What) -> &GlassStyle {
@@ -501,9 +508,16 @@ impl Overlay {
             Side4::Left => (-1.0, 0.0),
             Side4::Right => (1.0, 0.0),
         });
+        // On one bar or an attached one, the parts at rest are only their content on the glass behind them all.
+        let joined = st.cfg.bar.style != smooth_core::config::BarStyle::Islands && self.bar_here;
         for (i, s) in &self.bar {
             s.glass.notch(notch.filter(|_| *i == Island::Pill))?;
+            let bare = joined && matches!(s.what, What::Island(_)) && !(*i == Island::Pill && self.own);
+            if s.glass.is_bare() != bare {
+                s.glass.bare(bare)?;
+            }
         }
+        self.back(st, motion, &places, grown.map(|g| g.0))?;
         for (i, s) in old {
             s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
@@ -568,6 +582,42 @@ impl Overlay {
             self.pictures(motion);
         }
         self.mask(st);
+        Ok(())
+    }
+
+    /// The glass behind the whole bar (T2): around the parts at rest, or from one side of the screen to the other.
+    fn back(&mut self, st: &State, motion: Motion, places: &[(Island, Rect)], grown: Option<Island>) -> Result<()> {
+        let parts: Vec<Rect> = places.iter().filter(|(i, _)| !(*i == Island::Pill && self.own) && Some(*i) != grown).map(|p| p.1).collect();
+        let bottom = st.cfg.bar.edge == Edge::Bottom;
+        let k = self.scale;
+        let want = if self.bar_here { layout::backing(st, self.ctx, &parts) } else { None };
+        let want = want.map(|(r, radius)| smooth_compose::glass::Shape { rect: px(r, k), radius: radius * k });
+        match (want, &self.backing) {
+            (Some(shape), Some((g, _))) => g.move_to(shape, motion.panel())?,
+            (Some(shape), None) => {
+                let g = smooth_compose::glass::Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
+                g.style(&self.styles[smooth_core::surface::Part::Bar as usize], &st.pals[1])?;
+                g.set_anchor(0.5, if bottom { 1.0 } else { 0.0 })?;
+                g.move_to(shape, None)?;
+                if self.solid {
+                    g.solid(true, Duration::ZERO)?;
+                    g.solid_tick()?;
+                }
+                let c = Carrier::new(&self.gfx, &g)?;
+                self.bars.Children()?.InsertAtBottom(&c.visual)?;
+                if !self.shows(Island::Apps) {
+                    c.stow()?;
+                }
+                g.show()?;
+                self.backing = Some((g, c));
+            }
+            (None, Some(_)) => {
+                if let Some((_, c)) = self.backing.take() {
+                    self.bars.Children()?.Remove(&c.visual)?;
+                }
+            }
+            (None, None) => {}
+        }
         Ok(())
     }
 
@@ -862,6 +912,14 @@ impl Overlay {
                 let after = motion.wave((last - f) * 0.4);
                 longest = longest.max(after);
                 c.leave(Away { x: pull * 0.6, y: dy, scale: 0.72 }, motion.sink(), after, motion.popover())
+            };
+        }
+        // The glass behind the bar goes with the apps.
+        if let (Some((_, c)), Some(on)) = (&self.backing, which(Island::Apps)) {
+            let _ = if on {
+                c.enter(Away { x: 0.0, y: dy, scale: 0.96 }, motion.emerge(0.0), Duration::ZERO, motion.content_out())
+            } else {
+                c.leave(Away { x: 0.0, y: dy, scale: 0.96 }, motion.sink(), Duration::ZERO, motion.popover())
             };
         }
         longest + motion.popover()

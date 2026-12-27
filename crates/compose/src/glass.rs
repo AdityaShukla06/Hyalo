@@ -374,6 +374,9 @@ impl Glass {
         self.shadow.StartAnimation(h!("Opacity"), &expr(h!("Clamp((Min(g.w, g.h) - 12) / 20, 0, 1)"))?)
     }
 
+    pub fn is_bare(&self) -> bool {
+        self.bare.get()
+    }
     /// Show only the content, as lettering straight on the wallpaper; or the whole glass again.
     pub fn bare(&self, on: bool) -> Result<()> {
         self.bare.set(on);

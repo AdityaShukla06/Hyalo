@@ -300,7 +300,8 @@ fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
     }
 }
 
-pub fn launch(id: &str, admin: bool) -> bool {
+/// Start an app; `monitor` is the screen it should open on, 0 for wherever Windows likes.
+pub fn launch(id: &str, admin: bool, monitor: isize) -> bool {
     if id.starts_with("steam:") {
         return crate::util::open(id);
     }
@@ -313,7 +314,7 @@ pub fn launch(id: &str, admin: bool) -> bool {
         }
         return crate::util::run(&format!("shell:AppsFolder\\{id}"), "", true);
     }
-    crate::util::run(&if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") }, "", admin)
+    crate::util::run_on(&if direct { id.to_string() } else { format!("shell:AppsFolder\\{id}") }, "", admin, monitor)
 }
 
 /// What is pinned to the Windows taskbar, in its order.

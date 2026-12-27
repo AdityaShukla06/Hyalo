@@ -579,6 +579,8 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub tray: Vec<os::tray::Icon>,
+    /// What Windows' own taskbar is set to show on each screen, for "as in Windows" (T5).
+    pub windows_apps: AppsOn,
     /// Keyboard languages, while the bar shows them (T17).
     pub langs: Vec<os::lang::Layout>,
 
@@ -738,6 +740,7 @@ impl State {
             shot: None,
             tray: vec![],
             langs: vec![],
+            windows_apps: AppsOn::Everywhere,
             weather: None,
             towns: vec![],
             events: vec![],
@@ -895,7 +898,8 @@ impl State {
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
         let b = &self.cfg.bar;
-        b.all_screens && (b.apps_on == AppsOn::Own || b.apps_on == AppsOn::MainAndOwn && monitor != self.main)
+        let on = b.apps_on.resolve(self.windows_apps);
+        b.all_screens && (on == AppsOn::Own || on == AppsOn::MainAndOwn && monitor != self.main)
     }
     /// The app buttons of one screen.
     pub fn tasks_on(&self, monitor: isize) -> Vec<Task> {
