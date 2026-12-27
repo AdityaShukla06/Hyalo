@@ -116,6 +116,8 @@ pub enum Tick {
     Widgets,
     /// A plain copy of a sealed picture has had its time.
     Exports,
+    /// Five minutes without a request: the server for the phone stops.
+    PhoneIdle,
 }
 
 struct TrayMenu {
@@ -298,6 +300,8 @@ pub struct App {
     pub stash_loaded: bool,
     /// The shelf has been read (or started empty) since it was switched on.
     pub shelf_loaded: bool,
+    /// The server for the phone, while its panel is open (P8).
+    pub phone: Option<crate::phone::Server>,
     /// Bring what is selected into view after the next painting.
     pub reveal: bool,
     /// The ordinary settings window, while it is open, and whether it should show its mark.
@@ -499,6 +503,7 @@ impl App {
             exports: vec![],
             stash_loaded,
             shelf_loaded: false,
+            phone: None,
             reveal: false,
             window: None,
             lyrics_win: None,
@@ -941,6 +946,7 @@ impl App {
             Tick::Clean => crate::update::clean(),
             Tick::Save => self.save(),
             Tick::Exports => self.tidy_exports(),
+            Tick::PhoneIdle => self.phone_idle(),
             Tick::Restyle => self.restyle(),
             Tick::Display => self.rebuild(),
             Tick::Trim => {
@@ -1293,6 +1299,7 @@ impl App {
             }
             Msg::Downloads(v) => self.downloads(v),
             Msg::Captured(v) => self.captured(v),
+            Msg::Phone(e) => self.phone_event(e),
             Msg::ShelfGone(v) => self.shelf_gone(v),
             Msg::Bluetooth(b) => {
                 // A device that comes or goes; the "+" in the key lights its picture (I13).
@@ -2371,6 +2378,10 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
+        // Another panel takes the place of the code: the port closes as if the panel had been closed.
+        if !matches!(w, What::Phone | What::Menu(_) | What::Tip(_)) && self.phone.is_some() {
+            self.phone_stop();
+        }
         if *w == What::Home {
             self.first_tab();
         }
@@ -2388,6 +2399,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
+            What::Phone => self.phone_open(),
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -2442,6 +2454,10 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        // Closing the panel closes the port.
+        if p.what == What::Phone {
+            self.phone_stop();
+        }
         self.commit_field();
         self.set_field(None);
         self.forget_password();
@@ -3212,7 +3228,7 @@ impl App {
         let up = |b: bool| if b { "on" } else { "off" };
         let s = &self.to;
         let text = format!(
-            "{} {}, {}\nthreads: {}\n  {}\ntimers: {}\n  {}\nservices: notifications {}, music {}, clipboard {}, stats {}, keys {}, tray {}\n",
+            "{} {}, {}\nthreads: {}\n  {}\ntimers: {}\n  {}\nservices: notifications {}, music {}, clipboard {}, stats {}, keys {}, tray {}\nlistening ports: {:?}, phone server {}\n",
             smooth_core::APP,
             env!("CARGO_PKG_VERSION"),
             if self.run.probe == 3 { "after switching everything off" } else { "as started" },
@@ -3226,6 +3242,8 @@ impl App {
             up(s.stats.is_some()),
             up(keys::running()),
             up(tray::running()),
+            os::lan::listening_ports(),
+            up(self.phone.is_some()),
         );
         let seen = self.seen_widgets();
         let text = format!(
@@ -3297,6 +3315,7 @@ impl App {
         self.screen_time();
         self.leave_clips();
         self.leave_shelf();
+        self.phone_stop();
         self.save();
         audio::stop_listening();
         keys::stop();

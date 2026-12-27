@@ -5,6 +5,7 @@ pub mod home;
 pub mod lyrics;
 pub mod menu;
 pub mod pet;
+pub mod phone;
 pub mod preview;
 pub mod quick;
 pub mod settings;
@@ -77,6 +78,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
         What::Desk(id) => st.cfg.widgets.get(*id).map_or(String::new(), |c| tr(smooth_core::widgets::spec(c.kind).title).to_string()),
         What::Arrange => tr("Arrange widgets").into(),
+        What::Phone => tr("Send to your phone").into(),
     }
 }
 
@@ -130,6 +132,7 @@ pub fn topics(w: &What) -> u32 {
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
+        What::Phone => VIEW | LISTS,
         What::Switcher => VIEW | ICONS | EDIT,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER,
@@ -226,6 +229,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Lyrics => (ctx.w, ctx.h),
         What::Desk(id) => st.cfg.widgets.get(*id).map_or((100.0, 100.0), |c| c.dims()),
         What::Arrange => ARRANGE,
+        What::Phone => phone::size(st, sh, ctx),
     }
 }
 /// The bar of arrange mode.
@@ -289,6 +293,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         What::Arrange => widget::arrange(ui),
+        What::Phone => phone::draw(ui),
     }
 }
 

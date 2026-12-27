@@ -70,7 +70,7 @@ pub fn panel_owner(st: &State, w: &What) -> Option<Island> {
     let alone = st.alone();
     match w {
         What::Start if alone => None,
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update | What::Phone => Some(Island::Pill),
         What::Quick(_) if crate::layout::on_bar(st, Island::Quick) => Some(Island::Quick),
         What::Widget(i) if alone && smooth_core::island::pill_stat(*i) && !st.cfg.bar.order.contains(i) => Some(Island::Pill),
         _ => None,

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Hyalo</title>
+<style>
+:root{--bg:#f4f4f7;--card:#fff;--text:#1b1b1f;--dim:#5f6068;--line:#e2e2e8;--accent:#3b6ef5;--on:#fff;--bad:#c62828;--good:#2e7d32}
+@media(prefers-color-scheme:dark){:root{--bg:#121215;--card:#1d1d22;--text:#f0f0f3;--dim:#a3a3ad;--line:#2e2e36;--accent:#7aa2ff;--on:#0e0e12;--bad:#ff8a80;--good:#81c784}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px 32px;-webkit-text-size-adjust:100%}
+main{max-width:560px;margin:0 auto}
+h1{font-size:24px;margin:4px 0 2px}
+h2{font-size:18px;margin:0 0 10px}
+.note{color:var(--dim);font-size:14px;margin:0 0 16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:0 0 14px}
+button,.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;border-radius:14px;border:0;background:var(--accent);color:var(--on);font:600 17px system-ui,sans-serif;text-decoration:none;margin-top:10px;padding:0 16px;cursor:pointer}
+button.quiet,.btn.quiet{background:transparent;color:var(--accent);border:1px solid var(--line)}
+button:disabled{opacity:.5}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+li .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li .size{color:var(--dim);font-size:14px}
+li .btn,li button{width:auto;flex:none;min-height:44px;margin:0;padding:0 14px;font-size:15px}
+li .size{flex:none}
+textarea{width:100%;min-height:96px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit;padding:10px}
+input[type=file]{width:100%;font-size:16px;padding:12px 0}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px}
+.bar>i{display:block;height:100%;width:0;background:var(--accent)}
+.msg{margin-top:10px;font-size:15px}
+.bad{color:var(--bad)}.good{color:var(--good)}
+.text{white-space:pre-wrap;word-break:break-word;flex:1;min-width:0;font-size:15px}
+</style>
+</head>
+<body>
+<main>
+<h1>Hyalo</h1>
+<p class="note">Connected to the PC over your Wi-Fi. The connection is not encrypted: others on the same network could see what is sent.</p>
+
+<section>
+<h2>From the PC</h2>
+<ul id="files"></ul>
+<p id="nofiles" class="note" hidden>Nothing on the shelf. Drop files on the island on the PC, then refresh.</p>
+<a id="all" class="btn" href="zip" download hidden>Download all as ZIP</a>
+<button class="quiet" onclick="load()">Refresh</button>
+<div id="down" class="msg"></div>
+</section>
+
+<section>
+<h2>Send to the PC</h2>
+<input id="pick" type="file" multiple>
+<button id="send" onclick="sendFiles()">Send files</button>
+<div class="bar"><i id="prog"></i></div>
+<div id="upmsg" class="msg"></div>
+<textarea id="words" placeholder="Or write a text for the PC"></textarea>
+<button class="quiet" onclick="sendText()">Send text</button>
+<div id="textmsg" class="msg"></div>
+</section>
+
+<section id="copied" hidden>
+<h2>Copied on the PC</h2>
+<ul id="texts"></ul>
+</section>
+</main>
+<script>
+"use strict";
+const base = location.pathname.endsWith("/") ? location.pathname : location.pathname + "/";
+const $ = id => document.getElementById(id);
+let allowed = false, max = 0;
+function size(n){const u=["B","KB","MB","GB"];let i=0;while(n>=1000&&i<3){n/=1000;i++}return (i?n.toFixed(1):n)+" "+u[i]}
+function say(el,text,kind){el.textContent=text;el.className="msg "+(kind||"")}
+function gone(){return "The PC stopped sharing. Open the panel on the PC again and scan the new code."}
+async function load(){
+  try{
+    const r = await fetch(base+"list",{cache:"no-store"});
+    if(r.status===403){say($("down"),"Another phone is using this code. Allow this one on the PC.","bad");return}
+    if(!r.ok){say($("down"),gone(),"bad");return}
+    const d = await r.json();
+    allowed = d.send; max = d.max;
+    const ul = $("files"); ul.textContent="";
+    for(const f of d.files){
+      const li=document.createElement("li");
+      const n=document.createElement("span");n.className="name";n.textContent=f.name;
+      const s=document.createElement("span");s.className="size";s.textContent=f.folder?"Folder":size(f.size);
+      const a=document.createElement("a");a.className="btn";
+      if(f.folder){a.href=base+"zip/"+f.id;a.textContent="ZIP"}else{a.href=base+"file/"+f.id;a.textContent="Get"}
+      a.setAttribute("download",f.folder?f.name+".zip":f.name);
+      li.append(n,s,a);
+      if(!f.folder&&/\.(mp4|m4v|mov|webm|jpe?g|png|gif|webp|pdf|mp3|m4a)$/i.test(f.name)){const v=document.createElement("a");v.className="btn quiet";v.href=base+"file/"+f.id;v.target="_blank";v.rel="noopener";v.textContent="Open";li.append(v)}
+      ul.append(li);
+    }
+    $("nofiles").hidden = d.files.length>0;
+    $("all").hidden = d.files.length<2;
+    const t=$("texts");t.textContent="";
+    for(const x of d.texts){
+      const li=document.createElement("li");
+      const p=document.createElement("span");p.className="text";p.textContent=x;
+      const b=document.createElement("button");b.textContent="Copy";b.onclick=()=>copy(x,b);
+      li.append(p,b);t.append(li);
+    }
+    $("copied").hidden = d.texts.length===0;
+    say($("down"),"");
+  }catch(e){say($("down"),gone(),"bad")}
+}
+function copy(text,b){
+  const done=()=>{b.textContent="Copied";setTimeout(()=>b.textContent="Copy",1500)};
+  if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(text).then(done,()=>old(text)&&done());return}
+  if(old(text))done();else b.textContent="Hold to copy";
+}
+function old(text){
+  const a=document.createElement("textarea");a.value=text;a.setAttribute("readonly","");a.style.position="fixed";a.style.opacity="0";document.body.append(a);
+  a.select();a.setSelectionRange(0,text.length);let ok=false;try{ok=document.execCommand("copy")}catch(e){}a.remove();return ok;
+}
+async function ask(el){
+  if(allowed)return true;
+  say(el,"Waiting for the PC to allow this phone…");
+  try{
+    const r=await fetch(base+"ask",{method:"POST",cache:"no-store"});
+    allowed=r.ok;
+    if(!r.ok)say(el,r.status===403?"The PC said no, or nobody answered in time.":gone(),"bad");
+    return r.ok;
+  }catch(e){say(el,gone(),"bad");return false}
+}
+function upload(file,onprogress){
+  return new Promise(res=>{
+    const x=new XMLHttpRequest();
+    x.open("POST",base+"up?name="+encodeURIComponent(file.name));
+    x.upload.onprogress=e=>{if(e.lengthComputable)onprogress(e.loaded/e.total)};
+    x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}res(x.status===200?{ok:true,name:j.name}:{ok:false,error:j.error||("The PC answered "+x.status)})};
+    x.onerror=()=>res({ok:false,error:"The connection was lost. Nothing half-sent is kept on the PC."});
+    x.send(file);
+  });
+}
+async function sendFiles(){
+  const files=[...$("pick").files], el=$("upmsg");
+  if(!files.length){say(el,"Choose photos or files first.","bad");return}
+  const big=files.find(f=>max&&f.size>max);
+  if(big){say(el,big.name+" is larger than the PC accepts ("+size(max)+").","bad");return}
+  $("send").disabled=true;
+  if(await ask(el)){
+    let i=0;
+    for(const f of files){
+      i++;
+      say(el,"Sending "+i+" of "+files.length+": "+f.name);
+      const r=await upload(f,p=>$("prog").style.width=(((i-1)+p)/files.length*100)+"%");
+      if(!r.ok){say(el,f.name+": "+r.error,"bad");$("send").disabled=false;return}
+    }
+    $("prog").style.width="100%";
+    say(el,(files.length===1?"Sent. It is":"All "+files.length+" sent. They are")+" in Downloads on the PC.","good");
+    $("pick").value="";
+  }
+  $("send").disabled=false;
+}
+async function sendText(){
+  const t=$("words").value, el=$("textmsg");
+  if(!t.trim()){say(el,"Write something first.","bad");return}
+  if(!await ask(el))return;
+  try{
+    const r=await fetch(base+"text",{method:"POST",body:t,cache:"no-store"});
+    if(r.ok){say(el,"Sent to the PC.","good");$("words").value=""}else{let j={};try{j=await r.json()}catch(e){}say(el,j.error||gone(),"bad")}
+  }catch(e){say(el,gone(),"bad")}
+}
+load();
+</script>
+</body>
+</html>

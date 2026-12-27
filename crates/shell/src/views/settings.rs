@@ -591,6 +591,7 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             }
             l.button(title, desc, tr("Choose a file"), Act::ClipIgnoreFromFile, &x);
         }
+        "phone.open" => l.button(title, desc, tr("Show the code"), Act::Open(What::Phone), &x),
         "clip.clear" => {
             let x = Extra { why_not: (!crate::clips::stash_on_disk()).then(|| tr("Nothing is kept now.").to_string()), ..x };
             l.button(title, desc, tr("Forget everything"), Act::StashWipe, &x);

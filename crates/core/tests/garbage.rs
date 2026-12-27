@@ -187,3 +187,39 @@ fn lyrics() {
         let _ = lyrics::norm(t);
     });
 }
+
+#[test]
+fn phone_requests() {
+    use smooth_core::phone::{parse_head, range, route, Gate, Parse};
+    let gate = Gate { key: "ABCDEFGHIJKLMNOPQRSTUVWXYZ", host: "192.168.1.5:50000" };
+    feed(
+        &[
+            "GET /ABCDEFGHIJKLMNOPQRSTUVWXYZ/file/12 HTTP/1.1\r\nHost: 192.168.1.5:50000\r\nRange: bytes=100-200\r\nCookie: s=abc; t=1\r\n\r\n",
+            "POST /ABCDEFGHIJKLMNOPQRSTUVWXYZ/up?name=Zdj%C4%99cie%20%5C..%5C1.jpg HTTP/1.1\r\nHost: 192.168.1.5:50000\r\nOrigin: http://192.168.1.5:50000\r\nContent-Length: 2147483648\r\n\r\n",
+            "GET /ABCDEFGHIJKLMNOPQRSTUVWXYZ/ HTTP/1.0\r\nHost: 192.168.1.5:50000\r\nSec-Fetch-Site: same-origin\r\n\r\n",
+        ],
+        |t| {
+            if let Parse::Done(h, used) = parse_head(t.as_bytes()) {
+                assert!(used <= t.len());
+                let _ = route(&h, &gate);
+                let _ = h.length();
+                let _ = h.cookie("s");
+                let _ = range(h.header("range"), 1000);
+            }
+        },
+    );
+    for t in ["bytes=0-", "bytes=-5", "bytes=1-2", "bytes=10-5,6-7"] {
+        feed(&[t], |r| {
+            let _ = range(Some(r), 10);
+        });
+    }
+}
+
+#[test]
+fn names_from_outside() {
+    feed(&[r"..\..\Windows\System32\evil.dll", "CON.txt", "photo\u{202E}gpj.exe", "a/b/c:d*e?.pdf"], |n| {
+        let c = smooth_core::names::clean(n);
+        assert!(!c.is_empty() && c.chars().count() <= smooth_core::names::LONGEST && !c.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']), "{n:?} -> {c:?}");
+        assert!(c != "." && c != "..");
+    });
+}

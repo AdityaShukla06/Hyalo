@@ -36,6 +36,7 @@ impl App {
         self.unsaved.shelf = true;
         self.after(crate::app::Tick::Save, 500);
         self.look_shelf();
+        self.phone_sync();
         self.dirty |= topic::LISTS | topic::VIEW;
     }
     /// Which files are gone, asked on another thread: a path on a network drive can keep Windows busy.

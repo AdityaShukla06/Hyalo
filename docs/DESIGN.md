@@ -197,6 +197,41 @@ written only while "Keep over a restart" is on.
   with `ReadDirectoryChangesW`, names only. A finished name that appears or is renamed into place goes onto the shelf;
   passing names (`.tmp`, `~…`, `.part`) do not. Off, or with the shelf off, there is no thread.
 
+## Sending to the phone (P8, P9)
+
+The phone needs no app and no account: it opens a page from this PC. That opens a door into the PC, so the server
+(`shell/phone.rs`, rules in `core/phone.rs`) is small and strict, and written for this alone with `std::net`; no web
+framework and no new crate.
+
+- **When.** Only while the panel with the code is open, or a transfer that started then is still going. Closing the
+  panel, or another panel taking its place, closes the port at once (`Server::stop` wakes `accept` with a connection of
+  its own and the listener is dropped). Five minutes without a request stop it too. Off by default.
+- **Where.** Only on the IPv4 address of a network Windows calls private (`platform/lan.rs`, from the Network List
+  Manager and the adapter list), on a port Windows picks. On a public network nothing listens; the panel says how to
+  change that. The first time, the panel explains Windows Firewall's question before anything listens; no rule is changed.
+- **Who.** Each start makes a new key of 128 random bits (BCryptGenRandom), 26 characters of base32 in the address.
+  Without it, with another `Host` than this address, another `Origin`, a cross-site fetch, a bad or too long head (8 KiB,
+  40 headers, 10 s), two lengths or `Transfer-Encoding`, every request gets the same short "not found". The first phone
+  gets a cookie and keeps the code; another phone is refused until it is allowed on the PC. A phone may send only after
+  the PC said yes. At most eight connections at once.
+- **Not encrypted.** Plain HTTP inside the Wi-Fi: the panel and the page both say that others on the same network could
+  see what is sent. No certificate warnings to click through, and no claim of more safety than that.
+- **To the phone.** Only files of the shelf, by their number; a path from outside is never used. Byte ranges, so videos
+  play. Several files or a folder go as a ZIP made while it is sent: stored, each checksum after its file (so nothing is
+  read twice), ZIP64 when needed, its length known beforehand. Python's and .NET's readers check it in tests. A file is
+  served in a sandbox, and anything that could run in the page only as a download.
+- **To the PC.** Into `Downloads\Hyalo`, under a cleaned name (`core/names.rs`: no folders, no device names, no invisible
+  direction marks, never over an existing file), first as `name.hyalo-part`, renamed only once all of it arrived; a cut
+  transfer removes the part. Size limit (changeable) and free space are checked first. Each file is marked as coming from
+  the internet zone, as browsers do, and is never opened by itself. It lands on the shelf. Texts land on the shelf too.
+- **Texts (P9).** With their own switch, the page lists the last copied texts with a copy button; private copies were
+  never kept, codes from messages are left out, and only while the code is shown.
+- **The QR code** is made in `core/qr.rs` (versions 1–6, level M), dark on white with four modules of margin; the
+  address is all capitals so it fits the compact alphanumeric mode. OpenCV decodes it in a check, also from the
+  rendered panel.
+- Measured over loopback: 2 GB to the phone in 6.8 s and back in 7.7 s with at most 0.4 MB more memory; a transfer cut
+  at 512 MB left nothing behind.
+
 ## Taskbar
 
 1. `hide` writes the current state of the taskbar to `taskbar.txt`, then sets it to hide itself and hides its windows. While the file

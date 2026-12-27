@@ -715,7 +715,12 @@ fn shelf(ui: &mut Ui, mut a: Rect, h: f32) {
         ui.text(&name, rect(r.x, r.y + 6.0, r.w, 19.0), 13.0, 600, if gone { c.faint } else { c.text });
         ui.text(&sub, rect(r.x, r.y + 25.0, r.w, 16.0), 11.5, 400, if gone { c.bad } else { c.dim });
     }
-    let [all, clear] = a.center(a.w.min(340.0), 28.0).columns(2, 8.0)[..] else { return };
+    let phone = smooth_core::features::effective(&st.cfg, "panels.phone");
+    let row = a.center(a.w.min(if phone { 420.0 } else { 340.0 }), 28.0).columns(if phone { 3 } else { 2 }, 8.0);
+    let (all, clear) = (row[0], row[row.len() - 1]);
+    if phone {
+        ui.button(row[1], Some(g::PHONE), tr("To the phone"), Kind::Quiet, Act::Open(What::Phone));
+    }
     let any = st.shelf.items.iter().any(|i| i.path().is_some() && !st.shelf_gone.contains(&i.id));
     let b = ui.button(all, Some(g::DRAG), tr("Drag all"), Kind::Quiet, Act::None);
     b.take = any.then_some(SHELF_ALL);

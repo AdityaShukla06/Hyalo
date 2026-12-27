@@ -1347,8 +1347,30 @@ pub static ALL: &[Feature] = &[
         .needs(&["panels.files"])
         .parity(&["P7"])
         .words("capture snip recording"),
-    f("panels.phone", Panels, "Phone", "Send to the phone", "Send files to the phone and back with a QR code, over your own network.").switch(false).feature().parity(&["P8"]).planned(),
-    f("panels.phone_texts", Panels, "Phone", "Copied texts on the phone", "The phone page also lists the texts you copied last.").switch(false).needs(&["panels.phone"]).parity(&["P9"]).planned(),
+    f(
+        "panels.phone",
+        Panels,
+        "Phone",
+        "Send to the phone",
+        "Files of the shelf to the phone and back, with a QR code and no app. Only on a private Wi-Fi, only while the code is shown. Not encrypted: others on that Wi-Fi could see it.",
+    )
+    .switch(false)
+    .io(b!(phone.on))
+    .feature()
+    .parity(&["P8"])
+    .words("qr mobile transfer wifi share"),
+    f("phone.open", Panels, "Phone", "Show the code", "Opens the code for the phone. Nothing listens before this, and closing it stops everything.").needs(&["panels.phone"]).words("qr start"),
+    f("phone.max_mb", Panels, "Phone", "Largest file from the phone", "Files the phone sends may be up to this size. The PC also checks there is enough free space first.")
+        .slider(100.0, 20000.0, 100.0, "MB", 4096.0)
+        .io((|c: &Config| Value::Num(c.phone.max_mb as f32), |c: &mut Config, v: &Value| if let Value::Num(x) = v { c.phone.max_mb = x.round() as u32 }))
+        .needs(&["panels.phone"])
+        .words("size limit upload"),
+    f("panels.phone_texts", Panels, "Phone", "Copied texts on the phone", "The phone page also lists the last texts you copied, with a copy button. Never private copies, and only while the code is shown.")
+        .switch(false)
+        .io(b!(phone.texts))
+        .needs(&["panels.phone", "feeds.clipboard"])
+        .parity(&["P9"])
+        .words("clipboard"),
     // Widgets.
     f("widgets.gallery", Widgets, "Gallery", "All widgets", "Put a widget on the island card (up to four) or on the desktop. Each copy has its own options.").words("add widget desktop island"),
     f("widgets.arrange", Widgets, "On the desktop", "Arrange", "Shows a light grid over the desktop. Widgets snap to it, to the edges and to each other, and each move can be undone.").words("move grid snap layout"),
@@ -1882,8 +1904,8 @@ mod tests {
         assert!(set(&mut c, "island.no_capture", &Value::Bool(false)));
         assert!(c.more.is_empty(), "a default is not written down");
         // A wrong value in the file falls back alone.
-        let c = Config::parse("[more]\n\"island.no_capture\" = 3\n\"panels.phone\" = true\n");
-        assert_eq!((f.get(&c), find("panels.phone").unwrap().get(&c)), (Value::Bool(false), Value::Bool(true)));
+        let c = Config::parse("[more]\n\"island.no_capture\" = 3\n\"agents.tiles\" = false\n");
+        assert_eq!((f.get(&c), find("agents.tiles").unwrap().get(&c)), (Value::Bool(false), Value::Bool(false)));
     }
 
     #[test]

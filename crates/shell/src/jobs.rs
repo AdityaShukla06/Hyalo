@@ -35,6 +35,8 @@ pub enum Msg {
     Screens(Vec<os::power::Screen>),
     /// A Bluetooth device came or went.
     Bluetooth(os::net::BluetoothChange),
+    /// What the server for the phone has to say (P8).
+    Phone(crate::phone::Event),
     /// Screenshots or recordings Windows saved, by their full paths (P7).
     Captured(Vec<String>),
     /// The things on the shelf whose files are gone.

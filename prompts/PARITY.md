@@ -122,8 +122,8 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | P5 | Show the time instead of "22 min ago" | new | off | done (panels.clock_times) |
 | P6 | Files tab: drop files, drag them out | partly | on | built (panels.files, shelf.keep): paths only, sealed, missing files shown, thumbnails let go on close, drag one or all out with copy or move; pictures checked; dropping in and dragging out wait for a hand check |
 | P7 | Screenshots and recordings go onto the shelf | partly | on | done (shelf.shots): Screenshots known folder, Screen Recordings and Captures watched by name; a file renamed into Screenshots landed on the shelf live, a .tmp did not |
-| P8 | Send files to the phone and back with a QR code | new | off | todo |
-| P9 | Last copied texts on the phone page | new | off | todo |
+| P8 | Send files to the phone and back with a QR code | new | off | built (panels.phone, phone.max_mb, phone.open): server only while the code is shown, private network only, 128-bit key, first phone keeps it, same "not found" for everything else; 2 GB both ways under 1 MB more, cut transfers leave nothing, no port once closed (tests); QR decoded by OpenCV; pictures checked; this PC's Wi-Fi is public, so a real phone waits for a hand check |
+| P9 | Last copied texts on the phone page | new | off | built (panels.phone_texts): never private copies or codes, only while the code is shown; pictured; waits for a hand check with a phone |
 | P10 | Clipboard history, encrypted, with pins | partly, not encrypted yet | on | done (feeds.clipboard, clip.count, clip.days, clip.pictures, clip.forget_at_exit, clip.ignore, clip.clear): list and pictures sealed with DPAPI, an old plain list moved over and read back first; private copies and ignored apps never read, checked live |
 | P11 | Say "Copied" for a moment | new | off | done (panels.copied) |
 

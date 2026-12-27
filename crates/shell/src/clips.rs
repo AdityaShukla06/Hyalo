@@ -134,6 +134,7 @@ impl App {
         let mut gone = self.st.stash.push(k, util::now(), p);
         gone.extend(self.st.stash.expire(util::now(), self.st.cfg.clip.days));
         self.forget_pictures(gone);
+        self.phone_sync();
     }
     /// The list has changed, and these pictures are no longer in it.
     pub fn forget_pictures(&mut self, gone: Vec<String>) {

@@ -263,6 +263,25 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Island(Island::Pill)
         }
+        // The code for the phone (P8): shown, on a public network, the first time, and busy.
+        "phone" | "phone-public" | "phone-first" | "phone-busy" => {
+            on_its_own(st);
+            let url = "HTTP://192.168.1.23:51234/K7QXR2MZ4WBTN6Y3HDJFLC5AVE/";
+            st.phone.url = url.into();
+            st.phone.qr = smooth_core::qr::encode(url).map(Rc::new);
+            match name {
+                "phone-public" => st.phone.problem = Some(PhoneProblem::Public("JioFiber".into())),
+                "phone-first" => st.phone.first = true,
+                "phone-busy" => {
+                    st.phone.knocks = vec!["a".into()];
+                    st.phone.asks = vec!["b".into()];
+                    st.phone.jobs = vec![(1, "Holiday video.mp4".into(), 734_000_000, 2_100_000_000, false), (2, "IMG_2041.HEIC".into(), 1_900_000, 3_400_000, true)];
+                    st.phone.received = vec!["IMG_2040.HEIC".into(), "Boarding pass.pdf".into()];
+                }
+                _ => {}
+            }
+            What::Phone
+        }
         // The file shelf on the open island (P6), and the clipboard tab beside it (P10).
         "island-files" | "island-files-empty" | "island-clips" => {
             use smooth_core::shelf::{From, Thing};

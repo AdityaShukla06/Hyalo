@@ -52,6 +52,8 @@ pub enum What {
     Desk(u32),
     /// The bar of arrange mode on the desktop: undo and done.
     Arrange,
+    /// The code for the phone, while the server for it runs (P8).
+    Phone,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -354,6 +356,43 @@ pub enum Act {
     GifPause,
     /// Empty the Recycle Bin; asked first by its menu.
     EmptyBin,
+    /// Start the server for the phone, once the note about Windows Firewall was read.
+    PhoneStart,
+    /// Another phone may use the code, or not.
+    PhoneLetIn(String, bool),
+    /// A phone may send files, or not.
+    PhoneSend(String, bool),
+}
+
+/// What the phone panel shows (P8).
+#[derive(Default)]
+pub struct PhoneView {
+    /// The address in the QR code, and the code.
+    pub url: String,
+    pub qr: Option<Rc<smooth_core::qr::Qr>>,
+    pub problem: Option<PhoneProblem>,
+    /// The note about Windows Firewall is shown first, before anything listens.
+    pub first: bool,
+    /// Other phones that want to use the code, and phones that want to send.
+    pub knocks: Vec<String>,
+    pub asks: Vec<String>,
+    /// Transfers: number, name, done, total, towards the PC.
+    pub jobs: Vec<(u32, String, u64, u64, bool)>,
+    /// What arrived, newest first.
+    pub received: Vec<String>,
+    pub phones: usize,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum PhoneProblem {
+    /// Switched off in the settings.
+    Off,
+    /// No network.
+    Offline,
+    /// Windows calls this network public: its name.
+    Public(String),
+    /// Five minutes without use.
+    Idle,
+    Failed(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -646,6 +685,7 @@ pub struct State {
     /// Files kept on the island, and the numbers of those whose file is gone (P6).
     pub shelf: smooth_core::shelf::Shelf,
     pub shelf_gone: HashSet<u32>,
+    pub phone: PhoneView,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -813,6 +853,7 @@ impl State {
             stash: Default::default(),
             shelf: Default::default(),
             shelf_gone: Default::default(),
+            phone: Default::default(),
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),

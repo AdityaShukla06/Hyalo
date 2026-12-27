@@ -1004,10 +1004,12 @@ pub struct PhoneCfg {
     pub texts: bool,
     /// The largest file the phone may send, in megabytes.
     pub max_mb: u32,
+    /// The note about Windows Firewall was shown once.
+    pub told: bool,
 }
 impl Default for PhoneCfg {
     fn default() -> Self {
-        Self { on: false, texts: false, max_mb: 4096 }
+        Self { on: false, texts: false, max_mb: 4096, told: false }
     }
 }
 
