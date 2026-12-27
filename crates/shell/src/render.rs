@@ -791,6 +791,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);
         }
+        if let Some((r, _)) = out.spin {
+            views::widget::record(p, st, &pal, r);
+        }
+        if let Some((r, c, style, n, _)) = out.spectrum {
+            views::widget::spectrum_still(p, r, c, style, n);
+        }
         if let Some((r, kind, _)) = out.pet {
             views::pet::draw(p, kind, PET_FRAME.load(std::sync::atomic::Ordering::Relaxed) as usize, r, pal.dark);
         }

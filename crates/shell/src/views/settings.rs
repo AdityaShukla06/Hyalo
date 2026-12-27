@@ -1317,5 +1317,77 @@ fn wheel(l: &mut List, id: u32, now: &str) {
     l.ui.button(rect(right.x, right.y + 108.0, 150.0, 30.0), None, tr("Automatic"), Kind::Normal, set(String::new()));
 }
 
-/// The options of the widgets of the later groups.
-fn more_options(_l: &mut List, _c: &smooth_core::widgets::Widget) {}
+/// The options of the other kinds of widget.
+fn more_options(l: &mut List, c: &smooth_core::widgets::Widget) {
+    use crate::gadgets::field;
+    use smooth_core::widgets::{opt, Kind as Wk, Widget};
+    let id = c.id;
+    let x = Extra::default();
+    let set = |f: Rc<dyn Fn(&mut Widget)>| -> Act {
+        Act::Set(Rc::new(move |cfg: &mut Config| {
+            if let Some(w) = cfg.widgets.get_mut(id) {
+                f(w)
+            }
+        }))
+    };
+    let now = |k: &str| if c.get(k).is_empty() { String::new() } else { format!(": {}", c.get(k)) };
+    match c.kind {
+        Wk::Text => {
+            l.field(tr("Words"), tr("Saved as you type."), field(id, opt::TEXT), tr("Your words here"), &x);
+            const STYLES: [(&str, &str); 5] = [("", "Plain"), ("spaced", "Spaced capitals"), ("outline", "Outlined"), ("stamp", "Stamp"), ("echo", "Echo")];
+            let items: Vec<Pick> = STYLES.iter().map(|(k, n)| (tr(n), c.get(opt::STYLE) == *k, set(Rc::new(move |w| w.set(opt::STYLE, k))))).collect();
+            l.pick(tr("Style"), "", &items, &x);
+        }
+        Wk::Note => {
+            if !c.get(opt::TEXT).is_empty() {
+                l.buttons(tr("Note"), tr("Written on the widget itself, and saved as you type."), &[(tr("Clear"), set(Rc::new(|w| w.set(opt::TEXT, ""))))], &x);
+            }
+        }
+        Wk::Countdown => {
+            l.field(tr("Name"), tr("What the day is."), field(id, opt::NAME), tr("Holiday"), &x);
+            let ok = c.get(opt::DATE).is_empty() || smooth_core::date::Date::parse(c.get(opt::DATE)).is_some();
+            let sub = if ok { tr("Year, month and day, such as 2027-06-21.") } else { tr("This is not a date yet: write it as 2027-06-21.") };
+            l.field(tr("Date"), sub, field(id, opt::DATE), "2027-06-21", &x);
+        }
+        Wk::Currency => {
+            l.field(&format!("{}{}", tr("From"), now(opt::BASE)), tr("The currency one unit of which is shown. Press Enter."), field(id, opt::BASE), "EUR", &x);
+            l.field(&format!("{}{}", tr("To"), now(opt::QUOTES)), tr("Up to six codes, such as USD, INR, GBP. Press Enter."), field(id, opt::QUOTES), "USD, INR, GBP", &x);
+            l.note(tr("Reference rates of the European Central Bank, through Frankfurter (frankfurter.dev), asked once a day. Nothing but the currency codes is sent."));
+        }
+        Wk::Website => {
+            l.field(
+                tr("Addresses"),
+                tr("Separated by commas, at most eight. Each gets one small request every five minutes while the widget can be seen, every fifteen on battery. Press Enter."),
+                field(id, opt::SITES),
+                "example.com",
+                &x,
+            );
+            if !c.get(opt::SITES).is_empty() {
+                l.note(&c.get(opt::SITES).replace('\n', ", "));
+            }
+        }
+        Wk::Ping => {
+            l.field(
+                &format!("{}{}", tr("Address"), now(opt::HOST)),
+                tr("A name or an IP address. One echo every two seconds while the widget can be seen. Press Enter."),
+                field(id, opt::HOST),
+                "1.1.1.1",
+                &x,
+            );
+        }
+        Wk::Air => {
+            let us = c.get(opt::INDEX) != "eu";
+            let items: Vec<Pick> = vec![(tr("US index"), us, set(Rc::new(|w| w.set(opt::INDEX, "")))), (tr("European index"), !us, set(Rc::new(|w| w.set(opt::INDEX, "eu"))))];
+            l.pick(tr("Index"), tr("The two use different scales; the widget says which one it shows. From Open-Meteo, for the town of the weather."), &items, &x);
+        }
+        Wk::Visualizer => {
+            const SHAPES: [(&str, &str); 3] = [("", "Bars"), ("line", "Line"), ("ring", "Ring")];
+            let items: Vec<Pick> = SHAPES.iter().map(|(k, n)| (tr(n), c.get(opt::SHAPE) == *k, set(Rc::new(move |w| w.set(opt::SHAPE, k))))).collect();
+            l.pick(tr("Shape"), "", &items, &x);
+            const BANDS: [(&str, &str); 3] = [("16", "16"), ("", "32"), ("64", "64")];
+            let items: Vec<Pick> = BANDS.iter().map(|(k, n)| (*n, c.get(opt::BANDS) == *k, set(Rc::new(move |w| w.set(opt::BANDS, k))))).collect();
+            l.pick(tr("Bands"), tr("Moved by the compositor. When the music stops it fades out and costs nothing."), &items, &x);
+        }
+        _ => {}
+    }
+}

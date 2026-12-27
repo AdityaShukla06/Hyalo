@@ -433,3 +433,131 @@ impl Film {
         self.visual.StartAnimation(h!("Offset.Y"), &a)
     }
 }
+
+/// How a spectrum is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpectrumStyle {
+    Bars,
+    /// A dotted line, each dot riding on its band.
+    Line,
+    /// Bars standing out of a circle.
+    Ring,
+}
+
+/// Bands of the music, moved by the compositor from levels set now and then, like `Wave`.
+pub struct Spectrum {
+    pub visual: ShapeVisual,
+    props: CompositionPropertySet,
+    shapes: Vec<CompositionSpriteShape>,
+    names: Vec<HSTRING>,
+}
+impl Spectrum {
+    pub fn new(gfx: &Gfx, r: Rect, col: Color, bands: usize, style: SpectrumStyle) -> Result<Spectrum> {
+        let c = &gfx.compositor;
+        let visual = c.CreateShapeVisual()?;
+        visual.SetSize(v2(r.w, r.h))?;
+        visual.SetOffset(v3(r.x, r.y))?;
+        let props = c.CreatePropertySet()?;
+        let n = bands.clamp(1, 128);
+        let names: Vec<HSTRING> = (0..n).map(|i| HSTRING::from(format!("b{i}"))).collect();
+        let expr = |e: String| -> Result<ExpressionAnimation> {
+            let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+            e.SetReferenceParameter(h!("p"), &props)?;
+            Ok(e)
+        };
+        let mut shapes = vec![];
+        for (i, name) in names.iter().enumerate() {
+            props.InsertScalar(name, 0.0)?;
+            let geo = c.CreateRoundedRectangleGeometry()?;
+            let s = c.CreateSpriteShapeWithGeometry(&geo)?;
+            match style {
+                SpectrumStyle::Bars => {
+                    let step = r.w / n as f32;
+                    let w = (step * 0.6).max(1.5);
+                    let x = i as f32 * step + (step - w) / 2.0;
+                    geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
+                    let tall = format!("({w} + ({} - {w}) * p.{name})", r.h);
+                    geo.StartAnimation(h!("Size"), &expr(format!("Vector2({w}, {tall})"))?)?;
+                    // Standing on the bottom edge.
+                    geo.StartAnimation(h!("Offset"), &expr(format!("Vector2({x}, {} - {tall})", r.h))?)?;
+                }
+                SpectrumStyle::Line => {
+                    let step = r.w / n as f32;
+                    let d = (step * 0.55).clamp(2.0, r.h * 0.12);
+                    let x = i as f32 * step + (step - d) / 2.0;
+                    geo.SetCornerRadius(v2(d / 2.0, d / 2.0))?;
+                    geo.SetSize(v2(d, d))?;
+                    geo.StartAnimation(h!("Offset"), &expr(format!("Vector2({x}, ({} - {d}) * (1 - p.{name}) )", r.h))?)?;
+                }
+                SpectrumStyle::Ring => {
+                    let (cx, cy) = (r.w / 2.0, r.h / 2.0);
+                    let inner = r.w.min(r.h) * 0.24;
+                    let reach = r.w.min(r.h) * 0.5 - inner - 2.0;
+                    let w = (std::f32::consts::TAU * inner / n as f32 * 0.55).max(1.5);
+                    geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
+                    let long = format!("({w} + {reach} * p.{name})");
+                    geo.StartAnimation(h!("Size"), &expr(format!("Vector2({w}, {long})"))?)?;
+                    geo.SetOffset(v2(cx - w / 2.0, cy - inner))?;
+                    // Each bar points outwards from the middle; growing goes away from the centre.
+                    geo.StartAnimation(h!("Offset"), &expr(format!("Vector2({}, {} - {long})", cx - w / 2.0, cy - inner))?)?;
+                    s.SetCenterPoint(v2(cx, cy))?;
+                    s.SetRotationAngleInDegrees(i as f32 * 360.0 / n as f32)?;
+                }
+            }
+            visual.Shapes()?.Append(&s)?;
+            shapes.push(s);
+        }
+        let sp = Spectrum { visual, props, shapes, names };
+        sp.color(gfx, col)?;
+        Ok(sp)
+    }
+    pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {
+        let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
+        self.shapes.iter().try_for_each(|s| s.SetFillBrush(&b))
+    }
+    pub fn bands(&self) -> usize {
+        self.names.len()
+    }
+    /// Loudness of each band, 0–1, reached in `time`; levels are spread over the bands when their numbers differ.
+    pub fn set(&self, levels: &[f32], time: Duration) -> Result<()> {
+        let c = self.props.Compositor()?;
+        let n = self.names.len();
+        for (i, name) in self.names.iter().enumerate() {
+            let v = if levels.is_empty() { 0.0 } else { levels[(i * levels.len() / n).min(levels.len() - 1)] };
+            if time < Duration::from_millis(1) {
+                self.props.StopAnimation(name)?;
+                self.props.InsertScalar(name, v.clamp(0.0, 1.0))?;
+                continue;
+            }
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            a.InsertKeyFrameWithEasingFunction(1.0, v.clamp(0.0, 1.0), &c.CreateLinearEasingFunction()?)?;
+            a.SetDuration(span(time))?;
+            self.props.StartAnimation(name, &a)?;
+        }
+        Ok(())
+    }
+    /// Fade out while nothing plays, and back in.
+    pub fn quiet(&self, on: bool, time: Duration) -> Result<()> {
+        fade(&self.visual, None, if on { 0.0 } else { 1.0 }, time, Duration::ZERO)
+    }
+}
+
+/// Turn a visual round its centre for ever, once every `period`. Pausing keeps the angle it has reached; while
+/// paused the compositor has nothing to draw.
+pub fn spin(v: &Visual, period: Duration, on: bool) -> Result<()> {
+    let name = h!("RotationAngleInDegrees");
+    if let Ok(ctl) = v.TryGetAnimationController(name) {
+        return if on { ctl.Resume() } else { ctl.Pause() };
+    }
+    let c = v.Compositor()?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrameWithEasingFunction(0.0, 0.0, &c.CreateLinearEasingFunction()?)?;
+    a.InsertKeyFrameWithEasingFunction(1.0, 360.0, &c.CreateLinearEasingFunction()?)?;
+    a.SetDuration(span(period))?;
+    a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+    v.StartAnimation(name, &a)?;
+    if !on {
+        v.TryGetAnimationController(name)?.Pause()?;
+    }
+    Ok(())
+}

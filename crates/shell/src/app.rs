@@ -243,6 +243,8 @@ pub struct App {
     pub visible: bool,
     pub live: crate::live::Live,
     listening: bool,
+    /// How many bands the listener was asked for.
+    bands: usize,
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
@@ -434,6 +436,7 @@ impl App {
             visible: true,
             live: Default::default(),
             listening: false,
+            bands: 0,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
@@ -700,17 +703,21 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-        if dance != self.listening {
+        let desk_bands = self.desk_bands();
+        let dance = self.visible && !self.game && playing && !self.motion.reduced && (self.screens.iter().any(|s| s.has_wave()) || desk_bands > 0);
+        let bands = audio::BANDS.max(desk_bands);
+        if dance != self.listening || dance && bands != self.bands {
             self.listening = dance;
+            self.bands = bands;
             if dance {
-                // One listener for everyone; the island's bars ask for this many bands.
-                audio::listen(audio::BANDS, self.link.post(Msg::Levels));
+                // One listener for everyone, with as many bands as the widest wants; the others spread them.
+                audio::listen(bands, self.link.post(Msg::Levels));
             } else {
                 audio::stop_listening();
                 for s in &self.screens {
                     s.levels(&[0.0; 5], Duration::from_millis(250));
                 }
+                self.desk_levels(&[0.0; 5], Duration::from_millis(250));
             }
         }
     }
@@ -1129,6 +1136,9 @@ impl App {
             Msg::Levels(v) => {
                 for s in self.screens.iter().filter(|s| s.has_wave()) {
                     s.levels(&v, Duration::from_millis(60));
+                }
+                for d in &self.desks {
+                    d.levels(&v, Duration::from_millis(60));
                 }
                 st.levels = v;
             }
@@ -2917,6 +2927,16 @@ impl App {
             up(s.stats.is_some()),
             up(keys::running()),
             up(tray::running()),
+        );
+        let seen = self.seen_widgets();
+        let text = format!(
+            "{text}widgets: desktop windows {}, copies {}, seen {}, sources asked {}, sound listener {}
+",
+            self.desks.len() * 2,
+            self.st.cfg.widgets.items.len(),
+            seen.len(),
+            self.st.gadgets.polite.len(),
+            up(self.listening),
         );
         let _ = std::fs::write(file("probe.txt"), &text);
         println!("{text}");

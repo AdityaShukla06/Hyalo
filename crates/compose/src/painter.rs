@@ -297,6 +297,41 @@ impl<'a> Painter<'a> {
             unsafe { self.dc.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b, width, None) }
         }
     }
+    /// A straight line with round ends.
+    pub fn stroke_line(&self, a: (f32, f32), b: (f32, f32), width: f32, col: Color) {
+        if let Some(br) = self.brush(col) {
+            unsafe { self.dc.DrawLine(v2(a.0, a.1), v2(b.0, b.1), &br, width, &self.gfx.shared.round) }
+        }
+    }
+    /// The lit part of the moon at `age` of its cycle (0 new, 0.5 full): the edge of the light is half an ellipse.
+    pub fn moon(&self, x: f32, y: f32, radius: f32, age: f32, col: Color) {
+        let age = age.rem_euclid(1.0);
+        let waxing = age < 0.5;
+        // How far the edge of the light bulges, from -1 (none lit) to 1 (all lit).
+        let k = -(age * std::f32::consts::TAU).cos();
+        let top = v2(x, y - radius);
+        let bottom = v2(x, y + radius);
+        let g = self.path(|s| unsafe {
+            s.BeginFigure(top, D2D1_FIGURE_BEGIN_FILLED);
+            // The lit limb: the right half while it waxes, the left while it wanes.
+            s.AddArc(&D2D1_ARC_SEGMENT {
+                point: bottom,
+                size: D2D_SIZE_F { width: radius, height: radius },
+                rotationAngle: 0.0,
+                sweepDirection: if waxing { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE },
+                arcSize: D2D1_ARC_SIZE_SMALL,
+            });
+            // Back along the terminator.
+            let rx = (radius * k.abs()).max(0.01);
+            let bulge_out = k > 0.0;
+            let sweep = if waxing == bulge_out { D2D1_SWEEP_DIRECTION_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE };
+            s.AddArc(&D2D1_ARC_SEGMENT { point: top, size: D2D_SIZE_F { width: rx, height: radius }, rotationAngle: 0.0, sweepDirection: sweep, arcSize: D2D1_ARC_SIZE_SMALL });
+            s.EndFigure(D2D1_FIGURE_END_CLOSED);
+        });
+        if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            unsafe { self.dc.FillGeometry(&g, &b, None) }
+        }
+    }
     pub fn circle(&self, x: f32, y: f32, radius: f32, col: Color) {
         if let Some(b) = self.brush(col) {
             unsafe { self.dc.FillEllipse(&D2D1_ELLIPSE { point: v2(x, y), radiusX: radius, radiusY: radius }, &b) }

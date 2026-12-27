@@ -76,3 +76,14 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
   - mute by key, then unmute in Windows Settings;
   - all six progress bars while a song plays;
   - the call pill while a call app uses the microphone.
+
+## Prompt 08 (widgets)
+- **Check by hand:** everything on the live desktop. Pictures, unit tests and the window order were checked; clicking, dragging, the wheel, the right-click menu, arrange mode with undo, typing into a note, a sum and the to-do field were not.
+- **Check by hand:** Win+D and back, Win+Tab, Win+Left; icons clicked between widgets; a restart of the app and of the PC with five widgets; the island card with four reordered by dragging; the internet switched off.
+- Show desktop on Windows 11 24H2 is said to minimise some tool windows (Rainmeter users report it); ours have no minimise box, but it is untested on this build.
+- Record or visualizer while music plays: the 3 % CPU budget is not measured (needs music playing).
+- Graphics load in the stats widget shows "n/a": Windows gives it only through the GPU performance counters, which the sampler does not read yet.
+- Sun and moon use the time zone of this PC for the weather town's sunrise; a town in another zone shows its times in this PC's time.
+- The colour "wheel" is three rings of swatches with a brightness row and a hex field, not a continuous wheel.
+- Several monitors, different scaling per screen, and a screen being unplugged with widgets on it were only tested as logic (`widgets::place`).
+- Polish texts for the 25 widget rows of the registry are missing (as for other registry rows, see prompt 02).

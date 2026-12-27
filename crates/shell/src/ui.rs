@@ -183,6 +183,10 @@ pub struct Out {
     pub soft: Option<(Rect, f32)>,
     /// Lettering straight on the wallpaper: the compositor puts a soft shadow under it.
     pub shadow: bool,
+    /// Bands of the music moved by the compositor: where, colour, style, how many, and whether it is quiet.
+    pub spectrum: Option<(Rect, Color, smooth_compose::parts::SpectrumStyle, usize, bool)>,
+    /// A record turned by the compositor while music plays: where, and whether it turns.
+    pub spin: Option<(Rect, bool)>,
 }
 
 /// A progress bar of a song: what it looks like, and where it is.

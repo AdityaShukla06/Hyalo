@@ -624,7 +624,8 @@ impl WidgetsCfg {
         let id = self.next.max(self.items.iter().map(|c| c.id).max().unwrap_or(0) + 1);
         self.next = id + 1;
         let mut c = Widget { id, kind, ..Default::default() };
-        if kind == Kind::DayClock {
+        // Lettering and a clock face look best straight on the wallpaper.
+        if matches!(kind, Kind::DayClock | Kind::Analogue) {
             c.look = Look::Bare;
         }
         self.items.push(c);

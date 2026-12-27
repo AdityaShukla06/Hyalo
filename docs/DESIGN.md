@@ -257,6 +257,52 @@ So two things have to stay as they are, because older versions rely on them: the
 GitHub answers “not found” for a repository that is not public. In that case Hyalo asks `gh`, GitHub's own command line tool, if it is installed;
 it signs in by itself, and Hyalo never sees a token.
 
+## Widgets
+
+One widget is one row of `core/widgets.rs` (what it is, its sizes, the data it needs, how often it changes, whether it
+goes online) and one drawing function in `shell/views/widget.rs`. The same function draws it on the island card, on
+the desktop and in the gallery. A *copy* has its own size, look and options, so there can be a clock for each city.
+
+- **Data by topic.** A widget names what it needs. The frame asks which copies can be seen (on a desktop that is not
+  covered, or on the open card) and starts a source only while one of them needs it, once for all (`shell/gadgets.rs`).
+  The stats come from the sampler the island already uses; the weather from its job; time zones from Windows' own
+  rules (`GetTimeZoneInformationForYear`), worked out in `core/zones.rs`.
+- **One wake-up.** No widget has a timer. Clocks repaint on the minute the program already keeps; the frame plans one
+  wake-up for the next second hand or the next source that is due (`widgets::plan`).
+- **Going online** is one polite fetcher (`core/fetch.rs`): the widget's own interval, longer waits after each error,
+  what a server asks for in `Retry-After`, and nothing while offline. Rates come from Frankfurter
+  (`api.frankfurter.dev/v1/latest`, the European Central Bank's reference rates, no key, caching encouraged), asked
+  again only once the bank should have published newer ones. Air quality comes from Open-Meteo for the weather's town.
+  Website checks may use plain `http://`; nothing but the request is sent.
+- **The gallery** paints from made-up data (`render::gallery_state`) and starts nothing.
+
+### On the desktop
+
+`shell/desk.rs`. Each screen with widgets has a pair of windows like the bar: one shows, one takes the pointer with a
+region cut to the widgets. They are ordinary windows of ours at the very bottom of the window order, not children of the
+desktop, so they stay clickable when Explorer rebuilds its own. Tool windows, excluded from Peek: never in Alt+Tab or
+Win+Tab. The keyboard comes only while the user writes into a note, a sum or a list, and the windows stay at the
+bottom meanwhile.
+
+Show desktop (Win+D) raises the desktop above every normal window. Rainmeter notices that with a foreground hook *and*
+a timer four times a second, then moves its windows into the band of topmost windows until another window comes
+forward. Hyalo does the same moving, but only on events: the shell hook and the foreground hook already report every
+change of the front window, and `gadgets::is_desktop` recognises the desktop (`Progman`, or the `WorkerW` that holds the
+icons before Windows 11 24H2).
+
+A place is a screen, a corner and a distance in units of the interface: the corner follows a new resolution, the units
+follow the scaling. A copy whose screen is gone waits. Moving snaps to the screen's edges, to the others and, in arrange
+mode, to a grid (`widgets::snap`); every move and resize can be undone there. Bare widgets are only their lettering; the
+compositor draws a soft shadow from the painted letters themselves.
+
+While a window fills a screen, the screen is off or the session is locked, nothing there is painted. When it shows again
+it is painted first, so it never shows an old time. A record turns and a visualizer moves by the compositor
+(`parts::spin`, `parts::Spectrum`); the visualizer shares the one sound listener, asking for as many bands as the widest
+wants, and fades out with the music.
+
+The photo widget loads its picture at the size it is shown. Its path is kept in the settings and nowhere else: not in
+logs, reports or the settings page.
+
 ## Files
 
 In `%LOCALAPPDATA%\Hyalo` (or the folder in `HYALO_HOME`):
@@ -281,6 +327,9 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `hyalo --try` starts beside the taskbar and takes no keys.
 - `hyalo --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+- Widgets: `w-<kind>[-s|-m|-l][-bare][-<style>]` (`w-day-clock-l-outline`, `w-clock-m-tokyo`), `desk` and `desk-bare` (a desktop with eight), `island-widgets`.
+  `python scripts/widget-sheets.py [light] [wall=…]` puts every widget in every size on one sheet.
+- `HYALO_DESK_SEEN=1` paints desktop widgets even while a window covers them, for measuring; `scripts/widget-homes.py` makes test homes.
 - `hyalo --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `HYALO_HOME` is the data folder. Two copies with different folders can run at once.

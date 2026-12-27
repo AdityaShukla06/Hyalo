@@ -239,6 +239,14 @@ impl DeskScreen {
         }
         self.surfaces.iter().find(|s| s.0 == id).map(|s| &s.1)
     }
+    pub fn levels(&self, v: &[f32], time: std::time::Duration) {
+        if self.paused {
+            return;
+        }
+        for (_, s) in &self.surfaces {
+            s.page.levels(v, time);
+        }
+    }
     fn tick(&mut self, now: Instant) -> Option<Instant> {
         self.surfaces.iter_mut().map(|s| &mut s.1).chain(self.bar.as_mut()).filter_map(|s| s.tick(now)).min()
     }
@@ -325,7 +333,8 @@ impl App {
     /// Is anything covering each screen with widgets? Asked whenever the windows change, never on a timer.
     pub fn desk_look(&mut self) {
         let visible = self.visible;
-        let front = self.st.gadgets.desktop_front || self.st.gadgets.arranging;
+        // For measuring: paint as if nothing covered the desktop (`HYALO_DESK_SEEN=1`).
+        let front = self.st.gadgets.desktop_front || self.st.gadgets.arranging || std::env::var_os("HYALO_DESK_SEEN").is_some();
         let mut changed = false;
         for d in &mut self.desks {
             let top = self.st.wins.iter().find(|w| w.monitor == d.m.id && !w.minimized);
@@ -641,6 +650,15 @@ impl App {
         self.desk_look();
         self.desk_front();
         self.dirty |= topic::VIEW;
+    }
+    /// The bands a visualizer that can be seen wants; 0 when none can be seen.
+    pub fn desk_bands(&self) -> usize {
+        self.desks.iter().filter(|d| !d.paused).flat_map(|d| d.surfaces.iter()).map(|s| s.1.page.bands()).max().unwrap_or(0)
+    }
+    pub fn desk_levels(&self, v: &[f32], time: std::time::Duration) {
+        for d in &self.desks {
+            d.levels(v, time);
+        }
     }
     /// The widget windows hold the keyboard for a note or a field.
     pub fn desk_typing(&self) -> bool {

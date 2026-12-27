@@ -85,8 +85,8 @@ pub fn topics_for(st: &State, w: &What) -> u32 {
     let What::Desk(id) = w else { return topics(w) };
     let Some(c) = st.cfg.widgets.get(*id) else { return VIEW };
     VIEW | match c.kind {
-        K::DayClock | K::Analogue | K::Countdown | K::Progress | K::SunMoon => CLOCK,
-        K::Clock => CLOCK | WIDGETS,
+        K::DayClock | K::Countdown | K::Progress | K::SunMoon => CLOCK,
+        K::Clock | K::Analogue => CLOCK | WIDGETS,
         K::Today => CLOCK | AGENDA,
         K::Focus => TIMER,
         K::Weather => WEATHER | NET,

@@ -248,6 +248,9 @@ pub struct Page {
     soft: Option<((Rect, f32, usize), smooth_compose::meter::Soft)>,
     marquee: Option<(Rect, String, Marquee)>,
     pet: Option<((Rect, smooth_core::config::PetKind, f32), Film)>,
+    spectrum: Option<((Rect, Color, smooth_compose::parts::SpectrumStyle, usize), smooth_compose::parts::Spectrum)>,
+    /// The record: where, for which cover, its picture.
+    record: Option<((Rect, usize), Layer)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
     gone: Vec<(ContainerVisual, Visual, Instant)>,
@@ -283,6 +286,8 @@ impl Page {
             soft: None,
             marquee: None,
             pet: None,
+            spectrum: None,
+            record: None,
             sprites: HashMap::new(),
             gone: vec![],
             turned: false,
@@ -536,6 +541,56 @@ impl Page {
                 }
             }
         }
+        match self.out.spectrum {
+            Some((r, c, style, n, quiet)) => {
+                let want = (px(r, k), c, style, n);
+                if self.spectrum.as_ref().is_none_or(|s| s.0 != want) {
+                    if let Some((_, s)) = self.spectrum.take() {
+                        self.drop_part(&s.visual);
+                    }
+                    let s = smooth_compose::parts::Spectrum::new(cx.gfx, want.0, c, n, style)?;
+                    if !cx.st.levels.is_empty() {
+                        s.set(&cx.st.levels, Duration::ZERO)?;
+                    }
+                    kids.InsertAtTop(&s.visual)?;
+                    self.spectrum = Some((want, s));
+                }
+                if let Some((_, s)) = &self.spectrum {
+                    s.quiet(quiet, cx.motion.content_out().max(Duration::from_millis(300)))?;
+                }
+            }
+            None => {
+                if let Some((_, s)) = self.spectrum.take() {
+                    self.drop_part(&s.visual);
+                }
+            }
+        }
+        match self.out.spin {
+            Some((r, turning)) => {
+                let cover = cx.st.cover.as_ref().map_or(0, |c| Rc::as_ptr(&c.1) as usize);
+                let want = (px(r, k), cover);
+                if self.record.as_ref().is_none_or(|x| x.0 != want) {
+                    if let Some((_, l)) = self.record.take() {
+                        self.drop_part(&l.visual);
+                    }
+                    let l = cx.gfx.layer()?;
+                    l.paint(r.w, r.h, k, |p| crate::views::widget::record(p, cx.st, &cx.pal, p.area()))?;
+                    l.visual.SetOffset(Vector3 { X: want.0.x, Y: want.0.y, Z: 0.0 })?;
+                    l.visual.SetCenterPoint(Vector3 { X: want.0.w / 2.0, Y: want.0.h / 2.0, Z: 0.0 })?;
+                    kids.InsertAtTop(&l.visual)?;
+                    self.record = Some((want, l));
+                }
+                if let Some((_, l)) = &self.record {
+                    // A turn in 1.8 s, as a record at 33⅓; paused it stays where it is.
+                    smooth_compose::parts::spin(&l.visual.cast()?, Duration::from_millis(1800), turning && !cx.motion.reduced)?;
+                }
+            }
+            None => {
+                if let Some((_, l)) = self.record.take() {
+                    self.drop_part(&l.visual);
+                }
+            }
+        }
         match self.out.caret {
             Some(r) => {
                 if self.caret.is_none() {
@@ -724,9 +779,16 @@ impl Page {
         if let Some(w) = &self.wave {
             let _ = w.3.set(v, time);
         }
+        if let Some((_, s)) = &self.spectrum {
+            let _ = s.set(v, time);
+        }
     }
     pub fn has_wave(&self) -> bool {
-        self.wave.is_some()
+        self.wave.is_some() || self.spectrum.is_some()
+    }
+    /// How many bands the music's moving parts here want.
+    pub fn bands(&self) -> usize {
+        self.spectrum.as_ref().map_or(0, |s| s.1.bands())
     }
 
     /// What is at a point of the page. Later spots lie on top of earlier ones.

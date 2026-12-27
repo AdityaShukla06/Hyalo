@@ -131,31 +131,31 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| W1 | Day clock on the desktop, five styles, size, any colour | new | | todo |
-| W2 | Today: date, week, next events | partly | | todo |
-| W3 | Focus timer | partly | | todo |
-| W4 | Weather, card and plain text | partly, online | | todo |
-| W5 | System stats | partly | | todo |
-| W6 | Clock with a second city | new | | todo |
-| W7 | To-do | partly | | todo |
-| W8 | Photo | new | | todo |
-| W9 | Analogue clock | new | | todo |
-| W10 | Own text in decorative letters | new | | todo |
-| W11 | Note | new | | todo |
-| W12 | Countdown to a date | new | | todo |
-| W13 | Calculator with percentages and units | partly | | todo |
-| W14 | Currency rates | new, online | | todo |
-| W15 | Website check | new, online | | todo |
-| W16 | Ping: delay, jitter, loss | new, online | | todo |
-| W17 | Play time today | new | | todo |
-| W18 | Screen time today | partly | | todo |
-| W19 | Air quality | new, online | | todo |
-| W20 | Sun and moon | new | | todo |
-| W21 | Progress of day, week, month, year | new | | todo |
-| W22 | Music as a big cover | new | | todo |
-| W23 | Music as a spinning record | new | | todo |
-| W24 | Desktop music visualizer | new | | todo |
-| W25 | Screens: name, size, refresh rate | new | | todo |
+| W1 | Day clock on the desktop, five styles, size, any colour | new | | built (widgets.day_clock): pictures and tests checked, waits for a live check |
+| W2 | Today: date, week, next events | partly | | built (widgets.today): pictures and tests checked, waits for a live check |
+| W3 | Focus timer | partly | | built (widgets.focus): pictures and tests checked, waits for a live check |
+| W4 | Weather, card and plain text | partly, online | | built (widgets.weather): pictures and tests checked, waits for a live check |
+| W5 | System stats | partly | | built (widgets.stats): pictures and tests checked, waits for a live check |
+| W6 | Clock with a second city | new | | built (widgets.clock): pictures and tests checked, waits for a live check |
+| W7 | To-do | partly | | built (widgets.todo): pictures and tests checked, waits for a live check |
+| W8 | Photo | new | | built (widgets.photo): pictures and tests checked, waits for a live check |
+| W9 | Analogue clock | new | | built (widgets.analogue): pictures and tests checked, waits for a live check |
+| W10 | Own text in decorative letters | new | | built (widgets.text): pictures and tests checked, waits for a live check |
+| W11 | Note | new | | built (widgets.note): pictures and tests checked, waits for a live check |
+| W12 | Countdown to a date | new | | built (widgets.countdown): pictures and tests checked, waits for a live check |
+| W13 | Calculator with percentages and units | partly | | built (widgets.calc): pictures and tests checked, waits for a live check |
+| W14 | Currency rates | new, online | | built (widgets.currency): pictures and tests checked, waits for a live check |
+| W15 | Website check | new, online | | built (widgets.website): pictures and tests checked, waits for a live check |
+| W16 | Ping: delay, jitter, loss | new, online | | built (widgets.ping): pictures and tests checked, waits for a live check |
+| W17 | Play time today | new | | built (widgets.play_time): pictures and tests checked, waits for a live check |
+| W18 | Screen time today | partly | | built (widgets.screen_time): pictures and tests checked, waits for a live check |
+| W19 | Air quality | new, online | | built (widgets.air): pictures and tests checked, waits for a live check |
+| W20 | Sun and moon | new | | built (widgets.sun_moon): pictures and tests checked, waits for a live check |
+| W21 | Progress of day, week, month, year | new | | built (widgets.progress): pictures and tests checked, waits for a live check |
+| W22 | Music as a big cover | new | | built (widgets.cover): pictures and tests checked, waits for a live check |
+| W23 | Music as a spinning record | new | | built (widgets.record): pictures and tests checked, waits for a live check |
+| W24 | Desktop music visualizer | new | | built (widgets.visualizer): pictures and tests checked, waits for a live check |
+| W25 | Screens: name, size, refresh rate | new | | built (widgets.screens): pictures and tests checked, waits for a live check |
 
 ## Live wallpaper (prompt 03)
 
