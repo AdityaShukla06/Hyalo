@@ -86,29 +86,29 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | id | function | start | default | status |
 |---|---|---|---|---|
 | T1 | Our taskbar in place of the Windows one | has | on | todo |
-| T2 | Style: attached to the edge or floating | partly | floating | todo |
+| T2 | Style: attached to the edge or floating | partly | floating | built (bar.style): islands, one bar, attached; pictures checked, waits for a live check |
 | T3 | Position: bottom, top, left, right | partly | bottom | todo |
 | T4 | On every screen | has | on | todo |
-| T5 | Apps on each: own screen, as Windows, all | partly | as Windows | todo |
-| T6 | Hide when not in use | has | off | todo |
-| T7 | Hide over maximised windows | has | off | todo |
-| T8 | Speed of showing and hiding, or off | partly | normal | todo |
-| T9 | Battery percentage | partly | off | todo |
+| T5 | Apps on each: own screen, as Windows, all | partly | as Windows | built (bar.apps_on, "as in Windows" from MMTaskbarMode; launch on the asking screen): one screen only here, untested with two |
+| T6 | Hide when not in use | has | off | built (bar.autohide), waits for a live check |
+| T7 | Hide over maximised windows | has | off | built (bar.covered: solid, stay, hide), waits for a live check |
+| T8 | Speed of showing and hiding, or off | partly | normal | built (bar.speed), waits for a live check |
+| T9 | Battery percentage | partly | off | done (bar.battery_percent) |
 | T10 | Start, menus and hidden icons rise out of the bar like a drop | partly | on | todo |
 | T11 | Minimised windows pour into their button | new | off, experimental | todo |
-| T12 | Minimal: only Start and apps | new | off | todo |
-| T13 | Parts with a switch each: song, timer, quick settings, clock, notifications. Song and timer are off by default while the island is on its own | partly | quick settings, clock, notifications on; song, timer off | partly (bar.song, bar.timer); quick settings, clock and notification switches come with prompt 09 |
-| T14 | Live window previews | has | on | todo |
+| T12 | Minimal: only Start and apps | new | off | done (bar.minimal; test: other settings kept) |
+| T13 | Parts with a switch each: song, timer, quick settings, clock, notifications. Song and timer are off by default while the island is on its own | partly | quick settings, clock, notifications on; song, timer off | built (bar.island.quick, bar.island.clock, bar.island.bell, bar.song, bar.timer; Win+N): pictures checked, waits for a live check |
+| T14 | Live window previews | has | on | built (bar.previews; several windows show a choice, off goes to the next): click logic tested, waits for a live check |
 | T15 | Our Start with the Windows key | has | on | todo |
-| T16 | Windows key + 1 to 9 and 0 | partly, no 0 yet | on | todo |
-| T17 | Keyboard language, click for the next | new | on with 2 or more | todo |
-| T18 | Growing icons and how much they grow | partly | on, 140% | todo |
+| T16 | Windows key + 1 to 9 and 0 | partly, no 0 yet | on | built (bar.number_keys; Win+0 tested in the key machine), waits for a live check |
+| T17 | Keyboard language, click for the next | new | on with 2 or more | built (bar.island.lang; looks on front-window change, HSHELL_LANGUAGE and after Win+Space, Alt+Shift, Ctrl+Shift): untested with two languages |
+| T18 | Growing icons and how much they grow | partly | on, 140% | built (bar.grow 100–200 %), waits for a live check |
 | T19 | Up to three widgets on the bar: song with controls, AI use, GitHub, device batteries, GIF, followers, views, microphone, storage, Recycle Bin | partly | none | todo |
 | T20 | Alt+Tab styles: grid, ring, fan, flip | partly, grid exists | grid | todo |
-| T21 | Show every tray icon or choose which | partly | choose | todo |
-| T22 | Only hide the Windows taskbar, without ours | new | off | todo |
-| T23 | Hide the taskbar while the island is on a side | new | off | todo |
-| T24 | Bar turns solid when a window is maximised | new | on | partly (look.bar_solid; turning solid seen, turning back untested) |
+| T21 | Show every tray icon or choose which | partly | choose | built (bar.tray: chosen with arrow, all, as Windows; drag; blinking icons out for 10 s): logic tested, waits for a live check |
+| T22 | Only hide the Windows taskbar, without ours | new | off | built (bar.windows_only): guard path unchanged; kill test not done (needs permission to hide the real taskbar) |
+| T23 | Hide the taskbar while the island is on a side | new | off | built (bar.side_hides), waits for a live check |
+| T24 | Bar turns solid when a window is maximised | new | on | partly (bar.covered = solid; turning back untested) |
 | T25 | Stat pills on the taskbar (storage, memory, processor, network), each with a switch in the Control Centre | has | off | done (bar.island.memory, bar.island.cpu, bar.island.disk, bar.island.network) |
 
 ## Panels (P1 to P5 and P11 in prompt 06, P6 to P10 in prompt 11)
