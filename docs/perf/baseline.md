@@ -62,3 +62,16 @@ Sampled for 120 s from 2026-12-27 17:59. CPU is a share of one core (100 % = one
 - With the defaults, processor time is 3.1 % of one core against 1.55 % at the fork, over the 1 % budget. It comes from
   features that are on by default since prompts 02-09 (nothing of prompt 10 runs at idle); a target for the optimisation
   prompt.
+
+## After prompt 11 (2026-12-27)
+
+Release build, `--try`, a fresh `HYALO_HOME`, 60 s after 15 s to settle (shorter than the 120 s above).
+
+| Run | PWS med MB | PWS max MB | Priv med MB | Priv max MB | CPU med % | CPU max % | Listening ports |
+|---|---|---|---|---|---|---|---|
+| Idle, defaults | 24.9 | 26 | 36.6 | 38.4 | 2.33 | 10.91 | none |
+| Idle, every new feature off | 17.8 | 17.8 | 28.3 | 28.4 | 0 | 0 | none |
+
+- The clipboard history, the shelf and the phone add nothing measurable at idle: both runs are at or below those after
+  prompt 10. The phone server is off by default and has no thread, socket or timer until its panel opens.
+- Processor time at idle with the defaults is still over the 1 % budget, as before this prompt (the bar's live stats).
