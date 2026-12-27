@@ -124,6 +124,46 @@ pub struct Glass {
     top_tint: Cell<Color>,
     /// Only the content shows: no backdrop, tint, rim or shadow.
     bare: Cell<bool>,
+    /// The neck that joins a panel to the bar while it rises out of it (T10), built on the first drop.
+    neck: RefCell<Option<Neck>>,
+    /// How strong the neck is: 1 joined, 0 let go. Runs on a spring like the five numbers.
+    strength: RefCell<Animated>,
+    /// The tint at both ends of the glass, for the neck.
+    tints: Cell<(Color, Color)>,
+    /// The backdrop is a picture laid over the whole screen (wallpaper, metal), so it cannot be drawn in a box.
+    whole: Cell<bool>,
+}
+
+/// The edge of the screen a bar is on, for a drop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Bottom,
+    Top,
+    Left,
+    Right,
+}
+
+/// Where a panel is joined to the bar while it rises out of it, in pixels of the overlay (T10).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Join {
+    pub side: Side,
+    /// Along the bar: the middle of what the panel rises from.
+    pub along: f32,
+    /// Across: the side of the bar part it rises from, the one away from the edge.
+    pub line: f32,
+    /// How wide the neck is where it starts.
+    pub width: f32,
+}
+
+/// The neck: a body and four inward curves, each the layers of the glass again, clipped. Where they are is worked
+/// out by the compositor from the glass's five numbers and the strength, in `k`.
+struct Neck {
+    visual: ContainerVisual,
+    k: CompositionPropertySet,
+    side: Side,
+    pieces: Vec<(SpriteVisual, SpriteVisual)>,
+    /// The box around the whole neck: the pieces draw the backdrop only there, not over the whole screen.
+    bounds: (ExpressionAnimation, ExpressionAnimation),
 }
 
 /// One inward curve of a notch: the layers of the glass again, clipped to the curve.
@@ -145,7 +185,7 @@ impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), h!("nx"), h!("ny")]) {
+        for n in NAMES.iter().chain(&[h!("ax"), h!("ay"), h!("nx"), h!("ny"), h!("n")]) {
             props.InsertScalar(n, 0.0)?;
         }
         let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
@@ -218,6 +258,10 @@ impl Glass {
             edge: Cell::new(None),
             top_tint: Cell::new(smooth_shapes::color::rgb(0).alpha(0.0)),
             bare: Cell::new(false),
+            neck: RefCell::new(None),
+            strength: RefCell::new(Animated::new(0.0)),
+            tints: Cell::new((smooth_shapes::color::rgb(0).alpha(0.0), smooth_shapes::color::rgb(0).alpha(0.0))),
+            whole: Cell::new(false),
         })
     }
 
@@ -356,7 +400,10 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
         self.top_tint.set(p.tint.0);
+        self.tints.set(p.tint);
+        self.whole.set(matches!(s.backdrop, Backdrop::Wallpaper(_) | Backdrop::Painted(_)));
         self.paint_wings()?;
+        self.paint_neck()?;
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -559,6 +606,201 @@ impl Glass {
             _ => {}
         }
         Ok(())
+    }
+    /// Build the neck for a drop from `j`, or move it to `j`.
+    fn neck(&self, j: Join) -> Result<()> {
+        if self.neck.borrow().as_ref().is_some_and(|n| n.side == j.side) {
+            let n = self.neck.borrow();
+            let k = &n.as_ref().unwrap().k;
+            k.InsertScalar(h!("ju"), j.along)?;
+            k.InsertScalar(h!("jv"), j.line)?;
+            return k.InsertScalar(h!("jn"), j.width);
+        }
+        if let Some(old) = self.neck.borrow_mut().take() {
+            self.root.Children()?.Remove(&old.visual)?;
+        }
+        let c = &self.gfx.compositor;
+        let k = c.CreatePropertySet()?;
+        for (n, v) in [(h!("ju"), j.along), (h!("jv"), j.line), (h!("jn"), j.width), (h!("G"), 0.0), (h!("H"), 0.0), (h!("F"), 0.0), (h!("U"), 0.0)] {
+            k.InsertScalar(n, v)?;
+        }
+        let x = |e: &str| -> Result<ExpressionAnimation> {
+            let x = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
+            x.SetReferenceParameter(h!("g"), &self.props)?;
+            x.SetReferenceParameter(h!("k"), &k)?;
+            Ok(x)
+        };
+        const GL: &str = "(g.px - g.w * g.ax)";
+        const GT: &str = "(g.py - g.h * g.ay)";
+        // The gap between the bar and the panel's near side, and how far the panel reaches along the bar.
+        let (gap, lo, hi) = match j.side {
+            Side::Bottom => (format!("k.jv - ({GT} + g.h)"), GL.to_string(), format!("{GL} + g.w")),
+            Side::Top => (format!("{GT} - k.jv"), GL.to_string(), format!("{GL} + g.w")),
+            Side::Left => (format!("{GL} - k.jv"), GT.to_string(), format!("{GT} + g.h")),
+            Side::Right => (format!("k.jv - ({GL} + g.w)"), GT.to_string(), format!("{GT} + g.h")),
+        };
+        // Strong enough to show: below 0.15 the neck has let go.
+        let s = "Clamp((g.n - 0.15) / 0.85, 0, 1)";
+        let m = "Min(g.r, Min(g.w, g.h) / 2)";
+        k.StartAnimation(h!("G"), &x(&format!("Max({gap}, 0)"))?)?;
+        // Thin as it stretches, thinner as it lets go, and gone three widths away.
+        k.StartAnimation(h!("H"), &x(&format!("k.jn / 2 * Pow({s}, 0.5) * Clamp(1 - k.G / (k.jn * 3), 0, 1)"))?)?;
+        k.StartAnimation(h!("F"), &x(&format!("Min(k.G / 2, k.jn * 0.7 * {s})"))?)?;
+        // Over the panel, clear of its rounded corners.
+        k.StartAnimation(h!("U"), &x(&format!("Max({lo} + {m} + k.jn, Min(k.ju, {hi} - {m} - k.jn))"))?)?;
+        // A place across the gap, `u` along the bar and `v` away from it, on the screen.
+        let corner_of = |u: &str, v: &str, du: &str, dv: &str| -> (String, String, String, String) {
+            match j.side {
+                Side::Bottom => (u.into(), format!("k.jv - ({v}) - ({dv})"), du.into(), dv.into()),
+                Side::Top => (u.into(), format!("k.jv + ({v})"), du.into(), dv.into()),
+                Side::Left => (format!("k.jv + ({v})"), u.into(), dv.into(), du.into()),
+                Side::Right => (format!("k.jv - ({v}) - ({dv})"), u.into(), dv.into(), du.into()),
+            }
+        };
+        let place = |u: &str, v: &str, du: &str, dv: &str| -> (String, String) {
+            let (x, y, w, h) = corner_of(u, v, du, dv);
+            (format!("Vector2({x}, {y})"), format!("Vector2({w}, {h})"))
+        };
+        // Which corner of a curve's square is filled, from where it is along and across.
+        let corner = |u_max: bool, v_max: bool| match j.side {
+            Side::Bottom => (u_max, !v_max),
+            Side::Top => (u_max, v_max),
+            Side::Left => (v_max, u_max),
+            Side::Right => (!v_max, u_max),
+        };
+        let visual = c.CreateContainerVisual()?;
+        let size = self.rim.Size()?;
+        visual.SetSize(size)?;
+        let mut pieces = vec![];
+        let mut piece = |clip: CompositionGeometricClip| -> Result<()> {
+            let v = c.CreateContainerVisual()?;
+            v.SetSize(size)?;
+            v.SetClip(&clip)?;
+            let (back, tint) = (c.CreateSpriteVisual()?, c.CreateSpriteVisual()?);
+            for s in [&back, &tint] {
+                v.Children()?.InsertAtTop(s)?;
+            }
+            visual.Children()?.InsertAtTop(&v)?;
+            pieces.push((back, tint));
+            Ok(())
+        };
+        let (bx, by, bw, bh) = corner_of("k.U - k.H - k.F - 2", "-2", "2 * (k.H + k.F) + 4", "k.G + 4");
+        let bounds = (x(&format!("Vector3({bx}, {by}, 0)"))?, x(&format!("Vector2({bw}, {bh})"))?);
+        // The body reaches a pixel into the bar and the panel, over their rims.
+        let body = c.CreateRoundedRectangleGeometry()?;
+        let (at, sz) = place("k.U - k.H", "-1", "2 * k.H", "k.G + 2");
+        body.StartAnimation(h!("Offset"), &x(&at)?)?;
+        body.StartAnimation(h!("Size"), &x(&sz)?)?;
+        piece(c.CreateGeometricClipWithGeometry(&body)?)?;
+        for (u, v, filled) in [
+            ("k.U + k.H", "0", corner(false, false)),
+            ("k.U - k.H - k.F", "0", corner(true, false)),
+            ("k.U + k.H", "k.G - k.F", corner(false, true)),
+            ("k.U - k.H - k.F", "k.G - k.F", corner(true, true)),
+        ] {
+            let clip = c.CreateGeometricClipWithGeometry(&c.CreatePathGeometryWithPath(&crate::curve::fillet(&self.gfx, filled)?)?)?;
+            let (at, _) = place(u, v, "k.F", "k.F");
+            clip.StartAnimation(h!("Offset"), &x(&at)?)?;
+            clip.StartAnimation(h!("Scale"), &x("Vector2(k.F, k.F)")?)?;
+            piece(clip)?;
+        }
+        // The panel's own rim would cross the neck's mouth: it shows only once the neck has let go.
+        self.rim.StartAnimation(h!("Opacity"), &self.expr(h!("Clamp(1 - g.n * 4, 0, 1)"))?)?;
+        self.root.Children()?.InsertBelow(&visual, &self.above)?;
+        self.neck.replace(Some(Neck { visual, k, side: j.side, pieces, bounds }));
+        self.paint_neck()
+    }
+    /// The neck wears what the glass wears, with the tint of the panel's side towards the bar.
+    fn paint_neck(&self) -> Result<()> {
+        let n = self.neck.borrow();
+        let Some(n) = n.as_ref() else { return Ok(()) };
+        let (top, bottom) = self.tints.get();
+        let tint = match n.side {
+            Side::Bottom => bottom,
+            Side::Top => top,
+            Side::Left | Side::Right => top.mix(bottom, 0.5),
+        };
+        let brush = self.gfx.compositor.CreateColorBrushWithColor(ui_color(tint))?;
+        let full = self.rim.Size()?;
+        for (back, t) in &n.pieces {
+            for v in [back, t] {
+                if self.whole.get() {
+                    v.StopAnimation(h!("Offset"))?;
+                    v.StopAnimation(h!("Size"))?;
+                    v.SetOffset(Vector3::default())?;
+                    v.SetSize(full)?;
+                } else {
+                    v.StartAnimation(h!("Offset"), &n.bounds.0)?;
+                    v.StartAnimation(h!("Size"), &n.bounds.1)?;
+                }
+            }
+            if let Ok(b) = self.backdrop.Brush() {
+                back.SetBrush(&b)?;
+            }
+            back.SetIsVisible(self.backdrop.IsVisible()?)?;
+            t.SetBrush(&brush)?;
+        }
+        Ok(())
+    }
+    /// Rise out of the bar like a drop (T10): a blob `blob` pixels across on the bar, a neck that stretches and
+    /// lets go, then the panel settles where `move_to` last sent it. The content shows once the shape is there,
+    /// though the panel can be used at once. `fresh`: from nothing; otherwise it was on its way out and turns
+    /// round where it is, and the caller sends the shape back with `move_to`.
+    pub fn drop_in(&self, j: Join, blob: f32, fresh: bool, shape: Option<Spring>, neck: Option<Spring>, time: Duration) -> Result<()> {
+        let to = self.target();
+        self.neck(j)?;
+        self.visible.set(true);
+        self.fade_until.set(None);
+        self.root.SetIsVisible(true)?;
+        scale(&self.root, None, 1.0, None, Duration::ZERO)?;
+        let now = Instant::now();
+        if fresh {
+            self.move_to(self.blob(j, blob), None)?;
+            drive(&self.gfx.compositor, &self.props, h!("n"), &mut self.strength.borrow_mut(), 1.0, None, now)?;
+            fade(&self.root, Some(0.0), 1.0, time.mul_f32(0.25), Duration::ZERO)?;
+            for v in [&self.content, &self.above] {
+                fade(v, Some(0.0), 1.0, time.mul_f32(0.6), time.mul_f32(0.45))?;
+            }
+        } else {
+            fade(&self.root, None, 1.0, time.mul_f32(0.25), Duration::ZERO)?;
+            for v in [&self.content, &self.above] {
+                fade(v, None, 1.0, time.mul_f32(0.5), Duration::ZERO)?;
+            }
+        }
+        if fresh {
+            self.move_to(to, shape)?;
+        }
+        drive(&self.gfx.compositor, &self.props, h!("n"), &mut self.strength.borrow_mut(), 0.0, neck, now)
+    }
+    /// Be pulled back into the bar: the neck forms again, the content goes first, the blob last. Ends hidden after
+    /// `time`, unless `drop_in` comes first.
+    pub fn drop_out(&self, j: Join, blob: f32, shape: Option<Spring>, neck: Option<Spring>, time: Duration) -> Result<()> {
+        if time.is_zero() || !self.visible() {
+            return self.hide();
+        }
+        self.neck(j)?;
+        self.visible.set(false);
+        self.fade_until.set(Some(Instant::now() + time));
+        for v in [&self.content, &self.above] {
+            fade(v, None, 0.0, time.mul_f32(0.3), Duration::ZERO)?;
+        }
+        fade(&self.root, None, 0.0, time.mul_f32(0.35), time.mul_f32(0.65))?;
+        drive(&self.gfx.compositor, &self.props, h!("n"), &mut self.strength.borrow_mut(), 1.0, neck, Instant::now())?;
+        self.move_to(self.blob(j, blob), shape)
+    }
+    /// The small round blob on the bar a drop starts from and ends in.
+    fn blob(&self, j: Join, d: f32) -> Shape {
+        let r = match j.side {
+            Side::Bottom => rect(j.along - d / 2.0, j.line - d, d, d),
+            Side::Top => rect(j.along - d / 2.0, j.line, d, d),
+            Side::Left => rect(j.line, j.along - d / 2.0, d, d),
+            Side::Right => rect(j.line - d, j.along - d / 2.0, d, d),
+        };
+        Shape { rect: r, radius: d / 2.0 }
+    }
+    /// Whether this glass is a drop on its way back into the bar.
+    pub fn draining(&self) -> bool {
+        self.leaving() && self.neck.borrow().is_some()
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {

@@ -1224,11 +1224,11 @@ pub static ALL: &[Feature] = &[
     f("search.files", Taskbar, "Start and search", "Find files", "Start also finds files, with the index Windows already keeps.").switch(true).io(b!(search.files)).feature(),
     f("search.recent", Taskbar, "Start and search", "Recent files", "Start shows the files you opened last.").switch(true).io(b!(search.recent)).feature(),
     f("search.all_apps", Taskbar, "Start and search", "All apps in Start", "Every app below the pinned ones. Without it search still finds everything.").switch(true).io(b!(search.all_apps)),
-    f("bar.sides", Taskbar, "Place", "Left and right", "Puts the bar upright on the left or right edge.")
-        .choice(&[("none", "Off"), ("left", "Left"), ("right", "Right")], "none")
-        .parity(&["T3"])
-        .planned(),
-    f("bar.drop", Taskbar, "Motion", "Rise like a drop", "Start, menus and hidden icons rise out of the bar like a drop.").switch(true).parity(&["T10"]).planned(),
+    f("bar.drop", Taskbar, "Motion", "Rise like a drop", "Start, menus and hidden icons rise out of the bar like a drop, and are pulled back in when they close. Off, or with fewer animations, they simply fade.")
+        .switch(true)
+        .io(b!(bar.drop))
+        .parity(&["T10"])
+        .words("liquid animation blob"),
     f("bar.pour", Taskbar, "Motion", "Minimise into the button", "Minimised windows pour into their button on the bar. Experimental.").switch(false).feature().parity(&["T11"]).planned(),
     f("bar.song", Taskbar, "Islands", "Song on the bar", "What is playing, with a small cover, on the bar. Off by default while the island is on its own, because the island shows it.")
         .switch(false)

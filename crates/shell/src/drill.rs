@@ -1,0 +1,268 @@
+//! Drills for automatic checks, `hyalo --try --drill <name>` with `HYALO_TEST=1`: the program does something on a
+//! timetable, looks at the screen and at its own visuals while it happens, writes `drill.txt` and pictures into
+//! the folder `drill`, and ends. Nothing here runs otherwise.
+use crate::app::{App, Tick};
+use crate::state::*;
+use smooth_core::config::Island;
+use smooth_core::Rect;
+use smooth_platform::check::{self, Pacer};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Start and a menu rising out of the bar, looked at while they move, then interrupted twenty times (T10).
+    Drop,
+}
+impl Kind {
+    pub fn parse(s: &str) -> Option<Kind> {
+        match s {
+            "drop" => Some(Kind::Drop),
+            _ => None,
+        }
+    }
+}
+
+pub struct Drill {
+    pub kind: Kind,
+    step: u32,
+    log: Vec<String>,
+    /// Visuals and memory before anything happened.
+    base: (usize, (u64, u64)),
+    pacer: Option<Pacer>,
+    /// When the current movement started.
+    t0: Instant,
+    seed: u64,
+    /// Where to look on the screen, in pixels of the desktop.
+    look: Option<(i32, i32, i32, i32)>,
+    /// The bar has been asked to come and rest first.
+    ready: bool,
+}
+impl Drill {
+    pub fn new(kind: Kind) -> Drill {
+        Drill { kind, step: 0, log: vec![], base: (0, (0, 0)), pacer: None, t0: Instant::now(), seed: 0x9E37_79B9_7F4A_7C15, look: None, ready: false }
+    }
+    /// The same "random" waits every run, between `lo` and `hi` milliseconds.
+    fn wait(&mut self, lo: u64, hi: u64) -> u64 {
+        self.seed ^= self.seed << 13;
+        self.seed ^= self.seed >> 7;
+        self.seed ^= self.seed << 17;
+        lo + self.seed % (hi - lo + 1)
+    }
+}
+
+/// The moments after a start at which the screen is looked at, in milliseconds.
+const OPENING: [u64; 7] = [16, 50, 90, 140, 200, 300, 500];
+const CLOSING: [u64; 6] = [16, 50, 100, 160, 240, 400];
+/// How often each movement is interrupted.
+const ROUNDS: u32 = 20;
+
+impl App {
+    pub fn drill_step(&mut self) {
+        let Some(mut d) = self.drill.take() else { return };
+        let next = match d.kind {
+            Kind::Drop => self.drop_drill(&mut d),
+        };
+        match next {
+            Some(ms) => {
+                self.drill = Some(d);
+                self.after(Tick::Drill, ms);
+            }
+            None => {
+                let text = d.log.join("\n") + "\n";
+                let _ = std::fs::write(crate::app::file("drill.txt"), &text);
+                println!("{text}");
+                self.quit();
+            }
+        }
+    }
+
+    /// Every visual on every screen.
+    fn visuals(&self) -> usize {
+        self.screens.iter().map(|s| s.visuals()).sum()
+    }
+    /// Start timing frames.
+    fn frames_from(&self, d: &mut Drill) {
+        d.pacer = Some(check::pace());
+    }
+    /// How evenly the compositor presented frames since `frames_from`.
+    fn frames_say(&self, d: &mut Drill, what: &str) {
+        let Some(p) = d.pacer.take() else { return };
+        let mut t = p.end();
+        if t.len() < 3 {
+            d.log.push(format!("{what}: too few frames timed"));
+            return;
+        }
+        t.remove(0);
+        let total: f32 = t.iter().sum();
+        let mut s = t.clone();
+        s.sort_by(f32::total_cmp);
+        let q = |f: f32| s[((s.len() - 1) as f32 * f) as usize];
+        let long = t.iter().filter(|x| **x > q(0.5) * 1.6).count();
+        d.log.push(format!(
+            "{what}: {} frames in {:.0} ms; frame time median {:.2} ms, 95% {:.2} ms, longest {:.2} ms; {long} took over 1.6 times the median",
+            t.len(),
+            total,
+            q(0.5),
+            q(0.95),
+            s[s.len() - 1]
+        ));
+    }
+    /// A picture of where things happen, saved as `drill/<name>.png`.
+    fn picture(&self, d: &Drill, name: &str) {
+        let Some((x, y, w, h)) = d.look else { return };
+        let Some(p) = check::grab(x, y, w, h) else { return };
+        let dir = crate::app::file("drill");
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = smooth_platform::image::save_png(&dir.join(format!("{name}.png")), &p);
+    }
+    /// The part of the first screen around `r` and the bar, in pixels of the desktop.
+    fn around(&self, r: Rect) -> Option<(i32, i32, i32, i32)> {
+        let s = self.screens.first()?;
+        let k = s.scale;
+        let apps = s.island(Island::Apps).unwrap_or(r);
+        let (x0, y0) = (r.x.min(apps.x), r.y.min(apps.y));
+        let u = smooth_core::rect(x0, y0, r.right().max(apps.right()) - x0, r.bottom().max(apps.bottom()) - y0).inset(-24.0, -24.0);
+        let x = (s.m.x as f32 + u.x * k).max(s.m.x as f32) as i32;
+        let y = (s.m.y as f32 + u.y * k).max(s.m.y as f32) as i32;
+        let right = (s.m.x as f32 + u.right() * k).min((s.m.x + s.m.w) as f32) as i32;
+        let bottom = (s.m.y as f32 + u.bottom() * k).min((s.m.y + s.m.h) as f32) as i32;
+        Some((x, y, right - x, bottom - y))
+    }
+    fn memory_say(&self, d: &mut Drill, what: &str) {
+        let (private, set) = check::memory();
+        d.log.push(format!("{what}: private bytes {:.1} MB, working set {:.1} MB", private as f64 / 1048576.0, set as f64 / 1048576.0));
+    }
+
+    fn drop_drill(&mut self, d: &mut Drill) -> Option<u64> {
+        // The bar comes back first, if a window had sent it away, and rests.
+        if !d.ready {
+            d.ready = true;
+            self.aside();
+            self.paint_now();
+            return Some(1200);
+        }
+        let step = d.step;
+        d.step += 1;
+        let menu_at = || -> Option<(isize, f32, f32)> {
+            let s = self.screens.first()?;
+            let a = s.island(Island::Apps)?;
+            Some((s.m.id, a.x + a.w * 0.6, a.cy()))
+        };
+        match step {
+            0 => {
+                d.base = (self.visuals(), check::memory());
+                d.log.push(format!(
+                    "{} {}, drill: drop; bar on the {:?} edge, drop {}",
+                    smooth_core::APP,
+                    env!("CARGO_PKG_VERSION"),
+                    self.st.cfg.bar.edge,
+                    if self.st.cfg.bar.drop { "on" } else { "off" }
+                ));
+                d.log.push(format!("visuals before: {}", d.base.0));
+                self.memory_say(d, "memory before");
+                d.log.push(format!("bar before: {:?}; {}", self.screens.first().map(|s| s.side), self.away_why()));
+                self.frames_from(d);
+                d.t0 = Instant::now();
+                self.open(What::Start, None, None);
+                self.paint_now();
+                d.log.push(format!("bar after opening: {:?}", self.screens.first().map(|s| s.side)));
+                d.look = self.screens.first().and_then(|s| s.surface(crate::overlay::Slot::Pop)).map(|p| p.rect).and_then(|r| self.around(r));
+                Some(OPENING[0])
+            }
+            n @ 1..=7 => {
+                self.picture(d, &format!("start-open-{:03}ms", d.t0.elapsed().as_millis()));
+                if n == 3 {
+                    d.log.push(format!("visuals while Start rises: {}", self.visuals()));
+                    d.log.push(format!("looked at {:?}", d.look));
+                    if let Some(s) = self.screens.first() {
+                        let whole = Drill { look: Some((s.m.x, s.m.y, s.m.w, s.m.h)), ..Drill::new(d.kind) };
+                        self.picture(&whole, "screen");
+                    }
+                }
+                match OPENING.get(n as usize) {
+                    Some(t) => Some(t.saturating_sub(d.t0.elapsed().as_millis() as u64).max(1)),
+                    None => Some(100),
+                }
+            }
+            8 => {
+                self.frames_say(d, "Start rising");
+                self.memory_say(d, "memory while Start is open");
+                self.frames_from(d);
+                d.t0 = Instant::now();
+                self.close(false);
+                self.paint_now();
+                Some(CLOSING[0])
+            }
+            n @ 9..=14 => {
+                self.picture(d, &format!("start-close-{:03}ms", d.t0.elapsed().as_millis()));
+                match CLOSING.get((n - 8) as usize) {
+                    Some(t) => Some(t.saturating_sub(d.t0.elapsed().as_millis() as u64).max(1)),
+                    None => Some(400),
+                }
+            }
+            15 => {
+                self.frames_say(d, "Start pulled back");
+                d.log.push(format!("visuals after closing once: {} (before {})", self.visuals(), d.base.0));
+                // A menu on the bar.
+                if let Some((m, x, y)) = menu_at() {
+                    self.frames_from(d);
+                    d.t0 = Instant::now();
+                    self.open_menu(What::Menu(Menu::Bar), m, x, y);
+                    self.paint_now();
+                    d.look = self.screens.first().and_then(|s| s.surface(crate::overlay::Slot::Menu)).map(|p| p.rect).and_then(|r| self.around(r));
+                }
+                Some(90)
+            }
+            16 => {
+                self.picture(d, "menu-open-090ms");
+                Some(410)
+            }
+            17 => {
+                self.frames_say(d, "menu rising");
+                self.close_menu();
+                self.paint_now();
+                Some(600)
+            }
+            // Twenty times Start, then twenty times the menu, each closed and opened again at odd moments.
+            n if n < 18 + ROUNDS * 4 => {
+                let k = n - 18;
+                let start = k < ROUNDS * 2;
+                if k == 0 || k == ROUNDS * 2 {
+                    self.frames_from(d);
+                }
+                if k % 2 == 0 {
+                    if start {
+                        self.open(What::Start, None, None);
+                    } else if let Some((m, x, y)) = menu_at() {
+                        self.open_menu(What::Menu(Menu::Bar), m, x, y);
+                    }
+                } else if start {
+                    self.close(false);
+                } else {
+                    self.close_menu();
+                }
+                self.paint_now();
+                if k == ROUNDS * 2 - 1 {
+                    self.frames_say(d, "Start interrupted twenty times");
+                }
+                Some(d.wait(8, 220))
+            }
+            n if n == 18 + ROUNDS * 4 => {
+                self.close_menu();
+                self.close(false);
+                self.paint_now();
+                self.frames_say(d, "menu interrupted twenty times");
+                Some(1500)
+            }
+            _ => {
+                let now = self.visuals();
+                d.log.push(format!("visuals after interrupting each forty times: {now} (before {}): {}", d.base.0, if now == d.base.0 { "none left behind" } else { "LEFT BEHIND" }));
+                self.memory_say(d, "memory after");
+                None
+            }
+        }
+    }
+}
+
+/// How long the drill waits for the program to settle before it starts.
+pub const SETTLE: Duration = Duration::from_secs(3);

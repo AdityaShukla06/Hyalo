@@ -201,6 +201,8 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
+    /// When the bar last came back on this screen: a drop waits until it rests there (T10).
+    back_at: Option<Instant>,
 }
 
 impl Overlay {
@@ -270,6 +272,7 @@ impl Overlay {
             unseen: false,
             kept_off: false,
             hide_at: None,
+            back_at: None,
         };
         win::visible(show, true);
         win::visible(input, true);
@@ -571,6 +574,47 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
+        // Start, menus and what else opens from a part of the bar rise out of it like a drop (T10).
+        let k = self.scale;
+        let bar_parts: Vec<(Island, Rect)> = places.iter().filter(|(i, _)| !(*i == Island::Pill && self.own) && self.side.shows(*i)).copied().collect();
+        // A bar still on its way back is not there to rise out of.
+        let resting = self.side == Side::Here && self.back_at.is_none_or(|t| t.elapsed() > motion.popover() * 3);
+        let drop_from = |p: &Panel, r: Rect| -> Option<(smooth_compose::glass::Join, f32)> {
+            use smooth_compose::glass::{Join, Side as S};
+            if !st.cfg.bar.drop || motion.reduced || !resting || in_the_middle(&p.what) || matches!(p.what, What::Tip(_)) {
+                return None;
+            }
+            // With the island on its own, Start rises from its button on the bar wherever it was asked for.
+            let from = match (&p.what, bar_parts.iter().find(|b| b.0 == Island::Apps)) {
+                (What::Start, Some((_, a))) if st.alone() => {
+                    if upright {
+                        rect(a.x, a.y, a.w, a.w)
+                    } else {
+                        rect(a.x, a.y, a.h, a.h)
+                    }
+                }
+                _ => p.from,
+            };
+            let (_, part) = bar_parts.iter().find(|b| b.1.inset(-1.0, -1.0).contains(from.cx(), from.cy()))?;
+            let (side, line, along, wide) = match bar_edge {
+                Edge::Bottom => (S::Bottom, part.y, from.cx(), from.w),
+                Edge::Top => (S::Top, part.bottom(), from.cx(), from.w),
+                Edge::Left => (S::Left, part.right(), from.cy(), from.h),
+                Edge::Right => (S::Right, part.x, from.cy(), from.h),
+            };
+            // Only what opens away from the bar is joined to it.
+            let away = match bar_edge {
+                Edge::Bottom => r.bottom() <= line + 1.0,
+                Edge::Top => r.y >= line - 1.0,
+                Edge::Left => r.x >= line - 1.0,
+                Edge::Right => r.right() <= line + 1.0,
+            };
+            if !away {
+                return None;
+            }
+            let width = (wide * 0.8).clamp(18.0, 34.0);
+            Some((Join { side, along: along * k, line: line * k, width: width * k }, width * 1.15 * k))
+        };
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
@@ -581,7 +625,18 @@ impl Overlay {
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
-                    let s = Surface::new(&cx, &self.styles[crate::state::part(&p.what) as usize], size, &p.what, r, anchor)?;
+                    let drop = drop_from(&p, r);
+                    // A drop on its way back turns round where it is.
+                    if let Some(at) = drop.and(self.leaving.iter().position(|(s, c)| c.is_none() && s.what == p.what && s.glass.draining())) {
+                        let (mut s, _) = self.leaving.remove(at);
+                        let (j, blob) = drop.unwrap();
+                        s.update(&cx, &p.what, r, dirty, motion.drop())?;
+                        s.glass.drop_in(j, blob, false, motion.drop(), motion.neck(), motion.popover() * 2)?;
+                        s.drop = drop;
+                        *slot = Some(s);
+                        continue;
+                    }
+                    let mut s = Surface::new(&cx, &self.styles[crate::state::part(&p.what) as usize], size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
@@ -594,12 +649,23 @@ impl Overlay {
                         },
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    match drop {
+                        Some((j, blob)) => s.glass.drop_in(j, blob, true, motion.drop(), motion.neck(), motion.popover() * 2)?,
+                        None => s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?,
+                    }
+                    s.drop = drop;
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    // Into the bar only while the bar stays; one that goes away takes no drop with it.
+                    match s.drop.filter(|_| !motion.reduced && self.side == Side::Here) {
+                        Some((j, blob)) => {
+                            let (shape, neck) = motion.drop_back();
+                            s.glass.drop_out(j, blob, shape, neck, motion.drop_out())?;
+                        }
+                        None => s.glass.pop_out(motion.popover().mul_f32(0.8))?,
+                    }
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -877,6 +943,14 @@ impl Overlay {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
     }
+    /// How many visuals this screen holds, for the drills.
+    pub fn visuals(&self) -> usize {
+        fn count(v: &Visual) -> usize {
+            let kids = v.cast::<ContainerVisual>().ok().and_then(|c| c.Children().ok());
+            1 + kids.map_or(0, |k| (&k).into_iter().map(|c| count(&c)).sum())
+        }
+        [&self.bars, &self.panels].into_iter().filter_map(|c| c.cast::<Visual>().ok()).map(|v| count(&v)).sum()
+    }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
@@ -975,6 +1049,9 @@ impl Overlay {
         let was = std::mem::replace(&mut self.side, side);
         if was == side {
             return;
+        }
+        if side == Side::Here {
+            self.back_at = Some(Instant::now());
         }
         if side.shows(Island::Pill) && !self.own {
             let alone = side == Side::Pill;

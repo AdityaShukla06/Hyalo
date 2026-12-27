@@ -687,6 +687,8 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// Start, menus and hidden icons rise out of the bar like a drop (T10).
+    pub drop: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -899,6 +901,7 @@ impl Default for Bar {
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
+            drop: true,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,

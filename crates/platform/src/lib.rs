@@ -6,6 +6,7 @@ pub mod agents;
 pub mod apps;
 pub mod audio;
 pub mod bin;
+pub mod check;
 pub mod clipboard;
 pub mod desktop;
 pub mod downloads;

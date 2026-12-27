@@ -222,6 +222,22 @@ impl Motion {
             self.time(560.0)
         }
     }
+    /// A panel rising out of the bar like a drop (T10): lively, so that it settles after letting go.
+    pub fn drop(&self) -> Option<Spring> {
+        self.spring(17.0, 0.62)
+    }
+    /// The neck of the drop thinning until it lets go.
+    pub fn neck(&self) -> Option<Spring> {
+        self.spring(15.0, 1.0)
+    }
+    /// The drop pulled back into the bar, and its neck forming again on the way.
+    pub fn drop_back(&self) -> (Option<Spring>, Option<Spring>) {
+        (self.spring(21.0, 1.0), self.spring(34.0, 1.0))
+    }
+    /// How long the way back takes until nothing is left of it.
+    pub fn drop_out(&self) -> Duration {
+        self.time(260.0)
+    }
     /// Hover and press feedback drawn by the app itself.
     pub fn feedback(&self) -> Option<Spring> {
         self.spring(32.0, 1.0)

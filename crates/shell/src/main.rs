@@ -3,6 +3,7 @@ mod acts;
 mod app;
 mod clips;
 mod desk;
+mod drill;
 mod drop;
 mod gadgets;
 mod guard;
@@ -40,6 +41,7 @@ const HELP: &str = "hyalo [option]
   --try         start beside the Windows taskbar: nothing is hidden, and only keys you recorded are taken
   --probe-idle [off]  with --try: after a few seconds write what still runs to probe.txt and end;
                 with off, every feature is switched off first
+  --drill <name>  with --try: do something on a timetable, measure it, write drill.txt and end (drop)
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -66,7 +68,8 @@ fn main() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     match first {
         "" | "--try" | "--settings" => {
-            run(args.iter().any(|a| a == "--try"), args.iter().any(|a| a == "--settings"), if args.iter().any(|a| a == "--probe-idle") { 1 + args.iter().any(|a| a == "off") as u8 } else { 0 })
+            let drill = args.iter().position(|a| a == "--drill").and_then(|i| drill::Kind::parse(arg(i + 1)));
+            run(args.iter().any(|a| a == "--try"), args.iter().any(|a| a == "--settings"), if args.iter().any(|a| a == "--probe-idle") { 1 + args.iter().any(|a| a == "off") as u8 } else { 0 }, drill)
         }
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
@@ -106,7 +109,7 @@ fn main() {
     }
 }
 
-fn run(trial: bool, settings: bool, probe: u8) {
+fn run(trial: bool, settings: bool, probe: u8, drill: Option<drill::Kind>) {
     let since = Instant::now();
     while !guard::alone() {
         // The other copy may be about to end. Then this one takes its place.
@@ -118,7 +121,9 @@ fn run(trial: bool, settings: bool, probe: u8) {
     }
     let var = |k: &str| std::env::var(k).ok();
     let screens = var("HYALO_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
-    let how = app::Run { trial, hands_off: var("HYALO_TEST").is_some() || probe > 0, screens, probe, settings };
+    // A drill only beside the real taskbar.
+    let drill = drill.filter(|_| trial);
+    let how = app::Run { trial, hands_off: var("HYALO_TEST").is_some() || probe > 0 || drill.is_some(), screens, probe, settings, drill };
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);

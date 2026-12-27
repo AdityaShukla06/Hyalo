@@ -94,7 +94,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T7 | Hide over maximised windows | has | off | built (bar.covered: solid, stay, hide), waits for a live check |
 | T8 | Speed of showing and hiding, or off | partly | normal | built (bar.speed), waits for a live check |
 | T9 | Battery percentage | partly | off | done (bar.battery_percent) |
-| T10 | Start, menus and hidden icons rise out of the bar like a drop | partly | on | todo |
+| T10 | Start, menus and hidden icons rise out of the bar like a drop | partly | on | done (bar.drop): Start and menus measured and pictured by the drill; hidden icons grow out of the quick settings part as one shape when it is on the bar, and rise as a drop otherwise |
 | T11 | Minimised windows pour into their button | new | off, experimental | todo |
 | T12 | Minimal: only Start and apps | new | off | done (bar.minimal; test: other settings kept) |
 | T13 | Parts with a switch each: song, timer, quick settings, clock, notifications. Song and timer are off by default while the island is on its own | partly | quick settings, clock, notifications on; song, timer off | built (bar.island.quick, bar.island.clock, bar.island.bell, bar.song, bar.timer; Win+N): pictures checked, waits for a live check |

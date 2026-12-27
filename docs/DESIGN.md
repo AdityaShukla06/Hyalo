@@ -77,6 +77,25 @@ For the same reason a spring from a value to the same value is not started at al
 
 If Windows is set to show no animations, values jump and only short fades remain.
 
+### Rising like a drop (T10)
+
+Start, menus and other popovers that open from a part of the bar start as a round blob on that part and spring to
+their place, joined to the bar by a neck that thins as it stretches and lets go (`Glass::drop_in`); closing pulls
+them back in the same way (`drop_out`). The neck is a body and four inward curves, made like the notch's curves: the
+layers of the glass again, clipped. Where each piece is comes from expressions of the glass's five numbers and one
+more, the neck's strength, which runs on a spring of its own. So nothing is painted per frame, and a drop that is
+called back halfway turns round where it is: the overlay takes it back from the surfaces on their way out.
+
+- The pieces draw the backdrop only inside the neck's box. Drawn over the whole screen and clipped, five live blurs
+  per frame made the bar stutter. A wallpaper or metal backdrop is laid over the whole screen, so there they must.
+- The panel's rim would cross the neck's mouth, so it shows only once the neck has let go.
+- A bar still coming back (a maximised window had sent it away) is not there to rise out of: then it is the plain
+  fade, and the same for a bar that leaves as the panel closes.
+- Content fades in after the shape; the panel takes clicks at its final place at once.
+
+Measured with the drill below on a 144 Hz screen: frames at a median of 6.9 ms during every drop, the same as with
+the drop switched off; forty interruptions left no visual behind.
+
 ## Painting
 
 A view is a function `fn(&mut Ui)`. It draws itself and, in the same pass, records what it is made of: clickable spots with their action and
@@ -386,6 +405,11 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `HYALO_HOME` is the data folder. Two copies with different folders can run at once.
 - `HYALO_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `HYALO_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
+- `HYALO_TEST=1 hyalo --try --drill <name>` runs a drill: the program does something on a timetable (`drop`: Start
+  and a menu, looked at while they move, then each interrupted twenty times), times the compositor's frames with
+  `DwmFlush` on a thread, counts its visuals before and after, takes pictures into `drill/`, writes `drill.txt` and
+  ends. During a drill the bar stays where it is over maximised and full-screen windows, so it can be measured.
+  Windows' own frame counters (`DwmGetCompositionTimingInfo` for the desktop) only count calls on this build.
 
 ## Left out on purpose
 

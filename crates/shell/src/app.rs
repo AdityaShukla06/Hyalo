@@ -84,6 +84,8 @@ pub enum Tick {
     Trim,
     /// `--probe-idle`: switch everything off if asked, then report what still runs.
     Probe,
+    /// The next step of a drill.
+    Drill,
     /// The song of the preview in the settings moved on.
     Preview,
     /// The next line of lyrics begins.
@@ -181,6 +183,8 @@ pub struct Run {
     pub probe: u8,
     /// `--settings`: open the settings window at the start.
     pub settings: bool,
+    /// `--drill`: an automatic check to run.
+    pub drill: Option<crate::drill::Kind>,
 }
 
 pub struct App {
@@ -190,6 +194,8 @@ pub struct App {
     /// The backdrops the glass was last made with.
     pub styled: [smooth_core::surface::Backdrop; 3],
     pub run: Run,
+    /// The drill that runs, if any.
+    pub drill: Option<crate::drill::Drill>,
     pub link: Link,
     rx: Receiver<Msg>,
     host: isize,
@@ -412,6 +418,7 @@ impl App {
             motion: Motion::default(),
             styled: [smooth_core::surface::Backdrop::Plain; 3],
             run,
+            drill: None,
             link,
             rx,
             host,
@@ -512,6 +519,10 @@ impl App {
         a.arrived();
         if run.probe > 0 {
             a.after(Tick::Probe, 4000);
+        }
+        if let Some(k) = run.drill {
+            a.drill = Some(crate::drill::Drill::new(k));
+            a.after(Tick::Drill, crate::drill::SETTLE.as_millis() as u64);
         }
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
@@ -884,6 +895,7 @@ impl App {
                 }
             }
             Tick::Probe => self.probe(),
+            Tick::Drill => self.drill_step(),
             Tick::Agents if self.st.cfg.alerts.agents != Agents::Off => {
                 let now = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::stamp(&r));
                 if now != self.agents_at {
@@ -1761,7 +1773,8 @@ impl App {
     /// there a bar that should keep its space steps aside instead of covering the bottom of maximised windows.
     pub fn hides_when_covered(&self) -> bool {
         let b = &self.st.cfg.bar;
-        b.hide() == Hide::Covered || (self.run.trial && b.hide() == Hide::Never)
+        // Beside the real taskbar nothing is reserved, so the bar steps aside; a drill measures it where it is.
+        b.hide() == Hide::Covered || (self.run.trial && self.run.drill.is_none() && b.hide() == Hide::Never)
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
@@ -1993,7 +2006,8 @@ impl App {
     pub fn aside(&mut self) {
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
-            let full = self.covered.contains(&id);
+            // A drill measures the bar over whatever is open, so for it nothing is full screen.
+            let full = self.covered.contains(&id) && self.run.drill.is_none();
             self.screens[n].keep_off(&self.st, full);
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide() == Hide::Always || self.reached.contains(&id) || self.side_hides();
@@ -3217,6 +3231,18 @@ impl App {
         }
     }
 
+    /// Why the bar is away, for the drills.
+    pub fn away_why(&self) -> String {
+        format!("covered {:?}, hide {:?}, reached {:?}, side hides {}, revealed {:?}", self.covered, self.st.cfg.bar.hide(), self.reached, self.side_hides(), self.revealed)
+    }
+    /// Repaint what changed at once, for the drills.
+    pub fn paint_now(&mut self) {
+        if self.dirty != 0 {
+            self.aside();
+            let dirty = std::mem::take(&mut self.dirty);
+            self.refresh(dirty);
+        }
+    }
     pub fn quit(&mut self) {
         self.quit = true;
     }
