@@ -129,6 +129,7 @@ impl Loader {
     pub fn new(link: &Link) -> Loader {
         let (tx, rx) = channel::<String>();
         let rx = Arc::new(Mutex::new(rx));
+        thread("icons", crate::icons::tidy);
         for _ in 0..4 {
             let (rx, link) = (rx.clone(), link.clone());
             thread("pictures", move || loop {

@@ -266,6 +266,7 @@ In `%LOCALAPPDATA%\Hyalo` (or the folder in `HYALO_HOME`):
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
 | `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
 | `stash` | the pictures that were copied |
+| `icons` | app icons as Windows gave them, so the app list shows them at once; at most 16 MB, each fetched again after a week |
 | `lyrics` | lyrics that were fetched, at most 20 MB, and `missing.json`: songs that had none, so they are not asked for again |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |

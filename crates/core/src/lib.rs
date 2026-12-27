@@ -8,6 +8,7 @@ pub mod edit;
 pub mod features;
 pub mod feeds;
 pub mod i18n;
+pub mod icon_cache;
 pub mod ics;
 pub mod island;
 pub mod layout;

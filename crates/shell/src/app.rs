@@ -1203,9 +1203,10 @@ impl App {
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
-                // Whatever is still in use will be asked for again.
+                // Whatever is still in use will be asked for again. App icons stay: the app list shows them all at once.
                 if st.icons.borrow().len() > 500 {
-                    st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+                    let apps: std::collections::HashSet<&str> = st.apps.iter().map(|a| st.icon_key(&a.id)).collect();
+                    st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:") || apps.contains(k.as_str()));
                 }
                 st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
                 self.dirty |= topic::ICONS;
@@ -1220,9 +1221,12 @@ impl App {
                     for id in &gone {
                         icons.remove(id);
                     }
+                    let gone = gone.clone();
+                    util::thread("icons", move || crate::icons::forget(&gone));
                     self.dirty |= topic::ICONS;
                 }
                 st.apps = v;
+                self.icons_ahead();
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
@@ -1613,6 +1617,14 @@ impl App {
         }
     }
 
+    /// While the app list is open, ask for every app's icon at once, not row by row as it scrolls into view.
+    fn icons_ahead(&mut self) {
+        if self.panel() == Some(&What::Start) {
+            for a in &self.st.apps {
+                let _ = self.st.icon(self.st.icon_key(&a.id));
+            }
+        }
+    }
     pub fn refresh_apps(&mut self) {
         if self.apps_at.is_none_or(|t| t.elapsed().as_secs() > 600) {
             self.apps_at = Some(Instant::now());
@@ -2129,6 +2141,7 @@ impl App {
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
+                self.icons_ahead();
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }

@@ -791,6 +791,10 @@ impl State {
     pub fn forget_icon(&self, key: &str) {
         self.icons.borrow_mut().remove(key);
     }
+    /// What an app's icon is looked up by: the one the user chose for it, or its own.
+    pub fn icon_key<'a>(&'a self, id: &'a str) -> &'a str {
+        self.cfg.bar.icons.get(id).map_or(id, |s| s.as_str())
+    }
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {
         let icons = self.icons.borrow();
         match icons.get(key) {
