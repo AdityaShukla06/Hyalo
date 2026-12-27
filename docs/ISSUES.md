@@ -60,3 +60,19 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
   - the camera dot, and resting on it;
   - the media keys (in a trial the hook does not take them);
   - clicking a real message notice.
+
+## Prompt 07 (music card, lyrics, microphone key)
+- Lyrics come from LRCLIB only. A song it does not have shows no lyrics; there is no second source.
+- The microphone key uses the same mute Windows shows in its sound settings, so a mute stays after Hyalo ends, until it is undone there or by the key.
+- Restoring the taskbar could leave it at its hiding place, a line at the screen edge, with hiding switched off. Restore now looks at where the bar is and puts it back. That was only checked when nothing needed restoring.
+- Idle, Balanced, `--try`, nothing playing (2 min): 24.4 MB private working set (baseline 21.6 MB), processor 3.0 % of one core (baseline 1.55 %).
+  The build at the end of prompt 06 reads about 2.5 %, so most of the rise came before this prompt.
+  The main loop wakes about 18 times in 10 s and works about 1 ms of that. Nearly all the time is spent on one system worker thread
+  started from shcore.dll during launch, next to the software renderer (WARP). Which call starts it is not found yet: a job for the optimisation prompt.
+- Not measured: five minutes of music with the card closed, and the memory covers add. Nothing was playing on this PC.
+- **Check by hand:**
+  - lyric timing in your player and in the browser;
+  - only your player allowed, then a browser video;
+  - mute by key, then unmute in Windows Settings;
+  - all six progress bars while a song plays;
+  - the call pill while a call app uses the microphone.

@@ -280,6 +280,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     toast(st);
                     toast(st);
                 }
+                // The microphone key, and the call pill with its mute button (I24, I25).
+                "mic" => {
+                    st.mic = smooth_platform::mic::Mic { present: true, muted: true, name: "Microphone".into() };
+                    tell(st, Kind::Mic, "off", tr("Microphone muted"), None, Said::Plain);
+                }
+                "call" | "call-muted" => {
+                    st.mic = smooth_platform::mic::Mic { present: true, muted: kind == "call-muted", name: "Microphone".into() };
+                    st.cfg.mic.call_timer = true;
+                    st.in_use.microphone = vec![r"C:\Program Files\Talk\talk.exe".into()];
+                    st.in_use.since = vec![(st.in_use.microphone[0].clone(), super::views::bar::utc(st) - 1260)];
+                }
                 _ => {}
             }
             if n.starts_with("island-dot") {

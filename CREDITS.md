@@ -11,3 +11,4 @@ Hyalo stands on the work of others.
   the wallpaper and the desktop icons, how to attach to it and recover, and when to pause, were learned from its `WinDesktopCore.cs`
   and `Playback.cs` (commit `bbffe03`) and written again in Rust (see docs/wallpaper.md). None of its video players is used.
 - **[Open-Meteo](https://open-meteo.com)**. Weather data, used only when the weather is switched on.
+- **[LRCLIB](https://lrclib.net)**. Timed lyrics, asked for once per song and only after the user agreed to it.

@@ -41,13 +41,13 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | A5 | Size of the whole island | partly | 100% | done (general.scale, 70–160 %) |
 | A6 | Size of the open island | new | 100% | done (look.open_size) |
 | A7 | Motion: full refresh rate, balanced, battery saver | partly | balanced | todo |
-| A8 | Visualizer beside the cover: square pixels or round bars | partly | bars | todo |
+| A8 | Visualizer beside the cover: square pixels or round bars | partly | bars | done (look.visualizer) |
 | A9 | Font: Segoe UI Variable, Geist, Inter, Roboto, Noto Sans, Manrope, Nunito, or any installed one | partly | Segoe UI Variable | todo |
 | A10 | Corners from square to fully round | new | 100% | done (look.corners) |
 | A11 | Surfaces: black, pure black, white, graphite, clear, frosted, wallpaper glass, liquid glass, metal dark, metal light, four soft colour themes, one tinted glass, one seasonal theme with snow | partly | frosted | partly (look.surface: table, per part, tint, blur, saturation, rim; liquid glass, moving metal and snow still to do) |
 | A12 | Accent: from wallpaper, from Windows, at least 12 colours, or any colour | partly | wallpaper | todo |
-| A13 | Music card background: cover colours or plain | partly | cover colours | todo |
-| A14 | Progress bar: wave, pixels, comet, song shape, simple, hearts | partly | wave | todo |
+| A13 | Music card background: cover colours or plain | partly | cover colours | done (look.music_back) |
+| A14 | Progress bar: wave, pixels, comet, song shape, simple, hearts | partly | wave | done (look.progress) |
 
 ## Island (prompts 04, 05, 06, 07)
 
@@ -70,14 +70,14 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | I15 | Live: downloads arriving in the Downloads folder | new | on | done (island.downloads) |
 | I16 | Live: dot for microphone, camera and screen capture | partly | on | done (mic.dot; screen capture from the same Windows record) |
 | I17 | Apps that never light the dot | new | none | done (mic.ignore) |
-| I18 | Lyrics: the line being sung | new | off, goes online | todo |
-| I19 | Song title in the closed island | partly | off | todo |
-| I20 | Lyrics window, with the cover or the island's surface behind it | new | cover | todo |
-| I21 | Music from: every app, only these, or all but these | new | every app | todo |
+| I18 | Lyrics: the line being sung | new | off, goes online | todo (built, waits for a live check) |
+| I19 | Song title in the closed island | partly | off | done (island.song_title) |
+| I20 | Lyrics window, with the cover or the island's surface behind it | new | cover | done (island.lyrics_window) |
+| I21 | Music from: every app, only these, or all but these | new | every app | todo (built, waits for a live check) |
 | I22 | Battery time left | partly | on | done (island.battery_time) |
 | I23 | Hide the island from screenshots and recordings | new | off | todo |
 | I24 | Show liquid glass in recordings | new | off | todo |
-| I25 | Microphone mute key and state | new | on | todo |
+| I25 | Microphone mute key and state | new | on | todo (built, waits for a live check) |
 | I26 | Music, video, timers and notices show only in the top island while it is on its own | partly | on | done (island.alone) |
 | I27 | Open island: a row of small rings for processor, memory, storage, network and battery. A click opens the existing details panel, growing out of the island. Updates every 2 s only while visible, from the existing sampler | partly | on | done (island.alone) |
 
