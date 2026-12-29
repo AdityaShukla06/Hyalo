@@ -560,6 +560,8 @@ impl App {
         a.look();
         a.windows();
         a.build()?;
+        // take_over reserves space after asking Explorer to hide its bar. Reserving it
+        // in build would queue a strip helper per screen ahead of that request.
         a.take_over();
         a.st.gadgets.offset = util::local_now() - util::now();
         a.desk_sync();
@@ -1798,7 +1800,6 @@ impl App {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
         }
         self.restyle();
-        self.reserve();
         Ok(())
     }
     /// Which screens have the island on its own, which sides of them touch another screen, and whether the island is
@@ -1844,6 +1845,8 @@ impl App {
         if self.build().is_ok() {
             if self.failed >= GIVE_BACK {
                 self.take_over();
+            } else {
+                self.reserve();
             }
             self.failed = 0;
         } else {
