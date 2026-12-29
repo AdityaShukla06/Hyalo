@@ -11,7 +11,7 @@ use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 
 /// Where an action was started.
@@ -510,14 +510,13 @@ impl App {
                 self.dirty |= topic::SOUND;
             }
             Act::Mode(m) => {
-                power::set_mode(m);
-                self.st.mode = power::mode();
+                self.st.mode = Some(m);
+                jobs::schemes(&self.link, jobs::Scheme::Mode(m));
                 self.dirty |= topic::POWER;
             }
             Act::Plan(id) => {
-                power::set_plan(id);
-                self.st.plans = power::plans();
-                self.st.mode = power::mode();
+                self.st.plans.iter_mut().for_each(|p| p.active = p.id == id);
+                jobs::schemes(&self.link, jobs::Scheme::Plan(id));
                 self.dirty |= topic::POWER;
             }
 

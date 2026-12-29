@@ -37,6 +37,37 @@ pub static TOWNS: Turn = Turn(AtomicU64::new(0));
 pub static CALENDARS: Turn = Turn(AtomicU64::new(0));
 pub static GITHUB: Turn = Turn(AtomicU64::new(0));
 
+static SCHEMES: Turn = Turn(AtomicU64::new(0));
+
+/// What to do with the power mode before asking which one is on.
+pub enum Scheme {
+    Ask,
+    Mode(os::power::Mode),
+    Plan(u128),
+}
+/// Sets and tells the power mode and the plans away from the interface: Windows takes up to a third of a second to say
+/// which one is on.
+pub fn schemes(link: &Link, pick: Scheme) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let (link, turn) = (link.clone(), SCHEMES.next());
+    thread("schemes", move || {
+        let _one = ONE.lock();
+        match pick {
+            Scheme::Ask => {}
+            Scheme::Mode(m) => {
+                let _ = os::power::set_mode(m);
+            }
+            Scheme::Plan(id) => {
+                let _ = os::power::set_plan(id);
+            }
+        }
+        // What was picked meanwhile makes this answer an old one.
+        if SCHEMES.counts(turn) {
+            link.send(Msg::Schemes(os::power::mode(), os::power::plans()));
+        }
+    });
+}
+
 /// Everything that arrives from other threads. A number in front is the turn it belongs to.
 pub enum Msg {
     Key(os::keys::Key),
@@ -49,6 +80,7 @@ pub enum Msg {
     Mic(os::mic::Mic),
     Sound(os::audio::Sound),
     Net(os::net::Net),
+    Schemes(Option<os::power::Mode>, Vec<os::power::Plan>),
     Screens(Vec<os::power::Screen>),
     /// A Bluetooth device came or went.
     Bluetooth(os::net::BluetoothChange),
