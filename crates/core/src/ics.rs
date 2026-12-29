@@ -27,14 +27,14 @@ pub struct Event {
 struct Raw<'a> {
     title: String,
     place: String,
-    /// By the clocks of its zone. The other times are local seconds.
+    /// By the clocks of its zone, as is everything with one. The other times are local seconds.
     start: Option<(i64, bool, Option<&'a Zone>)>,
-    end: Option<i64>,
+    end: Option<(i64, Option<&'a Zone>)>,
     length: Option<i64>,
     rule: String,
     skip: Vec<i64>,
     /// Further days besides those of the rule.
-    more: Vec<i64>,
+    more: Vec<(i64, Option<&'a Zone>)>,
     recurrence_id: Option<i64>,
     uid: String,
     cancelled: bool,
@@ -242,12 +242,12 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
             "SUMMARY" => r.title = unescape(val).chars().take(TITLE).collect(),
             "LOCATION" => r.place = unescape(val).chars().take(PLACE).collect(),
             "DTSTART" => r.start = read(params, val),
-            "DTEND" => r.end = local(params, val),
+            "DTEND" => r.end = read(params, val).map(|(t, _, zone)| (t, zone)),
             "DURATION" => r.length = length(val),
             "RRULE" => r.rule = val.to_ascii_uppercase(),
             "EXDATE" => r.skip.extend(val.split(',').filter_map(|v| local(params, v))),
             // It can be a time with a length. The length of the event has to do.
-            "RDATE" => r.more.extend(val.split(',').filter_map(|v| local(params, v.split('/').next()?))),
+            "RDATE" => r.more.extend(val.split(',').filter_map(|v| read(params, v.split('/').next()?)).map(|(t, _, zone)| (t, zone))),
             "RECURRENCE-ID" => r.recurrence_id = local(params, val),
             "UID" => r.uid = val.to_string(),
             "STATUS" => r.cancelled = val.eq_ignore_ascii_case("CANCELLED"),
@@ -256,7 +256,7 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
     }
     let moved: HashSet<(&str, i64)> = raws.iter().filter_map(|r| r.recurrence_id.map(|t| (r.uid.as_str(), t))).collect();
     let mut steps = STEPS;
-    // Start, number of the event and length, with the last start on top: when more happens than fits, that one has to go.
+    // Start, number of the event and end, with the last start on top: when more happens than fits, that one has to go.
     let mut kept: BinaryHeap<(i64, usize, i64)> = BinaryHeap::new();
     for (at, r) in raws.iter().enumerate() {
         let Some((first, all_day, zone)) = r.start else { continue };
@@ -264,21 +264,31 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
             continue;
         }
         let start = here(first, zone);
-        let len = (r.end.or(r.length.map(|l| start + l)).unwrap_or(start + if all_day { DAY } else { 0 }) - start).max(0);
-        let mut starts = vec![];
+        let len = (r.end.map(|(t, zone)| here(t, zone)).or(r.length.map(|l| start + l)).unwrap_or(start + if all_day { DAY } else { 0 }) - start).max(0);
+        // The clocks here may change while it lasts, on one of its days and not on the others. So where the zone is known, each
+        // one takes as long as the first really does. A length in days ends at the same time of the day.
+        let real = match (r.end, r.length) {
+            (Some((end, there)), _) => zone.zip(there).map(|(a, b)| (b.utc(end) - a.utc(first)).max(0)),
+            (None, length) => length.filter(|l| l % DAY != 0),
+        };
+        let span = |t: i64, zone: Option<&Zone>| {
+            let start = here(t, zone);
+            (start, zone.zip(real).map_or(start + len, |(z, real)| to_local(z.utc(t) + real)))
+        };
+        let mut spans = vec![];
         if r.rule.is_empty() || r.recurrence_id.is_some() {
-            starts.push(start);
+            spans.push(span(first, zone));
         } else {
             // It repeats by the clocks of its zone. Those here may change on another day, so each one is translated by itself.
-            repeat(&r.rule, first, lo - len - APART, hi + APART, &|u| zone.map_or_else(|| to_local(u), |z| z.clock(u)), &mut steps, &mut |t| starts.push(here(t, zone)));
+            repeat(&r.rule, first, lo - len - APART, hi + APART, &|u| zone.map_or_else(|| to_local(u), |z| z.clock(u)), &mut steps, &mut |t| spans.push(span(t, zone)));
         }
-        starts.extend(&r.more);
-        starts.sort();
-        starts.dedup();
+        spans.extend(r.more.iter().map(|&(t, zone)| span(t, zone)));
+        spans.sort();
+        spans.dedup_by_key(|s| s.0);
         let skip: HashSet<i64> = r.skip.iter().copied().collect();
-        for s in starts {
+        for (s, end) in spans {
             let gone = skip.contains(&s) || r.recurrence_id.is_none() && moved.contains(&(r.uid.as_str(), s));
-            if !gone && s < hi && (s + len > lo || s >= lo) {
+            if !gone && s < hi && (end > lo || s >= lo) {
                 if kept.len() == EVENTS {
                     // The starts are in order, so the rest of this event come later still.
                     if kept.peek().is_some_and(|k| k.0 <= s) {
@@ -286,15 +296,15 @@ pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -
                     }
                     kept.pop();
                 }
-                kept.push((s, at, len));
+                kept.push((s, at, end));
             }
         }
     }
     let mut out: Vec<Event> = kept
         .into_iter()
-        .map(|(s, at, len)| {
+        .map(|(start, at, end)| {
             let r = &raws[at];
-            Event { title: r.title.clone(), place: r.place.clone(), start: s, end: s + len, all_day: r.start.is_some_and(|x| x.1) }
+            Event { title: r.title.clone(), place: r.place.clone(), start, end, all_day: r.start.is_some_and(|x| x.1) }
         })
         .collect();
     out.sort_by(|a, b| (a.start, &a.title).cmp(&(b.start, &b.title)));
@@ -558,6 +568,25 @@ mod tests {
         let t = "BEGIN:VEVENT\nDTSTART:20261019T130000Z\nRRULE:FREQ=WEEKLY\nEND:VEVENT";
         let hours: Vec<_> = events(t, Date::new(2026, 10, 19), Date::new(2026, 11, 1), &here).iter().map(|e| crate::date::minutes(e.start) / 60).collect();
         assert_eq!(hours, [15, 14]);
+    }
+    #[test]
+    fn an_event_takes_as_long_on_the_day_the_clocks_change() {
+        let ends = |event: &str, day: Date, change: i64, ahead: (i64, i64)| {
+            let t = format!("BEGIN:VEVENT\n{event}\nEND:VEVENT");
+            let all = events(&t, day.add(-2), day.add(3), &|utc| utc + if utc < change { ahead.0 } else { ahead.1 } * 3600);
+            let clock = |t| crate::date::clock(crate::date::minutes(t), true);
+            all.iter().map(|e| format!("{} – {}", clock(e.start), clock(e.end))).collect::<Vec<_>>()
+        };
+        let spring = Date::new(2026, 3, 29);
+        for end in ["DTEND:20260328T013000Z", "DURATION:PT1H"] {
+            let r = ends(&format!("DTSTART:20260328T003000Z\n{end}\nRRULE:FREQ=DAILY;COUNT=3"), spring, spring.at(60), (1, 2));
+            assert_eq!(r, ["1:30 – 2:30", "1:30 – 3:30", "2:30 – 3:30"], "{end}");
+        }
+        let autumn = Date::new(2026, 10, 25);
+        let r = ends("DTSTART:20261024T000000Z\nDTEND:20261024T030000Z\nRDATE:20261025T000000Z,20261026T000000Z", autumn, autumn.at(60), (2, 1));
+        assert_eq!(r, ["2:00 – 5:00", "2:00 – 4:00", "1:00 – 4:00"]);
+        let r = ends("DTSTART:20260328T100000Z\nDURATION:P1D", spring, spring.at(60), (1, 2));
+        assert_eq!(r, ["11:00 – 11:00"], "a day later at the same time");
     }
     #[test]
     fn rules_that_name_months_and_days() {
