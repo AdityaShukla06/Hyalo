@@ -623,7 +623,7 @@ pub static ALL: &[Feature] = &[
         Look,
         "Surface",
         "Surface",
-        "What the island, the bar and the panels are made of. Frosted blurs what is behind; wallpaper glass uses a picture and costs less; plain ones cost nothing.",
+        "What the island, the bar and the panels are made of. Frosted blurs what is behind; wallpaper glass uses a picture and costs less; plain ones cost nothing. For now liquid glass looks like frosted, and snow and metal stand still.",
     )
     .choice(SURFACES, "frosted")
     .lite(Def::P("wallpaper"))

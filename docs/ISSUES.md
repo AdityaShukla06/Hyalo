@@ -1,9 +1,9 @@
 # Open issues
 
 Things left from earlier prompts, to be resolved later. Tick a line off by deleting it once it works and was checked.
+The open faults with how likely and how bad they are: [known-issues.md](known-issues.md).
 
 ## Prompt 02 (control centre)
-- Text size (C1) applies only to the settings window and first start, not to the bar and panels.
 - Memory after closing the settings window: +2.5 MB in release, target 2 MB.
 - Untested: a recorded key another program already holds, screen reader use of the settings window, a second monitor with a different DPI.
 
@@ -18,9 +18,6 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 ## Prompt 04 (surfaces, themes, motion)
 - **Check by hand:** Start opened from the bar when bar and panels have different surfaces (was dark text on dark glass; fixed in 64b7ebd, not seen on screen yet).
 - **Check by hand:** the solid bar turning back when the maximised window leaves (only turning solid was seen).
-- I23 hide from screenshots: setting exists, `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` not wired.
-- A7 motion quality: setting exists; Saver and Balanced-on-battery should shorten and calm the springs. Not wired.
-- A12: twelve prepared accent colours, a colour wheel and a hex field.
 - A9 fonts: bundle Geist, Inter, Roboto, Noto Sans, Manrope, Nunito (check licences, CREDITS.md, `fonts` folder), load privately, fall back to Segoe UI Variable, equal-width numbers, Hindi fallback, memory per font.
 - Moving surfaces: metal sheen following the pointer, snow on the island; only near the pointer or 4 s after a change, never on battery saver.
 - Liquid glass helper (`--glass-host`): two capture ways and two hand-over ways compared, `docs/glass.md`, I24. Until then liquid glass shows as frosted.

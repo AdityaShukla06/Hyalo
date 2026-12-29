@@ -67,7 +67,8 @@ window title, no copied text and no notice: of a message only words that are par
 ## Check it yourself
 
 Start Hyalo with the variable `HYALO_NET_LOG` set to the path of a file. Each server that is asked is written there with
-the time; never the rest of the address. Ping and "Send to phone" do not go through that place and are not in it. A tool such as TCPView or Wireshark shows the same from outside.
+the time; never the rest of the address. Ping and "Send to phone" do not go through that place and are not in it. A tool such as TCPView or Wireshark shows the same
+from outside: on 2026-12-29 weather, GitHub, followers and a calendar were compared with `netstat`, and both named the same four servers.
 
 This page and the list in the settings come from `crates/core/src/online.rs`. A test there fails when the code holds an
 address that is not in the list.

@@ -513,9 +513,9 @@ In `%LOCALAPPDATA%\Hyalo` (or the folder in `HYALO_HOME`):
 
 | | |
 |---|---|
-| `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
-| `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
-| `stash` | the pictures that were copied |
+| `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml`, one with settings this version does not know as `config.newer.toml` |
+| `todos.json`, `events.json`, `screen.json` | your data |
+| `stash.sealed`, `stash` | what was copied, encrypted for this Windows user, and the pictures |
 | `icons` | app icons as Windows gave them, so the app list shows them at once; at most 16 MB, each fetched again after a week |
 | `lyrics` | lyrics that were fetched, at most 20 MB, and `missing.json`: songs that had none, so they are not asked for again |
 | `taskbar.txt` | there only while the taskbar is hidden |
@@ -523,11 +523,39 @@ In `%LOCALAPPDATA%\Hyalo` (or the folder in `HYALO_HOME`):
 | `update.json` | which version ran last, and which one you have been told about |
 | `claude.json` | the last plan limits Claude Code reported |
 | `hooks.json` | which coding tools are connected, and what connecting created in their settings |
-| `crash.txt` | the last panic, if there was one; it is not sent anywhere |
+| `crash.txt` | the last panic, if there was one: place, thread, way there, and of its message only our own words; it is not sent anywhere |
 
 Every file is written next to the old one and then swapped in, so a power cut leaves either the old or the new version.
 
+## When something goes wrong
+
+What was tried is in [test-matrix.md](test-matrix.md), what is open in [known-issues.md](known-issues.md). The rules that came out of it:
+
+- **Outside data is never trusted to be whole.** `platform/web.rs` compares what arrived with the length the server promised,
+  because Windows reports a broken connection as a normal end. One answer may take two minutes at most.
+- **A place that was taken is given back by a guard**, not by the last line of a function (`Place` in `shell/phone.rs`,
+  `util::Stop` for threads that wait for an event): the way out through `?` or a panic is the one that gets forgotten.
+- **A server keeps listening whatever a client does.** The pipe treats a client that is already gone as one that came, and
+  tries again after 100 ms when it cannot listen.
+- **A lost graphics device** is looked for where a frame is made. The shell makes a new device (`Gfx::recover`); the wallpaper
+  process ends with code 4 and is started again, at most three times in ten minutes.
+- **What Windows announces is enough.** `WM_TIMECHANGE` sets the clock at once; sleep, lock, screens and a new Explorer each
+  have an event of their own in `shell/win.rs`. Nothing looks for these things on a timer.
+- **No lock is held while Windows is asked.** Explorer is asked on a thread of its own (`taskbar::ask`).
+- **Names of outside things can be missing.** A window without a title is called by its app (`State::window_name`).
+
+Text size (C1) is read once, in `core::config::growth`: bar, island and panels grow as a whole, up to 160 percent and as far
+as the screen has room; in the settings window the rows grow with the text. No font files come with Hyalo besides the one
+for its name; every installed font can be chosen.
+
 ## Trying things
+
+- `python scripts/soak.py [--seconds 7200]` uses the app unseen and draws memory, handles, threads and GDI objects;
+  `--drill toggles` switches everything on and off fifty times.
+- `python scripts/looks.py` paints every surface, font, text size and placement onto sheets to look at; it only finds empty ones by itself.
+- `python scripts/odd-starts.py`, `scripts/crowd.py`, `scripts/events.py` and `scripts/reader.ps1`: broken settings files, sixty
+  odd windows, what Windows announces, and the names a screen reader gets. None of them changes anything on the PC.
+- `HYALO_NET_LOG=<file>` writes down the name of each server that is asked, never the rest of the address.
 
 - `hyalo --try` starts beside the taskbar and takes no keys.
 - `hyalo --render <view> out.png [light] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,

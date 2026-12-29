@@ -25,7 +25,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| C1 | Text size: same as Windows or chosen | partly | Windows | partly (access.text: settings and first start; bar and panels not yet) |
+| C1 | Text size: same as Windows or chosen | partly | Windows | done (access.text: settings, bar, island and panels; up to 160 % and as far as the screen has room) |
 | C2 | Higher contrast text | new | Windows | done (access.contrast) |
 | C3 | Reduce motion | has | Windows | done (access.motion) |
 | C4 | Keep notices twice as long | partly | off | done (access.longer) |
@@ -40,12 +40,12 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | A4 | Pet: three original animals that walk, sit, blink and nap | new | off | done (look.pet) |
 | A5 | Size of the whole island | partly | 100% | done (general.scale, 70–160 %) |
 | A6 | Size of the open island | new | 100% | done (look.open_size) |
-| A7 | Motion: full refresh rate, balanced, battery saver | partly | balanced | todo |
+| A7 | Motion: full refresh rate, balanced, battery saver | partly | balanced | done (look.rate; saver, and balanced on battery, move less) |
 | A8 | Visualizer beside the cover: square pixels or round bars | partly | bars | done (look.visualizer) |
-| A9 | Font: Segoe UI Variable, Geist, Inter, Roboto, Noto Sans, Manrope, Nunito, or any installed one | partly | Segoe UI Variable | todo |
+| A9 | Font: Segoe UI Variable, Geist, Inter, Roboto, Noto Sans, Manrope, Nunito, or any installed one | partly | Segoe UI Variable | partly (look.font: every installed font; none come with Hyalo, so Geist, Inter and the like only when installed) |
 | A10 | Corners from square to fully round | new | 100% | done (look.corners) |
-| A11 | Surfaces: black, pure black, white, graphite, clear, frosted, wallpaper glass, liquid glass, metal dark, metal light, four soft colour themes, one tinted glass, one seasonal theme with snow | partly | frosted | partly (look.surface: table, per part, tint, blur, saturation, rim; liquid glass, moving metal and snow still to do) |
-| A12 | Accent: from wallpaper, from Windows, at least 12 colours, or any colour | partly | wallpaper | todo |
+| A11 | Surfaces: black, pure black, white, graphite, clear, frosted, wallpaper glass, liquid glass, metal dark, metal light, four soft colour themes, one tinted glass, one seasonal theme with snow | partly | frosted | partly (look.surface: table, per part, tint, blur, saturation, rim; liquid glass is drawn as frosted, metal and snow stand still, and the setting says so) |
+| A12 | Accent: from wallpaper, from Windows, at least 12 colours, or any colour | partly | wallpaper | done (look.accent: wallpaper, Windows, 12 colours, a wheel and a hex code) |
 | A13 | Music card background: cover colours or plain | partly | cover colours | done (look.music_back) |
 | A14 | Progress bar: wave, pixels, comet, song shape, simple, hearts | partly | wave | done (look.progress) |
 
@@ -60,7 +60,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | I5 | Hidden until the pointer rests on the edge | partly | off | done (island.autohide) |
 | I6 | Open delay | new | 150 ms | done (island.open_delay) |
 | I7 | Reverse the wheel on the island | new | off | done (island.reverse_wheel) |
-| I8 | Animation speed: relaxed, normal, quick | has | normal | todo |
+| I8 | Animation speed: relaxed, normal, quick | has | normal | done (look.speed) |
 | I9 | Notice: volume | has | on | done (general.media_keys; also when another program changes it) |
 | I10 | Hide the Windows volume and brightness pop-ups | partly | on | not possible on Windows 11 build 26300: the pop-up has no window of its own; the setting says so |
 | I11 | Notice: brightness | partly | on | done (island.brightness; laptop panel by WMI event; screens on a cable have no event) |
@@ -70,14 +70,14 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | I15 | Live: downloads arriving in the Downloads folder | new | on | done (island.downloads) |
 | I16 | Live: dot for microphone, camera and screen capture | partly | on | done (mic.dot; screen capture from the same Windows record) |
 | I17 | Apps that never light the dot | new | none | done (mic.ignore) |
-| I18 | Lyrics: the line being sung | new | off, goes online | todo (built, waits for a live check) |
+| I18 | Lyrics: the line being sung | new | off, goes online | built (island.lyrics), waits for a live check with a song |
 | I19 | Song title in the closed island | partly | off | done (island.song_title) |
 | I20 | Lyrics window, with the cover or the island's surface behind it | new | cover | done (island.lyrics_window) |
-| I21 | Music from: every app, only these, or all but these | new | every app | todo (built, waits for a live check) |
+| I21 | Music from: every app, only these, or all but these | new | every app | built (island.music_from, island.music_apps), waits for a live check |
 | I22 | Battery time left | partly | on | done (island.battery_time) |
-| I23 | Hide the island from screenshots and recordings | new | off | todo |
-| I24 | Show liquid glass in recordings | new | off | todo |
-| I25 | Microphone mute key and state | new | on | todo (built, waits for a live check) |
+| I23 | Hide the island from screenshots and recordings | new | off | done (island window left out of captures while it is on) |
+| I24 | Show liquid glass in recordings | new | off | greyed out and says why: nothing to show before liquid glass exists (A11) |
+| I25 | Microphone mute key and state | new | on | built, waits for a live check |
 | I26 | Music, video, timers and notices show only in the top island while it is on its own | partly | on | done (island.alone) |
 | I27 | Open island: a row of small rings for processor, memory, storage, network and battery. A click opens the existing details panel, growing out of the island. Updates every 2 s only while visible, from the existing sampler | partly | on | done (island.alone) |
 
@@ -88,7 +88,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T1 | Our taskbar in place of the Windows one | has | on | done (general.replace_taskbar): killed with taskkill /F, the taskbar was back after 0.9 s |
 | T2 | Style: attached to the edge or floating | partly | floating | built (bar.style): islands, one bar, attached; pictures checked, waits for a live check |
 | T3 | Position: bottom, top, left, right | partly | bottom | done (bar.edge): four edges tested and pictured, seen live on the left; with the taskbar replaced and the bar on the left, 58 px were reserved and a maximised window filled the rest; the Windows taskbar came back after --quit and after taskkill /F; a second screen untested |
-| T4 | On every screen | has | on | todo |
+| T4 | On every screen | has | on | built (bar.all_screens): one screen only here, untested with two |
 | T5 | Apps on each: own screen, as Windows, all | partly | as Windows | built (bar.apps_on, "as in Windows" from MMTaskbarMode; launch on the asking screen): one screen only here, untested with two |
 | T6 | Hide when not in use | has | off | built (bar.autohide), waits for a live check |
 | T7 | Hide over maximised windows | has | off | built (bar.covered: solid, stay, hide), waits for a live check |
@@ -99,7 +99,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T12 | Minimal: only Start and apps | new | off | done (bar.minimal; test: other settings kept) |
 | T13 | Parts with a switch each: song, timer, quick settings, clock, notifications. Song and timer are off by default while the island is on its own | partly | quick settings, clock, notifications on; song, timer off | built (bar.island.quick, bar.island.clock, bar.island.bell, bar.song, bar.timer; Win+N): pictures checked, waits for a live check |
 | T14 | Live window previews | has | on | built (bar.previews; several windows show a choice, off goes to the next): click logic tested, waits for a live check |
-| T15 | Our Start with the Windows key | has | on | todo |
+| T15 | Our Start with the Windows key | has | on | built, waits for a live check: a trial copy does not take the Windows key |
 | T16 | Windows key + 1 to 9 and 0 | partly, no 0 yet | on | built (bar.number_keys; Win+0 tested in the key machine), waits for a live check |
 | T17 | Keyboard language, click for the next | new | on with 2 or more | built (bar.island.lang; looks on front-window change, HSHELL_LANGUAGE and after Win+Space, Alt+Shift, Ctrl+Shift): untested with two languages |
 | T18 | Growing icons and how much they grow | partly | on, 140% | built (bar.grow 100–200 %), waits for a live check |
@@ -108,7 +108,7 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 | T21 | Show every tray icon or choose which | partly | choose | built (bar.tray: chosen with arrow, all, as Windows; drag; blinking icons out for 10 s): logic tested, waits for a live check |
 | T22 | Only hide the Windows taskbar, without ours | new | off | done (bar.windows_only): killed with taskkill /F, the taskbar was back after 0.6 s |
 | T23 | Hide the taskbar while the island is on a side | new | off | built (bar.side_hides), waits for a live check |
-| T24 | Bar turns solid when a window is maximised | new | on | partly (bar.covered = solid; turning back untested) |
+| T24 | Bar turns solid when a window is maximised | new | on | built (bar.covered = solid): turning solid was seen, turning back waits for a live check |
 | T25 | Stat pills on the taskbar (storage, memory, processor, network), each with a switch in the Control Centre | has | off | done (bar.island.memory, bar.island.cpu, bar.island.disk, bar.island.network) |
 
 ## Panels (P1 to P5 and P11 in prompt 06, P6 to P10 in prompt 11)

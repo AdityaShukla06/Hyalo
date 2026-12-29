@@ -296,7 +296,19 @@ fn tab_row(ui: &mut Ui, r: Rect, on: CardTab) {
         })
         .collect();
     ui.p.fill(r, 12.0, ui.c.well);
-    let cells = r.inset(3.0, 3.0).columns(tabs.len().max(1), 3.0);
+    let inner = r.inset(3.0, 3.0);
+    let mut cells = inner.columns(tabs.len().max(1), 3.0);
+    // With many tabs an equal share cuts the long names while the short ones have room to spare: each gets what it
+    // needs, and the rest is shared.
+    let wide: Vec<f32> = labels.iter().map(|l| ui.p.measure(l, 12.0, 600) + 9.0).collect();
+    let spare = inner.w - 3.0 * cells.len().saturating_sub(1) as f32 - wide.iter().sum::<f32>();
+    if spare >= 0.0 && cells.iter().zip(&wide).any(|(c, w)| *w > c.w) {
+        let (mut x, more) = (inner.x, spare / cells.len() as f32);
+        for (c, w) in cells.iter_mut().zip(&wide) {
+            (c.x, c.w) = (x, w + more);
+            x += c.w + 3.0;
+        }
+    }
     let icons = cells.first().is_some_and(|c| labels.iter().all(|l| ui.p.measure(l, 12.0, 600) + 26.0 <= c.w));
     for (k, ((t, label), cell)) in tabs.iter().zip(&labels).zip(cells).enumerate() {
         let here = *t == on;
