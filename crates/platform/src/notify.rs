@@ -64,6 +64,13 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
     }
     Some(out)
 }
+/// Changes whenever Windows wrote something about a notification: the size and time of its write-ahead file, read from
+/// the open file because the folder's copy of them lags behind. `None` when it cannot be read.
+fn stamp() -> Option<(u64, std::time::SystemTime)> {
+    let db = Path::new(&std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications\wpndatabase.db");
+    let m = std::fs::File::open(db.with_extension("db-wal")).or_else(|_| std::fs::File::open(&db)).ok()?.metadata().ok()?;
+    Some((m.len(), m.modified().ok()?))
+}
 /// The official way, in case the other one stops working.
 fn ask(n: &UserNotification) -> Result<Note> {
     // Windows does not say who sent it when the program was not installed as a package.
@@ -102,9 +109,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // What there was at the last look, words or not.
         let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
         let mut seen: Option<HashSet<u32>> = None;
+        let (mut written, mut idle) = (None, 0u32);
         loop {
-            // The change event only works for packaged apps, so look every now and then.
-            // One look costs well under a millisecond when nothing changed.
+            // The change event only works for packaged apps, and Windows reports no change of the folder either
+            // (measured). Asking for the list keeps a thread of Windows busy for 45 ms, so that is done only after
+            // Windows wrote something, which the file tells for next to nothing.
+            let mut told = true;
             match rx.recv_timeout(Duration::from_millis(1500)) {
                 Ok(Cmd::Remove(id)) => {
                     let _ = l.RemoveNotification(id);
@@ -112,8 +122,18 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Ok(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
                 }
-                Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Cmd::Look) => {}
+                Err(RecvTimeoutError::Timeout) => told = false,
                 Err(_) => break,
+            }
+            // Read before asking: what is written meanwhile shows at the next look.
+            let now = stamp();
+            let changed = now.is_none() || now != written;
+            written = now;
+            // Once a minute in any case, should the file ever stop telling.
+            idle = if told || changed || late > 0 { 0 } else { idle + 1 };
+            if idle % 40 != 0 {
+                continue;
             }
             if !allowed(l.GetAccessStatus()) {
                 continue;
