@@ -87,8 +87,9 @@ fn on_taskbar(h: HWND) -> bool {
         if !forced && (ex.contains(WS_EX_TOOLWINDOW) || ex.contains(WS_EX_NOACTIVATE) || GetWindow(h, GW_OWNER).is_ok_and(|o| !o.is_invalid())) {
             return false;
         }
-        // Apps may ask the taskbar to leave a window out.
-        if !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() || cloaked(h) {
+        // Apps may ask the taskbar to leave a window out. The last one is what Windows leaves behind of a file dialog, without
+        // any size and with the icon of nothing.
+        if !GetPropW(h, w!("ITaskList_Deleted")).is_invalid() || cloaked(h) || class(h) == "Shell_SystemDialogProxy" {
             return false;
         }
         !matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
