@@ -68,9 +68,10 @@ pub fn title(h: isize) -> String {
 fn click_through(ex: WINDOW_EX_STYLE) -> bool {
     ex.contains(WS_EX_TRANSPARENT | WS_EX_LAYERED)
 }
-/// Overlays that never take focus or clicks do not count as full-screen apps.
+/// Overlays that never take focus or clicks do not count as full-screen apps, nor do see-through tools that keep off the
+/// taskbar. Such a tool may well be in front, when the program before it was minimised.
 fn overlay_style(ex: WINDOW_EX_STYLE) -> bool {
-    click_through(ex) || ex.contains(WS_EX_NOACTIVATE)
+    click_through(ex) || ex.contains(WS_EX_NOACTIVATE) || ex.contains(WS_EX_TOOLWINDOW | WS_EX_LAYERED) && !ex.contains(WS_EX_APPWINDOW)
 }
 
 /// Would the taskbar show it?
@@ -366,7 +367,18 @@ pub fn elevated(pid: u32) -> bool {
 }
 
 fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT, q: RECT) -> bool {
-    if matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "XamlExplorerHostIslandWindow" | "IslandWindow" | "Windows.UI.Core.CoreWindow" | "ForegroundStaging" | "MultitaskingViewFrame") {
+    if matches!(
+        class,
+        "Progman"
+            | "WorkerW"
+            | "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "XamlExplorerHostIslandWindow"
+            | "IslandWindow"
+            | "Windows.UI.Core.CoreWindow"
+            | "ForegroundStaging"
+            | "MultitaskingViewFrame"
+    ) {
         return false;
     }
     // Programs that draw their own title bar clear `WS_CAPTION`, or resize to `rcWork` without
@@ -385,7 +397,8 @@ fn is_fullscreen_window(class: &str, style: WINDOW_STYLE, zoomed: bool, r: RECT,
 pub fn fullscreen(h: isize) -> Option<isize> {
     unsafe {
         let w = hwnd(h);
-        if h == 0 || !IsWindowVisible(w).as_bool() || cloaked(w) {
+        // The property is how a window says itself that it is not one in full screen.
+        if h == 0 || !IsWindowVisible(w).as_bool() || cloaked(w) || !GetPropW(w, w!("NonRudeHWND")).is_invalid() {
             return None;
         }
         let mut pid = 0;
@@ -714,7 +727,9 @@ mod tests {
         assert!(!click_through(WINDOW_EX_STYLE(0)));
         assert!(overlay_style(WS_EX_TRANSPARENT | WS_EX_LAYERED));
         assert!(overlay_style(WS_EX_NOACTIVATE));
-        assert!(!overlay_style(WS_EX_TOOLWINDOW));
+        assert!(overlay_style(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TOPMOST));
+        assert!(!overlay_style(WS_EX_TOOLWINDOW | WS_EX_TOPMOST), "some players show a film in one");
+        assert!(!overlay_style(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_APPWINDOW));
         assert!(!overlay_style(WS_EX_TOPMOST));
     }
 }
