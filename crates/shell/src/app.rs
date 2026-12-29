@@ -136,6 +136,9 @@ struct TrayMenu {
     focus: MenuFocus,
 }
 
+/// How often painting is tried again after it failed, with twice the time in between each time: a minute in all. After
+/// that it waits for something that has everything painted.
+const PAINT_AGAIN: u32 = 8;
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
 /// How long a login code is offered.
@@ -298,6 +301,8 @@ pub struct App {
     said: (String, Instant),
     /// How many times in a row the screens could not be set up.
     failed: u32,
+    /// How often in a row not everything could be painted.
+    unpainted: u32,
     /// Keys registered with Windows, and for which shortcuts.
     hot: Vec<i32>,
     hot_for: Option<Vec<(usize, smooth_core::shortcuts::Combo)>>,
@@ -525,6 +530,7 @@ impl App {
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
             failed: 0,
+            unpainted: 0,
             hot: vec![],
             hot_for: None,
             tray_click: None,
@@ -695,6 +701,7 @@ impl App {
 
     fn refresh(&mut self, dirty: u32) {
         let mut failed = false;
+        let mut whole = dirty == topic::ALL;
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
         }
@@ -703,9 +710,21 @@ impl App {
         if failed && self.gfx.recover() {
             self.screens.iter_mut().for_each(|s| s.recover_thumbs());
             self.restyle();
+            failed = false;
+            whole = true;
             for s in &mut self.screens {
-                let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
+                failed |= s.refresh(&self.st, self.motion, &self.shown, topic::ALL).is_err();
             }
+        }
+        if !failed {
+            // Others may have been painted while the one that failed was not asked.
+            if whole {
+                self.unpainted = 0;
+            }
+        } else if self.unpainted < PAINT_AGAIN {
+            // What has changed is forgotten by now, and a page may be half done, so everything starts over.
+            self.after(Tick::Restyle, 250 << self.unpainted);
+            self.unpainted += 1;
         }
         self.refresh_window(dirty);
         self.refresh_lyrics(dirty);

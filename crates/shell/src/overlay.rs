@@ -365,14 +365,16 @@ impl Overlay {
         }
         let cx = Cx { gfx: &self.gfx, st, pal: st.pal, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let styles = &self.styles;
+        let mut done = Ok(());
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {
-            s.redo(&cx, &styles[crate::state::part(&s.what) as usize])?;
+            // As in `refresh`, one that fails does not keep the others from it.
+            done = done.and(s.redo(&cx, &styles[crate::state::part(&s.what) as usize]));
         }
         if let Some((g, _)) = &self.backing {
-            g.style(&styles[Part::Bar as usize], &st.pals[1])?;
+            done = done.and(g.style(&styles[Part::Bar as usize], &st.pals[1]));
         }
         self.target = None;
-        Ok(())
+        done
     }
     /// Turn the bar nearly solid, or back. Returns when to call `solid_tick`.
     pub fn solidify(&mut self, on: bool, time: Duration) -> Option<Instant> {
@@ -493,6 +495,13 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
+        // One that fails does not take the others with it: each is kept, and the first thing that went wrong is told.
+        let mut done: Result<()> = Ok(());
+        let mut note = |r: Result<()>| {
+            if done.is_ok() {
+                done = r;
+            }
+        };
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -508,44 +517,52 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     let was = crate::state::part(&s.what);
-                    s.update(&cx, &what, *r, dirty, spring)?;
-                    // An island that grows into a panel takes the panel's glass, and gives it back.
-                    let now = crate::state::part(&what);
-                    if now != was {
-                        s.glass.style(&self.styles[now as usize], &st.pal_for(&what))?;
-                        let solid = self.solid && now != smooth_core::surface::Part::Panels;
-                        s.glass.solid(solid, Duration::ZERO)?;
-                        s.glass.solid_tick()?;
-                    }
-                    if opens || held {
-                        s.glass.lift_by(0.0, 0.0, motion.feedback())?;
-                        // Panels lie above the other islands.
-                        if let Some((_, c)) = self.carriers.iter().find(|c| c.0 == *i) {
-                            self.bars.Children()?.Remove(&c.visual)?;
-                            self.bars.Children()?.InsertAtTop(&c.visual)?;
+                    let mut update = || -> Result<()> {
+                        // It is raised in any case: when painting is tried again, it counts as open already.
+                        let painted = s.update(&cx, &what, *r, dirty, spring);
+                        // An island that grows into a panel takes the panel's glass, and gives it back.
+                        let now = crate::state::part(&what);
+                        if now != was {
+                            s.glass.style(&self.styles[now as usize], &st.pal_for(&what))?;
+                            let solid = self.solid && now != smooth_core::surface::Part::Panels;
+                            s.glass.solid(solid, Duration::ZERO)?;
+                            s.glass.solid_tick()?;
                         }
-                    }
-                    if *i == Island::Apps {
-                        s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
-                    }
+                        if opens || held {
+                            s.glass.lift_by(0.0, 0.0, motion.feedback())?;
+                            // Panels lie above the other islands.
+                            if let Some((_, c)) = self.carriers.iter().find(|c| c.0 == *i) {
+                                self.bars.Children()?.Remove(&c.visual)?;
+                                self.bars.Children()?.InsertAtTop(&c.visual)?;
+                            }
+                        }
+                        if *i == Island::Apps {
+                            s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
+                        }
+                        painted
+                    };
+                    note(update());
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, self.style(&what), size, &what, *r, self.anchor(st, *i))?;
-                    if self.solid {
-                        s.glass.solid(true, Duration::ZERO)?;
-                        s.glass.solid_tick()?;
+                    let make = || -> Result<(Surface, Carrier)> {
+                        let s = Surface::new(&cx, self.style(&what), size, &what, *r, self.anchor(st, *i))?;
+                        if self.solid {
+                            s.glass.solid(true, Duration::ZERO)?;
+                            s.glass.solid_tick()?;
+                        }
+                        let c = Carrier::new(&self.gfx, &s.glass)?;
+                        self.bars.Children()?.InsertAtTop(&c.visual)?;
+                        Ok((s, c))
+                    };
+                    match make() {
+                        Ok((s, c)) => {
+                            note(if first || !self.shows(*i) { c.stow().and_then(|_| s.glass.show()) } else { s.glass.pop_in(px(*r, self.scale).center_point(), motion.popover()) });
+                            self.carriers.push((*i, c));
+                            self.bar.push((*i, s));
+                        }
+                        Err(e) => note(Err(e)),
                     }
-                    let c = Carrier::new(&self.gfx, &s.glass)?;
-                    self.bars.Children()?.InsertAtTop(&c.visual)?;
-                    if first || !self.shows(*i) {
-                        c.stow()?;
-                        s.glass.show()?;
-                    } else {
-                        s.glass.pop_in(px(*r, self.scale).center_point(), motion.popover())?;
-                    }
-                    self.carriers.push((*i, c));
-                    self.bar.push((*i, s));
                 }
             }
         }
@@ -559,15 +576,15 @@ impl Overlay {
         // On one bar or an attached one, the parts at rest are only their content on the glass behind them all.
         let joined = st.cfg.bar.style != smooth_core::config::BarStyle::Islands && self.bar_here;
         for (i, s) in &self.bar {
-            s.glass.notch(notch.filter(|_| *i == Island::Pill))?;
+            note(s.glass.notch(notch.filter(|_| *i == Island::Pill)));
             let bare = joined && matches!(s.what, What::Island(_)) && !(*i == Island::Pill && self.own);
             if s.glass.is_bare() != bare {
-                s.glass.bare(bare)?;
+                note(s.glass.bare(bare));
             }
         }
-        self.back(st, motion, &places, grown.map(|g| g.0))?;
+        note(self.back(st, motion, &places, grown.map(|g| g.0)));
         for (i, s) in old {
-            s.glass.pop_out(motion.popover())?;
+            note(s.glass.pop_out(motion.popover()));
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             self.leaving.push((s, c));
         }
@@ -644,7 +661,7 @@ impl Overlay {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
+                    note(s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) }));
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
@@ -653,14 +670,24 @@ impl Overlay {
                     if let Some(at) = drop.and(self.leaving.iter().position(|(s, c)| c.is_none() && s.what == p.what && s.glass.draining())) {
                         let (mut s, _) = self.leaving.remove(at);
                         let (j, blob) = drop.unwrap();
-                        s.update(&cx, &p.what, r, dirty, motion.drop())?;
-                        s.glass.drop_in(j, blob, false, motion.drop(), motion.neck(), motion.popover() * 2)?;
+                        note(s.update(&cx, &p.what, r, dirty, motion.drop()));
+                        note(s.glass.drop_in(j, blob, false, motion.drop(), motion.neck(), motion.popover() * 2));
                         s.drop = drop;
                         *slot = Some(s);
                         continue;
                     }
-                    let mut s = Surface::new(&cx, &self.styles[crate::state::part(&p.what) as usize], size, &p.what, r, anchor)?;
-                    self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                    let make = || -> Result<Surface> {
+                        let s = Surface::new(&cx, &self.styles[crate::state::part(&p.what) as usize], size, &p.what, r, anchor)?;
+                        self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                        Ok(s)
+                    };
+                    let mut s = match make() {
+                        Ok(s) => s,
+                        Err(e) => {
+                            note(Err(e));
+                            continue;
+                        }
+                    };
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
@@ -672,34 +699,34 @@ impl Overlay {
                         },
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
-                    match drop {
-                        Some((j, blob)) => s.glass.drop_in(j, blob, true, motion.drop(), motion.neck(), motion.popover() * 2)?,
-                        None => s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?,
-                    }
+                    note(match drop {
+                        Some((j, blob)) => s.glass.drop_in(j, blob, true, motion.drop(), motion.neck(), motion.popover() * 2),
+                        None => s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time),
+                    });
                     s.drop = drop;
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
                     // Into the bar only while the bar stays; one that goes away takes no drop with it.
-                    match s.drop.filter(|_| !motion.reduced && self.side == Side::Here) {
+                    note(match s.drop.filter(|_| !motion.reduced && self.side == Side::Here) {
                         Some((j, blob)) => {
                             let (shape, neck) = motion.drop_back();
-                            s.glass.drop_out(j, blob, shape, neck, motion.drop_out())?;
+                            s.glass.drop_out(j, blob, shape, neck, motion.drop_out())
                         }
-                        None => s.glass.pop_out(motion.popover().mul_f32(0.8))?,
-                    }
+                        None => s.glass.pop_out(motion.popover().mul_f32(0.8)),
+                    });
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
             }
         }
-        self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
+        note(self.haul(st, motion, shown.cargo.as_ref(), dirty));
         if self.cargo.is_none() {
             self.pictures(motion);
         }
         self.mask(st);
-        Ok(())
+        done
     }
 
     /// The glass behind the whole bar (T2): around the parts at rest, or from one side of the screen to the other.
