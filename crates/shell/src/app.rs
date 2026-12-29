@@ -3431,6 +3431,8 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
+        // From now on nobody is told that this copy is running, so another one can take its place.
+        win::destroy(self.host);
         self.live_quit();
         self.screen_time();
         self.leave_clips();
