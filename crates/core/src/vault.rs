@@ -67,7 +67,7 @@ impl Loaded {
 /// Read the list from `dir`, moving a plain one over first if there is one.
 pub fn load(dir: &Path, lock: &dyn Lock) -> Loaded {
     let plain = dir.join(PLAIN_LIST);
-    let sealed = || read(&dir.join(LIST), lock).and_then(|b| serde_json::from_slice::<Stash>(&b).ok());
+    let sealed = || sealed_list(&dir.join(LIST), lock);
     if !plain.exists() {
         return sealed().map_or(Loaded::None, Loaded::Sealed);
     }
@@ -80,6 +80,29 @@ pub fn load(dir: &Path, lock: &dyn Lock) -> Loaded {
         Some((s, n)) => Loaded::Moved(s, n),
         None => Loaded::Plain(old),
     }
+}
+
+/// The sealed list. One that is there but cannot be read is set aside, or the next copy would write over it.
+fn sealed_list(path: &Path, lock: &dyn Lock) -> Option<Stash> {
+    let mut bytes = None;
+    // Another program may be holding it for a moment, one that looks for viruses for instance.
+    for wait in [0, 50, 150, 400] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        match std::fs::read(path) {
+            Ok(b) => {
+                bytes = Some(b);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+            Err(_) => {}
+        }
+    }
+    let text = bytes.and_then(|b| lock.open(b.strip_prefix(MAGIC)?)).map(|b| String::from_utf8_lossy(&b).into_owned());
+    if let Some(all) = text.as_ref().and_then(|t| serde_json::from_str(t).ok()) {
+        return Some(all);
+    }
+    let _ = std::fs::copy(path, path.with_extension("sealed.bad"));
+    text.and_then(|t| crate::store::salvage(&t))
 }
 
 /// Seal every picture and the list, read each back, and only then remove the plain files.
@@ -127,6 +150,19 @@ fn migrate(dir: &Path, lock: &dyn Lock, mut s: Stash) -> Option<(Stash, usize)> 
 mod tests {
     use super::*;
     use crate::stash::Picture;
+
+    #[test]
+    fn a_sealed_list_that_cannot_be_read_is_set_aside() {
+        let dir = std::env::temp_dir().join(format!("hyalo-vault-bad-{}", std::process::id()));
+        let list = dir.join(LIST);
+        write(&list, &Xor, br#"{"items":[{"id":1,"kind":{"Text":"a"}},{"id":2}]}"#).unwrap();
+        assert_eq!(load(&dir, &Xor).stash().items.len(), 1, "one bad entry costs only itself");
+        assert!(list.with_extension("sealed.bad").exists());
+        std::fs::write(&list, b"HYS1 not ours").unwrap();
+        assert_eq!(load(&dir, &Xor), Loaded::None);
+        assert_eq!(std::fs::read(list.with_extension("sealed.bad")).unwrap(), b"HYS1 not ours");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// Not a cipher; enough to tell sealed from plain.
     struct Xor;

@@ -511,8 +511,15 @@ impl App {
         let gone = self.st.stash.clear_all();
         self.forget_pictures(gone);
         let _ = std::fs::remove_dir_all(file("stash"));
-        for f in [vault::LIST, "stash.json", "stash.bad", "stash.tmp"] {
+        for f in [vault::LIST, "stash.sealed.bad", "stash.json", "stash.bad", "stash.tmp"] {
             let _ = std::fs::remove_file(file(f));
+        }
+        // Also what writing that was cut short left behind.
+        for f in std::fs::read_dir(util::data_dir()).into_iter().flatten().flatten() {
+            let n = f.file_name().to_string_lossy().into_owned();
+            if n.starts_with("stash") && n.ends_with(".tmp") {
+                let _ = std::fs::remove_file(f.path());
+            }
         }
         self.unsaved.stash = false;
         self.stash_loaded = self.st.cfg.feeds.clipboard;

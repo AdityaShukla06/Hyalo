@@ -436,6 +436,7 @@ impl App {
             st.stash = crate::clips::load_stash(&st.cfg);
         }
         crate::clips::forget_exports_now();
+        util::thread("tidy", || store::tidy(&util::data_dir()));
         st.screen = store::load(&file("screen.json"));
         if st.cfg.notices.keep_history {
             st.history = store::load(&file("history.json"));

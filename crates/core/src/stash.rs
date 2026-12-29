@@ -50,7 +50,9 @@ pub struct Picture {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct StashItem {
     pub id: u64,
+    #[serde(default)]
     pub at: i64,
+    #[serde(default)]
     pub pinned: bool,
     pub kind: StashKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -222,6 +224,7 @@ impl Limits {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stash {
     pub items: Vec<StashItem>,
+    #[serde(default)]
     next: u64,
     #[serde(skip)]
     pub limits: Limits,
@@ -240,7 +243,8 @@ impl Stash {
         let mut new = match self.items.iter().position(|x| x.kind == kind) {
             Some(i) => self.items.remove(i),
             None => {
-                self.next += 1;
+                // The number may be missing in the file, and two things must not have the same.
+                self.next = self.items.iter().map(|i| i.id).fold(self.next, u64::max) + 1;
                 StashItem { id: self.next, at, pinned: false, kind, picture: None }
             }
         };
@@ -342,6 +346,12 @@ fn images(v: &[StashItem]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_number_is_never_given_twice() {
+        let mut s: Stash = serde_json::from_str(r#"{"items":[{"id":7,"kind":{"Text":"a"}}]}"#).unwrap();
+        s.push(StashKind::Text("b".into()), 1, None);
+        assert_eq!(s.items.iter().map(|i| i.id).collect::<Vec<_>>(), [8, 7]);
+    }
     #[test]
     fn one_flight_per_capture_not_one_per_clipboard_message() {
         let mut offers = ShotOffers::default();
