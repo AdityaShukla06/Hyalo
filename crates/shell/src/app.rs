@@ -1136,6 +1136,9 @@ impl App {
                 self.desk_look();
                 self.dirty |= topic::CLOCK;
                 self.live_update();
+                if on {
+                    self.after(Tick::Display, 1500);
+                }
             }
             Ev::Power => self.power(),
             // News within a moment of our own look is the echo of it.
@@ -1853,9 +1856,12 @@ impl App {
             } else {
                 self.screens.iter_mut().for_each(|s| s.check_thumbs());
             }
+            self.screens.iter().for_each(|s| s.put_right());
             return;
         }
         self.start_over();
+        // The screens may still be waking up.
+        self.after(Tick::Display, 2000);
         let _ = self.to.light.send(power::Cmd::Refresh);
         self.live_update();
     }

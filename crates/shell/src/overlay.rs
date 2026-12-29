@@ -835,6 +835,13 @@ impl Overlay {
             self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
         }
     }
+    /// After the screen was off: nothing may be left halfway.
+    pub fn put_right(&self) {
+        let floating = [&self.pop, &self.sheet, &self.menu, &self.tip, &self.cargo].into_iter().flatten().map(|s| &s.glass);
+        for g in self.bar.iter().map(|b| &b.1.glass).chain(self.backing.as_ref().map(|b| &b.0)).chain(floating) {
+            let _ = g.settle();
+        }
+    }
     /// The graphics device was lost: a new one for the pictures, and what is on show gets its pictures back.
     pub fn recover_thumbs(&mut self) {
         self.thumbs.recover();
