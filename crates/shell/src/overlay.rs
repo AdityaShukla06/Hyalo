@@ -835,6 +835,18 @@ impl Overlay {
             self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
         }
     }
+    /// The graphics device was lost: a new one for the pictures, and what is on show gets its pictures back.
+    pub fn recover_thumbs(&mut self) {
+        self.thumbs.recover();
+        let list = self.wanted_pictures();
+        self.thumbs_at = (!list.is_empty()).then(Instant::now);
+    }
+    /// The same, but only when it was lost.
+    pub fn check_thumbs(&mut self) {
+        if !self.thumbs.healthy() {
+            self.recover_thumbs();
+        }
+    }
     fn wanted_pictures(&self) -> Vec<Thumb> {
         let k = self.scale;
         let surfaces = [&self.sheet, &self.pop, &self.cargo].into_iter().flatten();

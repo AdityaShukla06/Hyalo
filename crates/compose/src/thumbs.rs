@@ -61,6 +61,32 @@ struct Tree {
     _target: IDCompositionTarget,
 }
 
+impl Tree {
+    /// Is the graphics device behind it still there? A driver update, a crash or sleep takes it away.
+    fn valid(&self) -> bool {
+        // SAFETY: a plain question to our own device.
+        unsafe { self.dev.cast::<IDCompositionDevice>().is_ok_and(|d| d.CheckDeviceState().is_ok_and(|ok| ok.as_bool())) }
+    }
+}
+
+/// What to do after the pictures were handed over.
+#[derive(Debug, PartialEq)]
+enum Next {
+    Done,
+    /// The device was lost: a new one, and once more.
+    Again,
+    /// It fails with a new one too: pictures without round corners need none.
+    Plain,
+}
+
+fn after_commit(ok: bool, again: bool) -> Next {
+    match (ok, again) {
+        (true, _) => Next::Done,
+        (false, false) => Next::Again,
+        (false, true) => Next::Plain,
+    }
+}
+
 pub struct Thumbs {
     win: HWND,
     tree: Option<Tree>,
@@ -110,6 +136,16 @@ impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
         Thumbs { win: HWND(win as _), tree: None, shown: vec![], poured: vec![] }
     }
+    /// Is the device the pictures are made with still there, if there is one?
+    pub fn healthy(&self) -> bool {
+        self.tree.as_ref().is_none_or(Tree::valid)
+    }
+    /// Forget the device: the next picture makes a new one.
+    pub fn recover(&mut self) {
+        self.clear();
+        self.poured_now();
+        self.tree = None;
+    }
     fn tree(&mut self) -> Option<&Tree> {
         if self.tree.is_none() {
             self.tree = unsafe {
@@ -132,9 +168,24 @@ impl Thumbs {
     /// a picture that was already shown travels to its new place instead of jumping, and the compositor plays it; a
     /// new one appears in place.
     pub fn arrange(&mut self, list: &[Thumb], radius: f32, spring: Option<Spring>) {
+        if !self.healthy() {
+            self.recover();
+        }
+        let mut next = after_commit(self.apply(list, radius, spring, true), false);
+        if next == Next::Again {
+            self.recover();
+            next = after_commit(self.apply(list, radius, None, true), true);
+        }
+        if next == Next::Plain {
+            self.recover();
+            self.apply(list, radius, None, false);
+        }
+    }
+    /// Says whether the device took it.
+    fn apply(&mut self, list: &[Thumb], radius: f32, spring: Option<Spring>, round: bool) -> bool {
         let same_order = self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.source);
         if same_order && self.shown.iter().zip(list).all(|(a, b)| a.at == b.at && a.tilt() == b.tilt) {
-            return;
+            return true;
         }
         let springy = spring.is_some() || list.iter().any(|s| s.tilt != Tilt::FLAT);
         let now = Instant::now();
@@ -148,7 +199,7 @@ impl Thumbs {
                     let p = old.remove(i);
                     Some(if springy { self.turned(p, s, spring, now) } else { p.moved(s.at) })
                 }
-                None => self.add(s.source, s.at, radius).map(|p| if s.tilt != Tilt::FLAT { self.turned(p, s, None, now) } else { p }),
+                None => self.add(s.source, s.at, radius, round).map(|p| if s.tilt != Tilt::FLAT { self.turned(p, s, None, now) } else { p }),
             };
             self.shown.extend(pic);
         }
@@ -164,9 +215,10 @@ impl Thumbs {
                         let _ = t.host.AddVisual(v, false, None);
                     }
                 }
-                let _ = t.dev.Commit();
+                return t.dev.Commit().is_ok();
             }
         }
+        true
     }
     pub fn clear(&mut self) {
         if self.shown.is_empty() {
@@ -175,10 +227,9 @@ impl Thumbs {
         for p in std::mem::take(&mut self.shown) {
             self.drop_pic(p);
         }
-        if let Some(t) = &self.tree {
-            unsafe {
-                let _ = t.dev.Commit();
-            }
+        // SAFETY: our own device.
+        if self.tree.as_ref().is_some_and(|t| unsafe { t.dev.Commit() }.is_err()) {
+            self.tree = None;
         }
     }
     /// Pour the window `source`, seen at `seen` with the part of it that is seen starting `inset` into its whole
@@ -186,6 +237,9 @@ impl Thumbs {
     /// `poured` after that. Returns how many strips it is made of, 0 when it could not start.
     pub fn pour(&mut self, source: isize, seen: Rect, inset: (f32, f32), to: Rect, towards: Towards) -> usize {
         self.poured_now();
+        if !self.healthy() {
+            self.recover();
+        }
         let (Some(f), Some(t)) = (shared(), self.tree()) else { return 0 };
         let (dev, pours) = (t.dev.clone(), t.pours.clone());
         let win = self.win;
@@ -296,7 +350,7 @@ impl Thumbs {
             }
         }
     }
-    fn add(&mut self, src: isize, at: Rect, radius: f32) -> Option<Pic> {
+    fn add(&mut self, src: isize, at: Rect, radius: f32, round: bool) -> Option<Pic> {
         let win = self.win;
         let source = HWND(src as _);
         unsafe {
@@ -311,7 +365,7 @@ impl Thumbs {
             let q = at.center((w * k).round(), (h * k).round());
             let q = rect(q.x.round(), q.y.round(), q.w, q.h);
             let whole = RECT { left: 0, top: 0, right: size.cx, bottom: size.cy };
-            if let (Some(f), Some(t)) = (shared(), self.tree()) {
+            if let (true, Some(f), Some(t)) = (round, shared(), if round { self.tree() } else { None }) {
                 const ENABLE_3D: u32 = 0x400_0000;
                 let p = DWM_THUMBNAIL_PROPERTIES {
                     dwFlags: DWM_TNP_VISIBLE | DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | ENABLE_3D,
@@ -530,5 +584,18 @@ impl Drop for Thumbs {
     fn drop(&mut self) {
         self.poured_now();
         self.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lost_device_is_made_anew_once() {
+        assert_eq!(after_commit(true, false), Next::Done);
+        assert_eq!(after_commit(true, true), Next::Done);
+        assert_eq!(after_commit(false, false), Next::Again);
+        assert_eq!(after_commit(false, true), Next::Plain);
     }
 }
