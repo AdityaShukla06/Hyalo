@@ -309,6 +309,7 @@ pub fn page_window(title: &str, w: f32, h: f32) -> Result<isize> {
         let dark = BOOL(!smooth_platform::util::system_look().dark as i32 ^ 1);
         use windows::Win32::Graphics::Dwm::*;
         let _ = DwmSetWindowAttribute(hw, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as _, 4);
+        cloak(hw);
         Ok(id(hw))
     }
 }
@@ -387,6 +388,32 @@ pub fn register() -> Result<()> {
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
+/// Every window made from now on is cloaked: painted as always, but never seen and never in the way. For
+/// measurements only.
+pub static CLOAKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn cloak(h: HWND) {
+    use windows::Win32::Graphics::Dwm::*;
+    if CLOAKED.load(std::sync::atomic::Ordering::Relaxed) {
+        let on = BOOL(1);
+        // SAFETY: a window of our own and a value of the size given.
+        let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, &on as *const _ as _, 4) };
+    }
+}
+/// The processes of every running copy of the shell, this one included: each has a window that hears about the system.
+pub fn copies() -> Vec<u32> {
+    let mut out = vec![];
+    let mut last = None;
+    // SAFETY: looks windows up by their class; a window that goes meanwhile ends the walk.
+    unsafe {
+        while let Ok(h) = FindWindowExW(None, last, HOST, None) {
+            let mut pid = 0;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            out.push(pid);
+            last = Some(h);
+        }
+    }
+    out
+}
 /// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
     unsafe {
@@ -417,6 +444,7 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
             // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+            cloak(h);
         }
         Ok((id(show), id(input)))
     }
@@ -530,6 +558,7 @@ pub fn desk_pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
             // Not in Win+Tab, and Peek leaves them alone.
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+            cloak(h);
         }
         // The input window first, so that the one that shows stays under it.
         for h in [input, show] {

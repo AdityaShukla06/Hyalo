@@ -22,6 +22,7 @@ pub mod media;
 pub mod mic;
 pub mod net;
 pub mod notify;
+pub mod own;
 pub mod pipe;
 pub mod power;
 pub mod privacy;

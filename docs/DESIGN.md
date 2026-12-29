@@ -389,6 +389,34 @@ window program: a terminal would not wait for it, and its output would be lost. 
   parse is left alone. `hyalo --hooks` drives the same functions for checks, only with `HYALO_TOOLS_HOME`
   pointing at copies.
 
+## Lite, Balanced, Full (prompt 13)
+
+A mode is nothing but the defaults of the registry: every entry of `core/features.rs` says what it is in Lite, Balanced and
+Full, and `core/modes.rs` does the rest, with tests and without Windows.
+
+- **Choosing** (`modes::plan`, `modes::choose`): the settings whose defaults differ between modes are *governed*; the others are
+  the user's and are never touched. Neither are `YOURS` (switches a mode must not flip), places, lists and accounts. A mode never
+  switches on anything that goes online. The settings show the plan, "from → to", and change nothing before "Change".
+- **Custom** is counted, not stored: `modes::custom` is the number of governed settings that are not as the mode has them.
+- **Lite on battery** (on by default, greyed out without a battery): `State::cfg` is what counts now, `State::own_cfg` is the
+  user's own while it is lowered, `State::mine()` is the user's own always. What is shown, changed and saved is `mine()`, so a
+  power cut or a crash can never save the lowered settings. `modes::on_battery` only lowers: it switches off, calms and
+  makes simpler, and does not move the island or take the bar from a screen. "Not now" holds until the charger was in again
+  (`modes::Saving`).
+- **The suggestion** on the first start (`modes::suggest`): memory, graphics (from DXGI, without loading a driver) and battery.
+
+### What things cost
+
+- `scripts/cost.ps1` starts one copy per feature with `--try --cost <id>`: everything off, measure, the feature on with made-up
+  data, measure, in use, measure (`shell/cost.rs`). Its windows are cloaked through DWM: they are painted as always and nobody
+  sees them, so many copies run at once. `--costs` lists the ids. The numbers go to `docs/perf/features.md` and
+  `core/costs.tsv`, which is built into the program.
+- Three more things to pass to `--cost`: `mode.lite`, `mode.balanced`, `mode.full` (a fresh start, then the same after twenty
+  changes of mode) and `extra.open20` (after opening and closing panels).
+- The resource page reads our own processes (`platform/own.rs`) once a second and only while it is open: private working set
+  as Task Manager shows it, processor time, and the graphics counters of Windows. The rest of the page is the measured table,
+  and says so: Windows cannot tell which feature a megabyte belongs to.
+
 ## Uninstalling
 
 Windows has a list of apps and a list of uninstallers, and nothing that ties one to the other. `core/removal.rs` does, by the name without its
@@ -512,6 +540,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 - `HYALO_HOME` is the data folder. Two copies with different folders can run at once.
 - `HYALO_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `HYALO_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.
+- `hyalo --try --cost <id> [seconds]` measures one feature unseen and adds the numbers to `cost.txt`; see "What things cost".
 - `HYALO_TEST=1 hyalo --try --drill <name>` runs a drill: the program does something on a timetable (`drop`: Start
   and a menu, looked at while they move, then each interrupted twenty times), times the compositor's frames with
   `DwmFlush` on a thread, counts its visuals before and after, takes pictures into `drill/`, writes `drill.txt` and

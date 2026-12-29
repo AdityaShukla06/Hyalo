@@ -2,8 +2,8 @@
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::Tier;
-use smooth_core::features::{apply_tier, suggested_tier};
 use smooth_core::i18n::tr;
+use smooth_core::modes::{self, Why};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -30,21 +30,27 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(8.0);
             let h = ui.para(tr("First, how much should it do? Each level sets many settings at once. You can change any of them later."), a, 13.5, c.dim);
             a.cut_top(h + 14.0);
-            let suggested = suggested_tier(st.ram);
-            let gb = st.ram as f32 / (1024.0 * 1024.0 * 1024.0);
+            let (suggested, why) = modes::suggest(&st.pc);
+            let why = match why {
+                Why::Memory => format!("{:.0} GB", (st.pc.ram as f32 / (1u64 << 30) as f32).round()),
+                Why::Graphics => tr("simple graphics").into(),
+                Why::Battery => tr("runs on a battery").into(),
+                Why::Strong => tr("strong graphics").into(),
+                Why::Usual => String::new(),
+            };
             for (t, title, sub) in [
                 (Tier::Lite, tr("Lite"), tr("The bar, the island and the clock. The least memory and battery.")),
                 (Tier::Balanced, tr("Balanced"), tr("Music, notifications, the clipboard and widgets. A good start for most PCs.")),
                 (Tier::Full, tr("Full"), tr("Everything, including what costs more, such as live wallpapers.")),
             ] {
-                let tag = (t == suggested && st.ram != 0).then(|| format!("{} ({:.0} GB)", tr("Suggested for this PC"), gb.round()));
-                choice(ui, &mut a, title, sub, tag.as_deref(), st.cfg.general.tier == t, Act::Set(Rc::new(move |c| apply_tier(c, t))));
+                let tag = (t == suggested && st.pc.ram != 0).then(|| if why.is_empty() { tr("Suggested for this PC").to_string() } else { format!("{} ({why})", tr("Suggested for this PC")) });
+                choice(ui, &mut a, title, sub, tag.as_deref(), st.mine().general.tier == t, Act::Set(Rc::new(move |c| modes::choose(c, t))));
             }
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(1)));
         }
         1 => {
             head(ui, &mut a, tr("Replace the taskbar?"), tr("Either way, quitting brings everything back as it was."));
-            let on = st.cfg.general.replace_taskbar;
+            let on = st.mine().general.replace_taskbar;
             choice(
                 ui,
                 &mut a,

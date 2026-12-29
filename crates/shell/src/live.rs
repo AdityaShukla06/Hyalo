@@ -73,6 +73,13 @@ pub struct Live {
     epoch: Option<Instant>,
 }
 
+impl Live {
+    /// The process that plays the video, while there is one.
+    pub fn pid(&self) -> Option<u32> {
+        self.host.as_ref().map(|h| h.pid)
+    }
+}
+
 fn dir() -> std::path::PathBuf {
     util::data_dir().join("live")
 }

@@ -598,6 +598,8 @@ pub struct General {
     /// Start when Windows starts. Windows keeps the truth; this follows it.
     pub autostart: bool,
     pub tier: Tier,
+    /// While on battery, lower what costs to what Lite allows (`modes::on_battery`).
+    pub lite_battery: bool,
     /// Show the island in the settings.
     pub preview: bool,
     /// The settings page that was open last.
@@ -836,6 +838,7 @@ impl Default for General {
             updates: true,
             autostart: false,
             tier: Tier::Balanced,
+            lite_battery: true,
             preview: true,
             last_page: String::new(),
         }

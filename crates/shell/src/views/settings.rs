@@ -6,7 +6,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::*;
 use smooth_core::date::minutes;
-use smooth_core::features::{self as reg, Cost, Feature, Kind as K};
+use smooth_core::features::{self as reg, Feature, Kind as K};
 use smooth_core::i18n::{plural, tr};
 use smooth_core::release::{Version, UPDATES};
 use smooth_core::shortcuts;
@@ -42,7 +42,7 @@ fn glyph(p: Page) -> char {
 
 /// How large text is, from the accessibility settings.
 pub fn text_scale(st: &State) -> f32 {
-    match st.cfg.access.text {
+    match st.mine().access.text {
         0 => st.look.text_scale,
         n => n as f32 / 100.0,
     }
@@ -101,24 +101,24 @@ pub fn body(ui: &mut Ui, p: Page) {
     rows(&mut List { ui, a, dry: false, t }, p);
 }
 
-struct List<'u, 'a, 'p> {
-    ui: &'u mut Ui<'a, 'p>,
+pub(super) struct List<'u, 'a, 'p> {
+    pub(super) ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
     /// Text scale.
     t: f32,
 }
 
-type Pick<'x> = (&'x str, bool, Act);
+pub(super) type Pick<'x> = (&'x str, bool, Act);
 
 /// A row's parts besides its title and description.
 #[derive(Default)]
-struct Extra<'x> {
+pub(super) struct Extra<'x> {
     /// Small labels after the title.
-    tags: Vec<&'x str>,
+    pub(super) tags: Vec<&'x str>,
     /// Greyed out, with the reason under the description.
-    why_not: Option<String>,
-    lit: bool,
+    pub(super) why_not: Option<String>,
+    pub(super) lit: bool,
 }
 
 impl List<'_, '_, '_> {
@@ -130,7 +130,7 @@ impl List<'_, '_, '_> {
             super::preview::draw(self.ui, rect(r.x, r.y, r.w, h));
         }
     }
-    fn section(&mut self, s: &str) {
+    pub(super) fn section(&mut self, s: &str) {
         self.a.cut_top(10.0);
         let r = self.a.cut_top(26.0 * self.t);
         if !self.dry {
@@ -187,7 +187,7 @@ impl List<'_, '_, '_> {
         let place = if under { rect(q.x, r.bottom() - 12.0 - below, w, below) } else { rect(q.right() - ctl, r.y, ctl, r.h) };
         Some((r, place))
     }
-    fn note(&mut self, s: &str) {
+    pub(super) fn note(&mut self, s: &str) {
         let w = self.a.w - 8.0;
         let h = self.ui.p.shared().measure(s, 12.5 * self.t, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
@@ -195,14 +195,36 @@ impl List<'_, '_, '_> {
             self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), 12.5 * self.t, self.ui.c.dim);
         }
     }
-    fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act, x: &Extra) {
+    /// One thing and its value, close together: for lists that are read, not used.
+    pub(super) fn line(&mut self, title: &str, value: &str) {
+        self.line_about(title, "", value);
+    }
+    pub(super) fn line_about(&mut self, title: &str, about: &str, value: &str) {
+        let t = self.t;
+        let sh = self.ui.p.shared();
+        let vw = sh.measure(value, 12.5 * t, 500, None).0.min(self.a.w * 0.6).ceil() + 2.0;
+        let w = self.a.w - 2.0 * PAD - vw - 12.0;
+        let h = if about.is_empty() { 0.0 } else { sh.measure(about, 11.5 * t, 400, Some(w)).1 + 2.0 };
+        let r = self.a.cut_top(24.0 * t + h + 4.0);
+        if self.dry {
+            return;
+        }
+        let c = self.ui.c;
+        let q = r.inset(PAD, 2.0);
+        self.ui.text(title, rect(q.x, q.y, w, 20.0 * t), 12.5 * t, 500, c.text);
+        self.ui.right(value, rect(q.right() - vw, q.y, vw, 20.0 * t), 12.5 * t, 500, c.dim);
+        if !about.is_empty() {
+            self.ui.para(about, rect(q.x, q.y + 20.0 * t, w, h), 11.5 * t, c.dim);
+        }
+    }
+    pub(super) fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act, x: &Extra) {
         if let Some((r, _)) = self.card(title, sub, 44.0, 0.0, x) {
             let act = if x.why_not.is_some() { Act::None } else { act };
             self.ui.toggle(r, PAD, ROUND, on, title, act);
         }
     }
     /// Choice buttons; they wrap below the text when there are many.
-    fn pick(&mut self, title: &str, sub: &str, items: &[Pick], x: &Extra) {
+    pub(super) fn pick(&mut self, title: &str, sub: &str, items: &[Pick], x: &Extra) {
         let t = self.t;
         let one = items.iter().map(|i| self.ui.p.measure(i.0, 12.5 * t, 600)).fold(0.0, f32::max) + 26.0;
         let all = one * items.len() as f32;
@@ -226,7 +248,7 @@ impl List<'_, '_, '_> {
         // Whoever cannot see the row hears which one it is.
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
-    fn button(&mut self, title: &str, sub: &str, label: &str, act: Act, x: &Extra) {
+    pub(super) fn button(&mut self, title: &str, sub: &str, label: &str, act: Act, x: &Extra) {
         let w = self.ui.p.measure(label, 13.0 * self.t, 600) + 32.0;
         if let Some((_, q)) = self.card(title, sub, w, 32.0 * self.t.min(1.4), x) {
             let r = rect(q.right() - w, q.cy() - 16.0 * self.t.min(1.4), w, 32.0 * self.t.min(1.4));
@@ -235,7 +257,7 @@ impl List<'_, '_, '_> {
         }
     }
     /// Several buttons in one row.
-    fn buttons(&mut self, title: &str, sub: &str, list: &[(&str, Act)], x: &Extra) {
+    pub(super) fn buttons(&mut self, title: &str, sub: &str, list: &[(&str, Act)], x: &Extra) {
         let t = self.t.min(1.4);
         let ws: Vec<f32> = list.iter().map(|(l, _)| self.ui.p.measure(l, 13.0 * self.t, 600) + 28.0).collect();
         let total = ws.iter().sum::<f32>() + 8.0 * (list.len().saturating_sub(1)) as f32;
@@ -263,7 +285,7 @@ impl List<'_, '_, '_> {
     }
     fn slider(&mut self, title: &str, sub: &str, f: &'static Feature, x: &Extra) {
         let K::Slider { min, max, unit, .. } = f.kind else { return };
-        let v = match f.get(&self.ui.st.cfg) {
+        let v = match f.get(self.ui.st.mine()) {
             Value::Num(n) => n,
             _ => min,
         };
@@ -283,7 +305,7 @@ impl List<'_, '_, '_> {
 }
 
 /// The parts of a registry row that do not depend on its control.
-fn extra(st: &State, f: &Feature) -> Extra<'static> {
+pub(super) fn extra(st: &State, f: &Feature) -> Extra<'static> {
     let mut x = Extra { lit: st.mark == Some(f.id), ..Default::default() };
     if f.id == "island.hide_popups" {
         // Looked for on Windows 11 build 26300: no window of its own to hide (I10).
@@ -291,9 +313,9 @@ fn extra(st: &State, f: &Feature) -> Extra<'static> {
     } else if f.planned {
         x.tags.push(tr("Coming"));
         x.why_not = Some(tr("Not built yet.").into());
-    } else if let Some(n) = reg::blocked_by(&st.cfg, f.id) {
+    } else if let Some(n) = reg::blocked_by(st.mine(), f.id) {
         x.why_not = Some(format!("{} “{}”.", tr("Needs"), tr(n.title)));
-    } else if let Some(why) = smooth_core::taskbar::why_not(&st.cfg, f.id) {
+    } else if let Some(why) = smooth_core::taskbar::why_not(st.mine(), f.id) {
         x.why_not = Some(tr(why).into());
     } else if f.id == "bar.pour" && smooth_platform::wins::minimise_animated() {
         x.why_not = Some(tr("Windows animates minimised windows itself, and the two would show at once. Turn off “Animate windows when minimising and maximising” in Windows (System › About › Advanced system settings › Performance) to use this.").into());
@@ -301,8 +323,12 @@ fn extra(st: &State, f: &Feature) -> Extra<'static> {
     if f.online {
         x.tags.push(tr("Uses internet"));
     }
-    if f.cost == Cost::High {
+    if smooth_core::costs::of(f.id).is_some_and(|c| smooth_core::costs::weight(&c.rest) >= 30.0) {
         x.tags.push(tr("Costs more"));
+    }
+    // The row shows the user's own setting; what counts now is lower.
+    if st.saving.active && f.get(&st.cfg) != f.get(st.mine()) {
+        x.tags.push(tr("Lower on battery"));
     }
     if f.id == "general.software" {
         x.why_not = Some(tr("The shell always draws this way.").into());
@@ -315,14 +341,14 @@ fn extra(st: &State, f: &Feature) -> Extra<'static> {
 
 /// The chosen video can only be decoded by the processor.
 fn needs_processor(st: &State) -> bool {
-    let v = &st.cfg.live.video;
+    let v = &st.mine().live.video;
     st.live.videos.get(v).is_some_and(|i| i.ok == Some(true) && !i.hardware)
 }
 
 /// The live wallpaper's videos: a grid with pictures, what is known about the chosen one, and where to find more.
 fn library(l: &mut List, f: &'static Feature) {
     let st = l.ui.st;
-    let live = &st.cfg.live;
+    let live = &st.mine().live;
     let x = extra(st, f);
     let sub = format!("{} {}", tr(f.desc), tr("You can also drop them here."));
     l.buttons(tr(f.title), &sub, &[(tr("Add video"), Act::AddVideo)], &x);
@@ -420,7 +446,7 @@ fn library(l: &mut List, f: &'static Feature) {
 /// Each screen's own video, when not all show the same.
 fn per_screen(l: &mut List, f: &'static Feature) {
     let st = l.ui.st;
-    let live = &st.cfg.live;
+    let live = &st.mine().live;
     let x = extra(st, f);
     for (n, (name, sw, sh)) in st.live.monitors.iter().enumerate() {
         let own = live.video_for(name).to_string();
@@ -456,11 +482,11 @@ fn row(l: &mut List, f: &'static Feature) {
     let desc = desc.as_str();
     match f.kind {
         K::Switch => {
-            let on = f.get(&st.cfg) == Value::Bool(true);
+            let on = f.get(st.mine()) == Value::Bool(true);
             l.switch(title, desc, on, Act::Feature(f.id, Value::Bool(!on)), &x);
         }
         K::Choice(opts) => {
-            let cur = f.get(&st.cfg);
+            let cur = f.get(st.mine());
             let items: Vec<Pick> = opts.iter().map(|(k, label)| (tr(label), cur == Value::Pick((*k).into()), Act::Feature(f.id, Value::Pick((*k).into())))).collect();
             l.pick(title, desc, &items, &x);
         }
@@ -479,7 +505,7 @@ fn row(l: &mut List, f: &'static Feature) {
 
 /// Several choices at once: each one is switched on or off; past the most allowed, the oldest gives way.
 fn many(l: &mut List, f: &'static Feature, opts: &'static [(&'static str, &'static str)], max: usize, x: &Extra) {
-    let cur = match f.get(&l.ui.st.cfg) {
+    let cur = match f.get(l.ui.st.mine()) {
         Value::List(v) => v,
         _ => vec![],
     };
@@ -511,7 +537,7 @@ fn rules(l: &mut List, f: &'static Feature, x: &Extra) {
     if x.why_not.is_some() {
         return;
     }
-    let rules = st.cfg.island.rules.clone();
+    let rules = st.mine().island.rules.clone();
     for line in &rules {
         let Some((exe, _)) = line.rsplit_once('=') else { continue };
         let now = rule_for(&rules, exe);
@@ -599,7 +625,7 @@ fn connect(l: &mut List, f: &'static Feature, x: &Extra) {
 /// Settings whose control is more than one value. Returns false for the ordinary ones.
 fn custom(l: &mut List, f: &'static Feature) -> bool {
     let st = l.ui.st;
-    let cfg = &st.cfg;
+    let cfg = st.mine();
     let x = extra(st, f);
     let (title, desc) = (tr(f.title), tr(f.desc));
     match f.id {
@@ -893,17 +919,13 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             copies(l);
         }
         "widgets.arrange" => {
-            let any = !st.cfg.widgets.items.iter().all(|c| c.desk.is_none());
+            let any = !st.mine().widgets.items.iter().all(|c| c.desk.is_none());
             let x = Extra { why_not: (!any).then(|| tr("Put a widget on the desktop first.").to_string()), ..x };
             l.button(title, desc, if st.gadgets.arranging { tr("Done") } else { tr("Arrange") }, Act::Arrange(!st.gadgets.arranging), &x)
         }
-        "general.tier" => {
-            let cur = cfg.general.tier;
-            let items: Vec<Pick> = [(tr("Lite"), Tier::Lite), (tr("Balanced"), Tier::Balanced), (tr("Full"), Tier::Full)]
-                .map(|(n, t)| (n, cur == t, Act::Feature(f.id, reg::find(f.id).map_or(Value::Nothing, |f| f.default(t)))))
-                .to_vec();
-            l.pick(title, desc, &items, &x);
-        }
+        "general.tier" => super::resources::mode(l, f),
+        "perf.lite_battery" => super::resources::battery(l, f),
+        "perf.resources" => super::resources::usage(l, f),
         _ => return false,
     }
     true
@@ -918,7 +940,7 @@ fn profiles(l: &mut List, f: &'static Feature) {
         l.buttons(tr("Keep the current settings"), &format!("{} “{}”", tr("As"), st.draft(Field::Profile).trim()), &[(tr("Save"), Act::Profile(Prof::Save))], &Extra::default());
     }
     for p in &st.profiles.list {
-        let n = smooth_core::profiles::count(&st.cfg, &st.profiles.using(&p.name, &st.cfg).unwrap_or_default());
+        let n = smooth_core::profiles::count(st.mine(), &st.profiles.using(&p.name, st.mine()).unwrap_or_default());
         let sub = if n == 0 { tr("Like the settings now").to_string() } else { plural(n as u64, "setting would change", "settings would change") };
         let mut list = vec![(tr("Use"), Act::Profile(Prof::Use(p.name.clone()))), (tr("Copy"), Act::Profile(Prof::Copy(p.name.clone())))];
         if named {
@@ -931,9 +953,9 @@ fn profiles(l: &mut List, f: &'static Feature) {
 
 fn keys(l: &mut List) {
     let st = l.ui.st;
-    let clashes = shortcuts::clashes(&st.cfg);
+    let clashes = shortcuts::clashes(st.mine());
     for s in shortcuts::ALL {
-        let now = shortcuts::current(&st.cfg, s.id);
+        let now = shortcuts::current(st.mine(), s.id);
         let waiting = st.recording == Some(s.id);
         let mut sub = tr(s.desc).to_string();
         if let Some((a, b)) = clashes.iter().find(|(a, b)| *a == s.id || *b == s.id) {
@@ -945,7 +967,7 @@ fn keys(l: &mut List) {
             sub = format!("{sub} {}", tr("Windows uses these keys too."));
         }
         let mut x = Extra::default();
-        if !s.needs.is_empty() && !reg::effective(&st.cfg, s.needs) {
+        if !s.needs.is_empty() && !reg::effective(st.mine(), s.needs) {
             x.why_not = Some(format!("{} “{}”.", tr("Needs"), reg::find(s.needs).map_or("", |f| tr(f.title))));
         }
         let shown = if waiting { tr("Press the keys…").to_string() } else { now.unwrap_or_else(|| tr("None").to_string()) };
@@ -954,10 +976,10 @@ fn keys(l: &mut List) {
             list.push(if waiting { (tr("Stop"), Act::Record(None)) } else { (tr("Record"), Act::Record(Some(s.id))) });
         }
         if !s.local {
-            if shortcuts::current(&st.cfg, s.id).is_some() {
+            if shortcuts::current(st.mine(), s.id).is_some() {
                 list.push((tr("Clear"), Act::ClearKey(s.id)));
             }
-            if shortcuts::changed(&st.cfg, s.id) {
+            if shortcuts::changed(st.mine(), s.id) {
                 list.push((tr("Reset"), Act::ResetKey(s.id)));
             }
         }
@@ -1051,7 +1073,7 @@ fn all(l: &mut List) {
         l.section(tr(p.title()));
         for f in list {
             let x = extra(l.ui.st, f);
-            let on = f.on(&l.ui.st.cfg);
+            let on = f.on(l.ui.st.mine());
             let act = match f.off.value() {
                 Value::Bool(_) => Act::Feature(f.id, Value::Bool(!on)),
                 off if on => Act::Feature(f.id, off),
@@ -1067,7 +1089,7 @@ const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "use
 
 fn accent(l: &mut List, f: &'static Feature, x: &Extra) {
     let st = l.ui.st;
-    let cur = st.cfg.look.accent.clone();
+    let cur = st.mine().look.accent.clone();
     let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf", "#38bdf8", "#e2e8f0", "#94a3b8", "#c084fc"];
     let need = 31.0 * choices.len() as f32;
     let Some((_, q)) = l.card(tr(f.title), tr(f.desc), need, 28.0, x) else { return };
@@ -1165,7 +1187,7 @@ fn gallery(l: &mut List) {
             let card = rect(r.x + i as f32 * (cw + gap), r.y, cw, ch);
             let c = l.ui.c;
             l.ui.p.fill(card, ROUND, c.card);
-            let off = !st.cfg.widgets.allowed(s.kind);
+            let off = !st.mine().widgets.allowed(s.kind);
             // The picture, from the example data of the settings' own theme.
             let mut size = s.sizes[1];
             let box_ = rect(card.x + 10.0, card.y + 10.0, card.w - 20.0, pic);
@@ -1205,12 +1227,12 @@ fn gallery(l: &mut List) {
                 continue;
             }
             // On the island: its place among the four, or why it cannot go there.
-            let on = st.cfg.widgets.island_copies().iter().position(|x| x.kind == kind);
-            let full = st.cfg.widgets.island.len() >= w::ISLAND_MAX;
+            let on = st.mine().widgets.island_copies().iter().position(|x| x.kind == kind);
+            let full = st.mine().widgets.island.len() >= w::ISLAND_MAX;
             match on {
                 Some(n) => {
-                    let id = st.cfg.widgets.island[n];
-                    let label = format!("{} {}/{}", tr("Island"), n + 1, st.cfg.widgets.island.len());
+                    let id = st.mine().widgets.island[n];
+                    let label = format!("{} {}/{}", tr("Island"), n + 1, st.mine().widgets.island.len());
                     l.ui.button(half[0], Some(g::CHECK), &label, Kind::Primary, Act::Set(Rc::new(move |c| c.widgets.off_island(id)))).label =
                         format!("{}, {}", tr("On the island"), tr("click to take it off"));
                 }
@@ -1236,7 +1258,7 @@ fn gallery(l: &mut List) {
                 }
             }
             if s.places.desk {
-                let n = st.cfg.widgets.items.iter().filter(|x| x.kind == kind && x.desk.is_some()).count();
+                let n = st.mine().widgets.items.iter().filter(|x| x.kind == kind && x.desk.is_some()).count();
                 let label = if n > 0 { format!("{} · {n}", tr("Desktop")) } else { tr("Desktop").to_string() };
                 l.ui.button(half[1], Some(g::ADD), &label, Kind::Normal, Act::DeskAdd(kind)).label = tr("Put on the desktop").into();
             } else {
@@ -1265,7 +1287,7 @@ fn picture(l: &mut List, demo: &'static State, c: &smooth_core::widgets::Widget,
 fn copies(l: &mut List) {
     use smooth_core::widgets::{self as w, opt, Kind as Wk, Look, Size};
     let st = l.ui.st;
-    let items = st.cfg.widgets.items.clone();
+    let items = st.mine().widgets.items.clone();
     if items.is_empty() {
         return;
     }
@@ -1274,7 +1296,7 @@ fn copies(l: &mut List) {
     for c in items {
         let s = w::spec(c.kind);
         let id = c.id;
-        let island = st.cfg.widgets.island.contains(&id);
+        let island = st.mine().widgets.island.contains(&id);
         let mut wh = vec![];
         if island {
             wh.push(tr("on the island").to_string());
@@ -1373,7 +1395,7 @@ fn copies(l: &mut List) {
                 l.switch(tr("Plain text"), tr("One line instead of a card."), on, set(Rc::new(move |x| x.set(opt::PLAIN, if on { "" } else { "1" }))), &x);
             }
             Wk::Focus => {
-                let work = c.num(opt::WORK, st.cfg.home.focus_minutes as f32) as i64;
+                let work = c.num(opt::WORK, st.mine().home.focus_minutes as f32) as i64;
                 let w_: Vec<Pick> =
                     [(15, "15 min"), (25, "25 min"), (45, "45 min"), (60, "60 min")].iter().map(|(m, n)| (*n, work == *m, set(Rc::new(move |x| x.set(opt::WORK, &m.to_string()))))).collect();
                 l.pick(tr("Work"), "", &w_, &x);

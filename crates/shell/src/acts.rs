@@ -94,6 +94,9 @@ impl App {
             a @ (Act::Feature(..)
             | Act::Mark(..)
             | Act::AllOff
+            | Act::Level(_)
+            | Act::LiteOnBattery(_)
+            | Act::UsageReport
             | Act::Defaults
             | Act::Profile(_)
             | Act::Undo

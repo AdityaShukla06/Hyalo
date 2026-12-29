@@ -117,14 +117,6 @@ pub enum Kind {
     Action,
 }
 
-/// What a setting costs while it is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Cost {
-    None,
-    Low,
-    High,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Bool(bool),
@@ -189,9 +181,6 @@ pub struct Feature {
     pub kind: Kind,
     /// For Lite, Balanced and Full.
     pub def: [Def; 3],
-    pub cost: Cost,
-    /// What it costs or sends, in a few words.
-    pub note: &'static str,
     pub online: bool,
     /// Ids of settings that must be on for this one to work.
     pub needs: &'static [&'static str],
@@ -204,24 +193,7 @@ pub struct Feature {
 }
 
 const fn f(id: &'static str, page: Page, section: &'static str, title: &'static str, desc: &'static str) -> Feature {
-    Feature {
-        id,
-        page,
-        section,
-        title,
-        desc,
-        words: "",
-        kind: Kind::Action,
-        def: [Def::X; 3],
-        cost: Cost::None,
-        note: "",
-        online: false,
-        needs: &[],
-        parity: &[],
-        off: Def::X,
-        planned: false,
-        io: None,
-    }
+    Feature { id, page, section, title, desc, words: "", kind: Kind::Action, def: [Def::X; 3], online: false, needs: &[], parity: &[], off: Def::X, planned: false, io: None }
 }
 
 impl Feature {
@@ -289,11 +261,6 @@ impl Feature {
     }
     const fn online(mut self) -> Self {
         self.online = true;
-        self
-    }
-    const fn cost(mut self, c: Cost, note: &'static str) -> Self {
-        self.cost = c;
-        self.note = note;
         self
     }
     const fn needs(mut self, n: &'static [&'static str]) -> Self {
@@ -659,8 +626,8 @@ pub static ALL: &[Feature] = &[
         "What the island, the bar and the panels are made of. Frosted blurs what is behind; wallpaper glass uses a picture and costs less; plain ones cost nothing.",
     )
     .choice(SURFACES, "frosted")
+    .lite(Def::P("wallpaper"))
     .io(p!(look.surface))
-    .cost(Cost::Low, "Live blur is drawn by Windows on the graphics card")
     .parity(&["A11"])
     .words("blur transparency acrylic frosted glass theme metal snow pastel oled black white"),
     f("look.surface_bar", Look, "Surface", "Surface of the bar", "The bar can have its own surface. Same as the island keeps them alike.")
@@ -710,6 +677,7 @@ pub static ALL: &[Feature] = &[
         .words("radius round"),
     f("look.style", Look, "Motion", "Character", "Springy movements swing a little. Calm ones settle without swinging.")
         .choice(&[("springy", "Springy"), ("calm", "Calm")], "springy")
+        .lite(Def::P("calm"))
         .io(e!(look.style))
         .words("animation bounce"),
     f("look.speed", Look, "Motion", "Animation speed", "How fast things open, close and move.")
@@ -741,6 +709,7 @@ pub static ALL: &[Feature] = &[
         .parity(&["A3", "A4"]),
     f("island.stats", Look, "Island", "Stats in the resting island", "Up to three of processor, memory, storage and network. While something plays they show only if there is room.")
         .many(&[("cpu", "Processor"), ("memory", "Memory"), ("disk", "Storage"), ("network", "Network")], 3, &["cpu", "memory", "disk"])
+        .lite(Def::M(&[]))
         .io((
             |c: &Config| {
                 Value::List(
@@ -760,7 +729,6 @@ pub static ALL: &[Feature] = &[
                 }
             },
         ))
-        .cost(Cost::Low, "Measures every two seconds while shown")
         .parity(&["A3", "I27"])
         .words("cpu ram disk storage network stats"),
     f("look.pet", Look, "Island", "Pet", "Which animal lives on the resting island when it shows the pet. It walks a little, blinks and naps, and hops when clicked.")
@@ -788,7 +756,7 @@ pub static ALL: &[Feature] = &[
         .choice(&[("bars", "Round bars"), ("pixels", "Square pixels"), ("off", "Off")], "bars")
         .io(e!(music.visualizer))
         .off(Def::P("off"))
-        .cost(Cost::Low, "Listens to the sound while something plays and the bars are seen")
+        .lite(Def::P("off"))
         .parity(&["A8"])
         .words("equalizer bars spectrum"),
     f(
@@ -961,7 +929,6 @@ pub static ALL: &[Feature] = &[
     .io(b!(music.lyrics))
     .feature()
     .online()
-    .cost(Cost::Low, "One request per song, two seconds after it starts; kept on disk, at most 20 MB")
     .needs(&["home.media"])
     .parity(&["I18"])
     .words("lyrics karaoke words lrclib"),
@@ -1029,7 +996,7 @@ pub static ALL: &[Feature] = &[
     .feature()
     .parity(&["T1"]),
     f("bar.edge", Taskbar, "Place", "Position", "The edge of the screen the bar sits on. On the left or right the icons run downwards. A side that touches another screen keeps the bar at the bottom of that screen, because the pointer would slide past it.").choice(&[("bottom", "Bottom"), ("top", "Top"), ("left", "Left"), ("right", "Right")], "bottom").io(e!(bar.edge)).parity(&["T3"]),
-    f("bar.all_screens", Taskbar, "Place", "On every screen", "Shows a bar on each screen instead of only the main one.").switch(true).io(b!(bar.all_screens)).parity(&["T4"]).words("monitor"),
+    f("bar.all_screens", Taskbar, "Place", "On every screen", "Shows a bar on each screen instead of only the main one.").switch(true).lite(Def::B(false)).io(b!(bar.all_screens)).parity(&["T4"]).words("monitor"),
     f("bar.apps_on", Taskbar, "Place", "Open apps on each bar", "As Windows' own taskbar is set, all apps everywhere, all on the main screen and its own elsewhere, or on each screen only the apps that are there.")
         .choice(&[("windows", "As in Windows"), ("everywhere", "All"), ("main-and-own", "All on main"), ("own", "Only its own")], "windows")
         .io(e!(bar.apps_on))
@@ -1064,14 +1031,12 @@ pub static ALL: &[Feature] = &[
         .switch(false)
         .io(isl!(Isl::Memory))
         .feature()
-        .cost(Cost::Low, "Measures every two seconds while shown")
         .parity(&["W5", "T25"])
         .words("ram"),
     f("bar.island.cpu", Taskbar, "Islands", "Processor", "A pill on the bar with the processor load. Off by default: the island shows it. Measured every two seconds while shown.")
         .switch(false)
         .io(isl!(Isl::Cpu))
         .feature()
-        .cost(Cost::Low, "Measures every two seconds while shown")
         .parity(&["W5", "T25"])
         .words("cpu load"),
     f("bar.island.disk", Taskbar, "Islands", "Disks", "A pill on the bar with the free space or activity of your drives. Off by default: the island shows it.")
@@ -1079,7 +1044,6 @@ pub static ALL: &[Feature] = &[
         .io(isl!(Isl::Disk))
         .feature()
         .parity(&["T25"])
-        .cost(Cost::Low, "Measures every two seconds while shown")
         .words("drive storage ssd"),
     f("bar.disk", Taskbar, "Islands", "Disk island shows", "The space that is left on your drives, or how busy they are.")
         .choice(&[("free", "Free space"), ("activity", "Activity")], "free")
@@ -1090,7 +1054,6 @@ pub static ALL: &[Feature] = &[
         .io(isl!(Isl::Network))
         .feature()
         .parity(&["T25"])
-        .cost(Cost::Low, "Measures every two seconds while shown")
         .words("internet speed traffic"),
     f("bar.island.ai", Taskbar, "Islands", "AI limits", "An island with how much of your AI plan limits is left.")
         .switch(true)
@@ -1231,6 +1194,7 @@ pub static ALL: &[Feature] = &[
     f("search.all_apps", Taskbar, "Start and search", "All apps in Start", "Every app below the pinned ones. Without it search still finds everything.").switch(true).io(b!(search.all_apps)),
     f("bar.drop", Taskbar, "Motion", "Rise like a drop", "Start, menus and hidden icons rise out of the bar like a drop, and are pulled back in when they close. Off, or with fewer animations, they simply fade.")
         .switch(true)
+        .lite(Def::B(false))
         .io(b!(bar.drop))
         .parity(&["T10"])
         .words("liquid animation blob"),
@@ -1379,6 +1343,12 @@ pub static ALL: &[Feature] = &[
     // Widgets.
     f("widgets.gallery", Widgets, "Gallery", "All widgets", "Put a widget on the island card (up to four) or on the desktop. Each copy has its own options.").words("add widget desktop island"),
     f("widgets.arrange", Widgets, "On the desktop", "Arrange", "Shows a light grid over the desktop. Widgets snap to it, to the edges and to each other, and each move can be undone.").words("move grid snap layout"),
+    f("widgets.desktop", Widgets, "On the desktop", "Widgets on the desktop", "Shows the widgets you put on the desktop. Off, they wait where they are and cost nothing; the island keeps its own.")
+        .switch(true)
+        .lite(Def::B(false))
+        .io(b!(widgets.desktop))
+        .feature()
+        .words("hide show"),
     f("widgets.lock", Widgets, "On the desktop", "Lock in place", "Widgets on the desktop cannot be moved or resized by accident. Right click still opens their options.").switch(false).io(b!(widgets.lock)),
     f("weather.town", Widgets, "Weather", "Town", "Weather comes from Open-Meteo for the town you choose, every half hour. Only the town's position is sent.")
         .place()
@@ -1430,16 +1400,16 @@ pub static ALL: &[Feature] = &[
     f("widgets.sun_moon", Widgets, "Available widgets", "Sun and moon", "Sunrise, sunset, the length of the day and the phase of the moon, worked out on this PC for your town.").switch(true).io(wk!(Wk::SunMoon)).feature().parity(&["W20"]),
     f("widgets.progress", Widgets, "Available widgets", "Progress", "How much of the day, the week, the month and the year has gone by.").switch(true).io(wk!(Wk::Progress)).feature().parity(&["W21"]),
     f("widgets.cover", Widgets, "Available widgets", "Big cover", "What is playing as a large cover, with the title, the place in the song and the controls on it.").switch(true).io(wk!(Wk::Cover)).feature().parity(&["W22"]),
-    f("widgets.record", Widgets, "Available widgets", "Spinning record", "The cover on a record that turns while music plays.").switch(true).io(wk!(Wk::Record)).feature().parity(&["W23"]),
-    f("widgets.visualizer", Widgets, "Available widgets", "Visualizer", "Bars, a line or a ring that move with the music, and fade out when it stops.").switch(true).io(wk!(Wk::Visualizer)).feature().parity(&["W24"]),
+    f("widgets.record", Widgets, "Available widgets", "Spinning record", "The cover on a record that turns while music plays.").switch(true).lite(Def::B(false)).io(wk!(Wk::Record)).feature().parity(&["W23"]),
+    f("widgets.visualizer", Widgets, "Available widgets", "Visualizer", "Bars, a line or a ring that move with the music, and fade out when it stops.").switch(true).lite(Def::B(false)).io(wk!(Wk::Visualizer)).feature().parity(&["W24"]),
     f("widgets.screens", Widgets, "Available widgets", "Screens", "The name, size, scaling and refresh rate of each screen.").switch(true).io(wk!(Wk::Screens)).feature().parity(&["W25"]),
     // Wallpaper.
     f("bar.island.wallpaper", Wallpaper, "Wallpaper", "Wallpaper island", "An island to pick one of your pictures as the wallpaper.").switch(false).io(isl!(Isl::Wallpaper)).feature(),
     f("wallpaper.video", Wallpaper, "Live wallpaper", "Video wallpaper", "A video behind the desktop icons. It pauses when it cannot be seen and frees its memory after a minute.")
         .switch(false)
+        .full(Def::B(true))
         .io(b!(live.on))
         .feature()
-        .cost(Cost::High, "Decodes video on the graphics card while it can be seen")
         .parity(&["L1"])
         .words("live animated moving video background"),
     f("wallpaper.library", Wallpaper, "Live wallpaper", "Your videos", "MP4, MOV, MKV, WebM, WMV or AVI. They stay where they are.").list().io(l!(live.videos)).parity(&["L2"]).words("add video file"),
@@ -1455,6 +1425,7 @@ pub static ALL: &[Feature] = &[
         .needs(&["wallpaper.video"]),
     f("wallpaper.fps", Wallpaper, "Live wallpaper", "Frames a second at most", "Never more than the video has. 30 costs less.")
         .choice(&[("30", "30"), ("60", "60")], "30")
+        .full(Def::P("60"))
         .io(n!(live.fps))
         .needs(&["wallpaper.video"])
         .words("fps frame rate smooth"),
@@ -1578,7 +1549,6 @@ pub static ALL: &[Feature] = &[
         .switch(true)
         .io(b!(tiles.on))
         .feature()
-        .cost(Cost::Low, "a pipe only you can open")
         .parity(&["D5"])
         .words("hyaloctl progress build script pipe"),
     f("tiles.done_seconds", Agents, "Live tiles", "Finished tiles stay", "How long a tile stays after it finished. A failed one stays until you have seen it.")
@@ -1642,14 +1612,18 @@ pub static ALL: &[Feature] = &[
         .parity(&["T20"])
         .words("switcher carousel"),
     // Performance.
-    f("general.tier", Performance, "How much it does", "Level", "Lite does the least and costs the least memory. Full does everything. Choosing one sets the other settings to fit it.")
+    f("general.tier", Performance, "How much it does", "Mode", "Lite does the least and costs the least memory. Full does everything. You see what a mode changes before it does.")
         .choice(&[("lite", "Lite"), ("balanced", "Balanced"), ("full", "Full")], "balanced")
         .io(e!(general.tier))
         .lite(Def::P("lite"))
         .full(Def::P("full"))
         .parity(&["E1"])
-        .words("performance memory battery"),
-    f("perf.resources", Performance, "Resources", "What it uses", "Memory, processor and network use of each part, live.").parity(&["E2"]).planned(),
+        .words("performance memory battery level mode"),
+    f("perf.lite_battery", Performance, "How much it does", "Use Lite on battery", "While the PC runs on its battery, everything that costs is lowered to Lite. Your settings stay as they are and come back with the charger.")
+        .switch(true)
+        .io(b!(general.lite_battery))
+        .words("laptop charger saver"),
+    f("perf.resources", Performance, "Resources", "What it uses", "Memory, processor and graphics use of Hyalo now, once a second while this page is open, and what each feature typically costs.").parity(&["E2"]).words("ram cpu gpu usage cost"),
     // Privacy.
     f(
         "look.hide_capture",
@@ -1705,23 +1679,14 @@ pub fn all_off(c: &mut Config) {
     c.repair();
 }
 
-/// Every setting as a level would have it. Lists, names and places are left as they are.
+/// Every setting as a mode has it at the first start: "Back to defaults". Choosing a mode is gentler, see
+/// [`crate::modes`]. Lists, names and places are left as they are.
 pub fn apply_tier(c: &mut Config, t: Tier) {
-    for f in ALL.iter().filter(|f| matches!(f.kind, Kind::Switch | Kind::Choice(_) | Kind::Slider { .. })) {
+    for f in ALL.iter().filter(|f| matches!(f.kind, Kind::Switch | Kind::Choice(_) | Kind::Slider { .. }) || matches!(f.kind, Kind::Many(..)) && f.def[0] != f.def[1]) {
         f.set(c, &f.default(t));
     }
     c.general.tier = t;
     c.repair();
-}
-
-/// The level to suggest at the first start: Lite with 8 GB of memory or less.
-pub fn suggested_tier(ram: u64) -> Tier {
-    // Windows reports a little less than what is built in.
-    if ram != 0 && ram <= 8 * 1024 * 1024 * 1024 + 512 * 1024 * 1024 {
-        Tier::Lite
-    } else {
-        Tier::Balanced
-    }
 }
 
 /// The ids whose values differ.
@@ -1777,16 +1742,6 @@ mod tests {
 
     use super::*;
     use std::collections::HashSet;
-
-    #[test]
-    fn small_pcs_are_offered_lite() {
-        const GB: u64 = 1024 * 1024 * 1024;
-        assert_eq!(suggested_tier(4 * GB), Tier::Lite);
-        assert_eq!(suggested_tier(8 * GB - 300 * 1024 * 1024), Tier::Lite);
-        assert_eq!(suggested_tier(16 * GB), Tier::Balanced);
-        // Not known: nothing special.
-        assert_eq!(suggested_tier(0), Tier::Balanced);
-    }
 
     #[test]
     fn ids_are_unique_and_texts_fit() {

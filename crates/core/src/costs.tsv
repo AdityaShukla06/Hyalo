@@ -1,0 +1,99 @@
+# machine	Intel(R) Core(TM) i7-14700HX, 16 GB, Intel(R) UHD Graphics, NVIDIA GeForce RTX 4060 Laptop GPU
+# date	2026-12-29
+# id, then memory in MB, processor in % of one core, graphics in %: at rest, and in use where that differs
+wallpaper.video	112	6.3	9
+extra.widgets8	2.4	0.18	0.1
+widgets.desktop	1.5	0.05	0
+home.notifications	0.4	0.16	0	1.7	0.16	0
+bar.island.clock	1.1	0.08	0
+alerts.in_pill	0.3	0.16	0	0.4	0.08	0
+home.media	0.5	0.13	0	4.6	1.38	0.6
+widgets.today	1.2	0.03	0
+widgets.visualizer	0.9	0.04	0	1.1	1.57	0
+look.marquee	0.6	0.05	0
+surface.wallpaper	0.9	0.03	0
+widgets.record	0.6	0.05	0
+widgets.stats	0.2	0.08	0.1
+look.visualizer	0.1	0.1	0	0.9	1.35	0
+surface.liquid	0.3	0.08	0
+bar.island.wallpaper	1.1	0	0
+widgets.clock	0	0.1	0
+bar.windows_only	0	0.1	0
+alerts.codes	0.2	0.08	0
+extra.stats	0	0.08	0	1.3	0.29	0.1
+surface.clear	0	0.08	0
+home.timer	0	0.08	0	0.1	0.26	0.2
+bar.song	0.8	0	0
+panels.phone	0	0.08	0
+widgets.analogue	0	0.08	0
+widgets.day_clock	0	0.08	0
+widgets.cover	0.4	0.03	0
+widgets.photo	0.4	0.03	0
+surface.black	0.1	0.05	0
+general.preview	0	0.05	0
+bar.island.screen_time	0	0.05	0
+home.todo	0	0.05	0	1.4	0.03	0
+bar.side_hides	0	0.05	0
+bar.timer	0	0.05	0
+widgets.screens	0	0.05	0
+bar.island.widgets	0	0.05	0
+bar.island.network	0	0.05	0
+bar.magnify	0.5	0	0
+widgets.currency	0.3	0	0
+extra.pet	0	0.03	0
+feeds.clipboard	0	0.03	0	1.1	0.13	0.1
+island.locks	0	0.03	0
+widgets.play_time	0	0.03	0
+bar.island.tray	0	0.03	0
+games.step_aside	0	0.03	0
+island.brightness	0	0.03	0
+alerts.shots	0	0.03	0
+bar.island.ai	0	0.03	0
+bar.island.lang	0	0.03	0
+search.files	0	0.03	0
+widgets.note	0.2	0	0
+ai.codex	0.2	0	0
+panels.files	0.1	0	0	1.4	0	0
+mic.call_timer	0	0.01	0
+island.song_title	0.1	0	0
+widgets.text	0.1	0	0
+bar.island.quick	0	0	0
+widgets.progress	0	0	0
+general.media_keys	0	0	0
+mic.mute	0	0	0
+general.clips_key	0	0	0
+widgets.air	0	0	0
+widgets.screen_time	0	0	0
+widgets.sun_moon	0	0	0
+agents.tab	0	0	0	1.3	0.16	0.1
+agents.finished	0	0	0	0	0	0
+agents.tiles	0	0	0
+ai.t3	0	0	0
+general.win_key	0	0	0
+general.alt_tab	0	0	0
+ai.warn	0	0	0
+alerts.agents	0	0	0	1.4	0.14	0.1
+widgets.ping	0	0	0
+island.downloads	0	0	0
+island.bluetooth	0	0	0
+island.battery_time	0	0	0
+bar.island.cpu	0	0	0
+bar.island.memory	0	0	0
+island.battery	0	0	0
+home.stash	0	0	0	1.2	0.03	0
+surface.frosted	0	0	0
+home.calendar	0	0	0	1.2	0.03	0
+island.autohide	0	0	0
+island.controls	0	0	0	1.5	0	0
+bar.island.disk	0	0	0
+widgets.todo	0	0	0
+widgets.weather	0	0	0
+widgets.countdown	0	0	0
+widgets.website	0	0	0
+widgets.calc	0	0	0
+widgets.focus	0	0	0
+bar.island.bell	0	0	0
+bar.battery_percent	0	0	0
+bar.previews	0	0	0
+bar.pour	0	0	0
+search.recent	0	0	0

@@ -186,8 +186,8 @@ This list says WHAT the app can do. Looks, texts, icons and artwork are our own.
 
 | id | function | start | default | status |
 |---|---|---|---|---|
-| E1 | Lite, Balanced, Full | new | | todo |
-| E2 | Resource page | new | | todo |
+| E1 | Lite, Balanced, Full | new | Balanced | done (general.tier, perf.lite_battery): the changes are shown first; "Custom, based on"; suggestion on the first start; twenty changes leave under 3 MB; unplugging a laptop waits for a live check |
+| E2 | Resource page | new | on | done (perf.resources): our processes now, typical cost by feature from docs/perf/features.md, what would help, a report to copy; the comparison with Task Manager waits for a live check |
 
 ## Left out by choice
 

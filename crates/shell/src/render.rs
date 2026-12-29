@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [scale=1.5] [down=400] [wall=picture.jpg] [accent=#rrggbb]`; `down` scrolls a long page; with an accent the
+/// `what out.png [light] [scale=1.5] [down=400] [mode=lite] [wall=picture.jpg] [accent=#rrggbb]`; `down` scrolls a long page; with an accent the
 /// picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -39,6 +39,14 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         DOWN.store(val("down").and_then(|s| s.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        // The question before a mode, on the performance page.
+        use smooth_core::config::Tier;
+        st.level = match val("mode") {
+            Some("lite") => Some(Tier::Lite),
+            Some("balanced") => Some(Tier::Balanced),
+            Some("full") => Some(Tier::Full),
+            _ => None,
+        };
         if let Some(t) = val("text").and_then(|t| t.parse().ok()) {
             st.cfg.access.text = t;
         }
@@ -1183,7 +1191,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false });
-    st.ram = 8 << 30;
+    st.pc = smooth_core::modes::Pc { ram: 8 << 30, gpu: smooth_core::modes::Gpu::Shared, battery: true };
+    let used = |mb: u64, cpu: f64, gpu: f32| os::own::Usage { pid: 0, memory: mb << 20, asked: 0, cpu_ms: cpu, over_ms: 1000.0, gpu };
+    st.usage = vec![(Proc::Shell, used(31, 4.0, 0.0)), (Proc::Wallpaper, used(112, 63.0, 9.0)), (Proc::Guard, used(1, 0.0, 0.0))];
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();

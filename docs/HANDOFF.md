@@ -1,18 +1,17 @@
-# Handoff: prompts 13, 14 and 15 are left
+# Handoff: prompts 14 and 15 are left
 
-Written 2026-12-27, at the end of prompt 12. The owner is away for a few days. A new Claude Code session picks up
-from here and works through prompts 13, 14 and 15, one session each.
+Written 2026-12-29, at the end of prompt 13. A new Claude Code session picks up from here and works through prompts 14
+and 15, one session each.
 
 ## How to start each session
 
 Paste this into a fresh session (`/clear` first), in the project folder `D:\project\WindowsCustomize\HYALO`:
 
 ```
-Read docs/HANDOFF.md, then read ..\prompts\13-performance-modes.md and prompts/PARITY.md, and do everything in prompt 13.
+Read docs/HANDOFF.md, then read ..\prompts\14-hardening.md and prompts/PARITY.md, and do everything in prompt 14.
 ```
 
-For later sessions, change `13-performance-modes.md` and `13` to `14-hardening.md` and `14`, then to
-`15-release-and-debrief.md` and `15`. If a session stops in the middle, it overwrites this file with where it
+For the last session, change `14-hardening.md` and `14` to `15-release-and-debrief.md` and `15`. If a session stops in the middle, it overwrites this file with where it
 stopped, and the next one is started with `Read docs/HANDOFF.md and continue the prompt it names.`
 
 **The prompt files are not in the repository.** They are one folder up, in `D:\project\WindowsCustomize\prompts\`
@@ -26,12 +25,11 @@ into the public repository.
 |---|---|
 | 01 to 11 | Finished and committed in earlier sessions. |
 | 12, tiles and agents | **Finished**, commits `2c10440` and `ca96062`, pushed to `main`. Rows D1 to D6 ticked. |
-| 13, performance modes | Next. Rows E1, E2. |
-| 14, hardening | After 13. No new features; fixes, privacy, test matrix, long run, code review. |
+| 13, performance modes | **Finished**, rows E1 and E2 ticked. |
+| 14, hardening | Next. No new features; fixes, privacy, test matrix, long run, code review. |
 | 15, release and debrief | Last. Prepares the release; publishes nothing itself. |
 
-`git status` was clean after the last push, apart from this file and `scripts/tiles/` (committed together with
-this file).
+`git status` was clean after the last push.
 
 ## Rules that are not in CLAUDE.md (from the owner, kept in Claude's memory)
 
@@ -77,7 +75,11 @@ this file).
   checks (no focus, no clipboard) and `HYALO_TOOLS_HOME=<folder in target>` so the agent buttons cannot reach
   the real tool files. Stop it with `hyalo.exe --quit` (same `HYALO_HOME`) or by ending the process.
 - Before each commit: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace`. At the end of prompt 12 all passed: 337 core tests, 10 garbage tests, 51 shell tests.
+  `cargo test --workspace`. At the end of prompt 13 all passed: 349 core tests, 10 garbage tests, 54 shell tests.
+- What a feature costs: `scripts\cost.ps1` (about 25 minutes; `-Seconds 10 -Repeat 1 -Only id,id -Dry` for a quick look), or one copy with
+  `hyalo --try --cost <id> [seconds]`. Also `mode.lite|balanced|full` (after twenty changes of mode) and `open.start|home|quick`,
+  `extra.open20` (after opening and closing panels). The copies are cloaked: nothing shows on the screen. Run it again after changes
+  that cost something; it rewrites `docs/perf/features.md` and `crates/core/src/costs.tsv`.
 - Drills: `HYALO_TEST=1 hyalo --try --drill <drop|switcher|pour|tiles|agents>`; results in
   `<HYALO_HOME>\drill.txt` and `drill\*.png`.
 - Idle measurement: `scripts\measure.ps1 -Seconds 60` on a release build, fresh `HYALO_HOME`, 15 s to settle;
@@ -109,23 +111,34 @@ Read `docs/DESIGN.md`, section "Live tiles and agents", and `docs/tiles.md`. In 
 - The T3 Code database is now looked at every 2 s only where T3 Code is installed (it used to be off by
   default; the default for agents in the island changed to on).
 
-## Numbers to start prompt 13 from
+## What prompt 13 built
 
-Release build, idle, 1080p, `--try`, 2026-12-27 (also in `docs/perf/baseline.md`):
+Read `docs/DESIGN.md`, section "Lite, Balanced, Full", and `docs/perf/log.md` (what was tried, what helped). In short:
+`core/modes.rs` (rules), `core/costs.rs` with `costs.tsv` (measured table), `platform/own.rs` (our own processes),
+`shell/cost.rs` (`--cost`), `shell/views/resources.rs` (the page). **Use `State::mine()` for the user's settings and
+`State::cfg` for what counts now**: they differ while Lite on battery is active.
 
-| Run | Private working set | Private bytes | CPU, share of one core |
+## Numbers to start prompt 14 from
+
+| Run (release, 60 s, 1080p, idle, 2026-12-29) | Private working set | Processor, share of one core | Target |
 |---|---|---|---|
-| Defaults (Balanced) | 23.8 MB | 34.7 MB | 3.07 % median |
-| Every new feature off | 18.5 MB | 30.1 MB | 0 |
+| Lite, fresh start | 19.9 MB | 0.16 % | 45 MB |
+| Balanced, fresh start | 20.0 MB | 0.23 % | 60 MB |
+| Full, fresh start, no video | 19.4 MB | 0.26 % | |
+| Full with a 1080p video | about 132 MB (sum: shell and 112 MB for the wallpaper process, measured apart) | about 6.6 % while it plays | 220 MB |
+| Lite / Balanced / Full after twenty changes of mode | 21.7 / 22.1 / 21.9 MB (+1.8 / +2.1 / +2.5) | | +3 MB |
+| Defaults, windows visible, very first start | 24.3 MB | 0 median, 1.6 % at most in a second | 60 MB |
+| Every new feature off | 20.0 MB | 0 median | 21.6 MB + 1 (fork baseline) |
+| After opening and closing panels ten times | 25.4 MB (+6.8) | | |
 
-- **Processor time at idle with the defaults is over the 1 % budget** (it has been since prompts 02-09; earlier
-  sessions traced it to the bar's live stats and other features on by default). Prompt 13 section 4 is the place
-  to fix it.
-- `hyaloctl` with Hyalo closed: push 8 ms, run adds 30 ms, hook 17 ms.
+What each feature costs: `docs/perf/features.md`.
 
 ## Open problems and untested parts
 
-From prompt 12 (also in its report):
+From prompt 13: see its section in `docs/ISSUES.md`. No charger was unplugged, no video was played on the real desktop, the page was
+not compared with Task Manager.
+
+From prompt 12:
 - How the tiles look in the live island was checked only in rendered pictures (the snapped-windows problem above).
 - A click on an agent found its window through the fallback (window in front when the session began); finding a
   Windows Terminal window through the agent's own processes is untested.
@@ -136,7 +149,7 @@ From prompt 12 (also in its report):
 
 PARITY rows from earlier prompts that are still `todo` or `partly` (prompt 14 section 0 deals with these):
 C1, A7, A9, A11, A12, I4, I8, I18, I21, I23, I24, I25, T4, T15 and T24, plus many rows marked "built, waits for
-a live check" (T2, T5-T8, T13, T14, T16-T19, T21, T23, P6, P8, P9, W1-W25). E1 and E2 belong to prompt 13.
+a live check" (T2, T5-T8, T13, T14, T16-T19, T21, T23, P6, P8, P9, W1-W25).
 I10 is impossible on this Windows build and says so.
 
 ## After each prompt

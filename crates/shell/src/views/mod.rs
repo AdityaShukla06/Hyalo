@@ -8,6 +8,7 @@ pub mod pet;
 pub mod phone;
 pub mod preview;
 pub mod quick;
+pub mod resources;
 pub mod settings;
 pub mod start;
 pub mod switcher;
@@ -54,6 +55,10 @@ pub mod topic {
     pub const LANG: u32 = 1 << 26;
     /// Live tiles and agents.
     pub const TILES: u32 = 1 << 27;
+    /// What our own processes use, for the resource page.
+    pub const USAGE: u32 = 1 << 28;
+    /// A number of the island's stats reads differently now; `STATS` is every measurement, for the charts.
+    pub const RINGS: u32 = 1 << 29;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -87,9 +92,15 @@ pub fn title(st: &State, w: &What) -> String {
 
 /// The topics of a view, knowing the state: a widget on the desktop only cares for what its kind shows.
 pub fn topics_for(st: &State, w: &What) -> u32 {
+    use smooth_core::config::Island as I;
     use smooth_core::widgets::Kind as K;
     use topic::*;
-    let What::Desk(id) = w else { return topics(w) };
+    let id = match w {
+        What::Desk(id) => id,
+        What::Island(I::Pill) if st.alone() && !st.cfg.island.stats.is_empty() => return topics(w) | RINGS,
+        What::Home if home::rings_shown(st) => return topics(w) | RINGS,
+        _ => return topics(w),
+    };
     let Some(c) = st.cfg.widgets.get(*id) else { return VIEW };
     VIEW | match c.kind {
         K::DayClock | K::Countdown | K::Progress | K::SunMoon => CLOCK,
@@ -143,6 +154,7 @@ pub fn topics(w: &What) -> u32 {
         What::Carried(_) => APPS | ICONS,
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
+        What::Settings(smooth_core::features::Page::Performance) => VIEW | EDIT | ICONS | UPDATE | USAGE | POWER,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE,
         What::Lyrics => MEDIA | VIEW | ICONS,
         What::Desk(_) => VIEW,
@@ -337,5 +349,17 @@ mod tests {
         assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
         assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);
         assert_eq!(change(&home, &key(&st, &What::Settings(Page::General))), Change::Page);
+    }
+    #[test]
+    fn the_island_is_painted_again_when_its_stats_read_differently() {
+        use smooth_core::config::{Config, Island, Stat};
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false };
+        let pill = What::Island(Island::Pill);
+        let mut c = Config::default();
+        c.island.alone = true;
+        c.island.stats = vec![Stat::Cpu];
+        assert!(topics_for(&State::new(c.clone(), look), &pill) & topic::RINGS != 0);
+        c.island.stats.clear();
+        assert!(topics_for(&State::new(c, look), &pill) & topic::RINGS == 0, "nothing measured, nothing painted");
     }
 }

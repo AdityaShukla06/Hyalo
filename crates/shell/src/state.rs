@@ -2,7 +2,7 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::Agent;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Config, Island, Tier};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -311,6 +311,12 @@ pub enum Act {
     Mark(Page, &'static str),
     /// Every feature off.
     AllOff,
+    /// Take this mode, after its changes were shown; `None` leaves everything as it is.
+    Level(Option<Tier>),
+    /// Not now: no Lite until the charger was in again; or have it after all.
+    LiteOnBattery(bool),
+    /// Copy a short report of what the program uses.
+    UsageReport,
     /// Every setting as Balanced has it.
     Defaults,
     Profile(Prof),
@@ -637,7 +643,16 @@ pub struct Gadgets {
 }
 
 pub struct State {
+    /// The settings that count now. While Lite has taken over on battery they are lower than the user's own: see `mine`.
     pub cfg: Config,
+    /// The user's own settings while `cfg` is lowered. Only these are saved.
+    pub own_cfg: Option<Box<Config>>,
+    /// Lite on battery.
+    pub saving: smooth_core::modes::Saving,
+    /// A mode was picked and its changes are shown, waiting for a yes.
+    pub level: Option<Tier>,
+    /// What our processes use, while the resource page is open.
+    pub usage: Vec<(Proc, os::own::Usage)>,
     pub look: os::util::SystemLook,
     /// The colours of the theme, for windows; glass uses `pals`.
     pub pal: Palette,
@@ -764,8 +779,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
-    /// Memory of this PC in bytes, for the first start to suggest a level.
-    pub ram: u64,
+    /// This PC, for the first start to suggest a mode.
+    pub pc: smooth_core::modes::Pc,
     /// Shortcuts whose keys Windows would not give us, because something else has them.
     pub taken: Vec<&'static str>,
     // The settings window.
@@ -806,7 +821,19 @@ pub fn part(w: &What) -> smooth_core::surface::Part {
     }
 }
 
+/// What one of our processes is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Proc {
+    Shell,
+    Wallpaper,
+    Guard,
+}
+
 impl State {
+    /// The settings as the user has them, whatever the battery lowers. What is shown, changed and saved is these.
+    pub fn mine(&self) -> &Config {
+        self.own_cfg.as_deref().unwrap_or(&self.cfg)
+    }
     /// The island is on its own, away from the bar.
     pub fn alone(&self) -> bool {
         self.cfg.island.alone
@@ -836,6 +863,10 @@ impl State {
             pal: Palette::new(true, accent, cfg.look.tint),
             pals: [Palette::new(true, accent, cfg.look.tint); 3],
             cfg,
+            own_cfg: None,
+            saving: Default::default(),
+            level: None,
+            usage: vec![],
             look,
             accent,
             now,
@@ -926,7 +957,7 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
-            ram: 0,
+            pc: Default::default(),
             taken: vec![],
             mark: None,
             preview: Preview::default(),

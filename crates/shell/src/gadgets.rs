@@ -129,6 +129,10 @@ impl App {
     }
     /// Ask an online source through the polite fetcher if it is due; returns when it is due next.
     fn ask(&mut self, key: &str, every: f64, now: f64, online: bool, job: impl FnOnce(crate::jobs::Link) + Send + 'static) -> Option<f64> {
+        // Measurements use made-up data and never go online.
+        if self.cost.is_some() {
+            return None;
+        }
         let p = self.st.gadgets.polite.entry(key.to_string()).or_default();
         if p.due(now, every, online) {
             p.start(now);

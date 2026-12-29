@@ -7,6 +7,7 @@ use smooth_core::config::{Config, Tier};
 use smooth_core::edit::TextBox;
 use smooth_core::features::{self as reg, Kind, Value};
 use smooth_core::i18n::tr;
+use smooth_core::modes;
 use smooth_core::profiles::{self, Refused};
 use smooth_core::shortcuts;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -21,7 +22,23 @@ impl App {
                     Value::Pick(s) if s == "full" => Tier::Full,
                     _ => Tier::Balanced,
                 };
-                self.wholesale(|c| reg::apply_tier(c, t));
+                // First what will change, then the change.
+                self.st.level = Some(t);
+            }
+            Act::Level(t) => {
+                self.st.level = None;
+                if let Some(t) = t {
+                    self.wholesale(|c| modes::choose(c, t));
+                }
+            }
+            Act::LiteOnBattery(yes) => {
+                self.st.saving.declined = !yes;
+                self.lite_on_battery(false);
+            }
+            Act::UsageReport => {
+                if self.copy(&crate::views::resources::report(&self.st)) {
+                    self.st.said = Some(tr("Copied. It has no names, paths or window titles in it.").into());
+                }
             }
             Act::Feature("general.autostart", Value::Bool(on)) => self.act_autostart(on),
             // Lyrics go online: asked once, before the first request.
@@ -96,7 +113,7 @@ impl App {
             Act::Restoring(yes) => {
                 if let Some((new, _)) = self.st.restoring.take().filter(|_| yes) {
                     // Whatever happens, the settings of before are not lost.
-                    let _ = self.st.cfg.save(&file("config.before-restore.toml"));
+                    let _ = self.st.mine().save(&file("config.before-restore.toml"));
                     self.wholesale(|c| *c = new);
                 }
             }
@@ -120,7 +137,7 @@ impl App {
 
     /// Change many settings at once, and offer to take it back.
     fn wholesale(&mut self, f: impl FnOnce(&mut Config)) {
-        let was = self.st.cfg.clone();
+        let was = self.st.mine().clone();
         let mut new = was.clone();
         f(&mut new);
         let n = profiles::count(&was, &new);
@@ -135,13 +152,14 @@ impl App {
         let name = self.st.draft(Field::Profile).trim().to_string();
         match p {
             Prof::Save if !name.is_empty() => {
-                self.st.profiles.save(&name, &self.st.cfg);
+                let own = self.st.mine().clone();
+                self.st.profiles.save(&name, &own);
                 self.st.drafts.insert(Field::Profile, TextBox::default());
                 self.st.said = Some(format!("{} “{name}”.", tr("Saved as")));
             }
             Prof::Save => {}
             Prof::Use(n) => {
-                if let Some(c) = self.st.profiles.using(&n, &self.st.cfg) {
+                if let Some(c) = self.st.profiles.using(&n, self.st.mine()) {
                     self.wholesale(|x| *x = c);
                 }
             }
@@ -163,7 +181,7 @@ impl App {
         let dir = std::env::var_os("USERPROFILE").map(|p| std::path::PathBuf::from(p).join("Documents")).filter(|p| p.is_dir()).unwrap_or_else(smooth_platform::util::data_dir);
         let day = smooth_core::date::Date::of(self.st.now);
         let path = dir.join(format!("{} settings {:04}-{:02}-{:02}.toml", smooth_core::APP, day.y, day.m, day.d));
-        let text = profiles::backup(&self.st.cfg, env!("CARGO_PKG_VERSION"));
+        let text = profiles::backup(self.st.mine(), env!("CARGO_PKG_VERSION"));
         match smooth_core::store::write_atomic(&path, text.as_bytes()) {
             Ok(()) => {
                 self.st.said = Some(format!("{} {}", tr("Saved to"), path.display()));
@@ -176,9 +194,9 @@ impl App {
     /// A copy was chosen: read it and ask.
     pub fn restore_from(&mut self, path: String) {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        match profiles::restore(&text, &self.st.cfg) {
+        match profiles::restore(&text, self.st.mine()) {
             Ok(c) => {
-                let n = profiles::count(&self.st.cfg, &c);
+                let n = profiles::count(self.st.mine(), &c);
                 self.st.restoring = Some((c, n));
             }
             Err(Refused::NotOurs) => self.st.said = Some(tr("This file is not a copy of these settings.").into()),

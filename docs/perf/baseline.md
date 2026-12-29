@@ -90,3 +90,20 @@ Release build, `--try`, a fresh `HYALO_HOME`, 60 s after 15 s to settle.
 - `hyaloctl` with Hyalo closed: `push` 8 ms, `run` adds 30 ms, `hook` 17 ms (medians of 40 and 20 runs).
 - 10,000 random lines over 20 connections (`--drill tiles`): the interface's timers came as on time as without
   them (median 10.2 ms late against 11.3 ms, Windows' timer steps), the board stayed at 20 tiles.
+
+## After prompt 13 (2026-12-29)
+
+The first four and the last row come from `hyalo --try --cost mode.*` and `extra.open20`, three copies each, cloaked, the middle of them;
+the two others from `scripts/measure.ps1` as above. Processor time at idle was 3.07 % after prompt 12: the cause was the
+notifications, not the live stats as noted above, see [log.md](log.md).
+
+| Run (release, 60 s, 1080p, idle, 2026-12-29) | Private working set | Processor, share of one core | Target |
+|---|---|---|---|
+| Lite, fresh start | 19.9 MB | 0.16 % | 45 MB |
+| Balanced, fresh start | 20.0 MB | 0.23 % | 60 MB |
+| Full, fresh start, no video | 19.4 MB | 0.26 % | |
+| Full with a 1080p video | about 132 MB (sum: shell and 112 MB for the wallpaper process, measured apart) | about 6.6 % while it plays | 220 MB |
+| Lite / Balanced / Full after twenty changes of mode | 21.7 / 22.1 / 21.9 MB (+1.8 / +2.1 / +2.5) | | +3 MB |
+| Defaults, windows visible, very first start | 24.3 MB | 0 median, 1.6 % at most in a second | 60 MB |
+| Every new feature off | 20.0 MB | 0 median | 21.6 MB + 1 (fork baseline) |
+| After opening and closing panels ten times | 25.4 MB (+6.8) | | |

@@ -600,6 +600,8 @@ pub struct WidgetsCfg {
     pub island: Vec<u32>,
     /// Kinds switched off: their copies wait and cost nothing.
     pub off: Vec<Kind>,
+    /// The copies on the desktop are shown; off, they wait where they are.
+    pub desktop: bool,
     /// Nothing on the desktop moves or changes size by accident.
     pub lock: bool,
     pub next: u32,
@@ -607,7 +609,7 @@ pub struct WidgetsCfg {
 impl Default for WidgetsCfg {
     /// The island card starts with today, as it had before there were widgets.
     fn default() -> Self {
-        WidgetsCfg { items: vec![Widget { id: 1, kind: Kind::Today, ..Default::default() }], island: vec![1], off: vec![], lock: false, next: 2 }
+        WidgetsCfg { items: vec![Widget { id: 1, kind: Kind::Today, ..Default::default() }], island: vec![1], off: vec![], desktop: true, lock: false, next: 2 }
     }
 }
 impl WidgetsCfg {
@@ -697,7 +699,7 @@ impl WidgetsCfg {
     }
     /// Is any copy on the desktop (of a screen that is there)?
     pub fn any_desk(&self, screens: &[&str]) -> bool {
-        self.items.iter().any(|c| self.allowed(c.kind) && c.desk.as_ref().is_some_and(|s| screens.contains(&s.screen.as_str())))
+        self.desktop && self.items.iter().any(|c| self.allowed(c.kind) && c.desk.as_ref().is_some_and(|s| screens.contains(&s.screen.as_str())))
     }
     pub fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();

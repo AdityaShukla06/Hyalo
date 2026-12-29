@@ -2,6 +2,7 @@
 mod acts;
 mod app;
 mod clips;
+mod cost;
 mod desk;
 mod drill;
 mod drop;
@@ -47,6 +48,7 @@ const HELP: &str = "hyalo [option]
   --probe-idle [off]  with --try: after a few seconds write what still runs to probe.txt and end;
                 with off, every feature is switched off first
   --drill <name>  with --try: do something on a timetable, measure it, write drill.txt and end (drop, switcher, pour)
+  --cost <feature> [seconds]  with --try: measure what one feature costs, unseen, add it to cost.txt and end
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
@@ -60,7 +62,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
-    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version" | "--hooks") || args.iter().any(|a| a == "--probe-idle") {
+    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version" | "--hooks" | "--costs") || args.iter().any(|a| a == "--probe-idle") {
         // A program without a console can still write to the one it was started from.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
@@ -74,7 +76,15 @@ fn main() {
     match first {
         "" | "--try" | "--settings" => {
             let drill = args.iter().position(|a| a == "--drill").and_then(|i| drill::Kind::parse(arg(i + 1)));
-            run(args.iter().any(|a| a == "--try"), args.iter().any(|a| a == "--settings"), if args.iter().any(|a| a == "--probe-idle") { 1 + args.iter().any(|a| a == "off") as u8 } else { 0 }, drill)
+            let cost =
+                args.iter().position(|a| a == "--cost").filter(|_| args.iter().any(|a| a == "--try")).map(|i| (&*Box::leak(arg(i + 1).to_string().into_boxed_str()), arg(i + 2).parse().unwrap_or(60)));
+            run(
+                args.iter().any(|a| a == "--try"),
+                args.iter().any(|a| a == "--settings"),
+                if args.iter().any(|a| a == "--probe-idle") { 1 + args.iter().any(|a| a == "off") as u8 } else { 0 },
+                drill,
+                cost,
+            )
         }
         "--render" => {
             if let Err(e) = render::run(&args[1..]) {
@@ -109,6 +119,8 @@ fn main() {
         "--claude-statusline" => install::claude_line(),
         // For checks on copies only: refuses unless HYALO_TOOLS_HOME points somewhere else than the real files.
         "--hooks" => tiles::check(arg(1), arg(2)),
+        // What `scripts/cost.ps1` measures.
+        "--costs" => cost::list(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {
@@ -118,7 +130,7 @@ fn main() {
     }
 }
 
-fn run(trial: bool, settings: bool, probe: u8, drill: Option<drill::Kind>) {
+fn run(trial: bool, settings: bool, probe: u8, drill: Option<drill::Kind>, cost: Option<(&'static str, u64)>) {
     let since = Instant::now();
     while !guard::alone() {
         // The other copy may be about to end. Then this one takes its place.
@@ -132,7 +144,8 @@ fn run(trial: bool, settings: bool, probe: u8, drill: Option<drill::Kind>) {
     let screens = var("HYALO_SCREEN").map_or(0, |s| s.split(',').filter_map(|n| n.trim().parse::<u32>().ok()).filter(|n| *n < 32).fold(0, |bits, n| bits | 1 << n));
     // A drill only beside the real taskbar.
     let drill = drill.filter(|_| trial);
-    let how = app::Run { trial, hands_off: var("HYALO_TEST").is_some() || probe > 0 || drill.is_some(), screens, probe, settings, drill };
+    let how = app::Run { trial, hands_off: var("HYALO_TEST").is_some() || probe > 0 || drill.is_some() || cost.is_some(), screens, probe, settings, drill, cost };
+    win::CLOAKED.store(cost.is_some(), std::sync::atomic::Ordering::Relaxed);
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);

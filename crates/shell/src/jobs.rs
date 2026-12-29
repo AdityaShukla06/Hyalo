@@ -50,6 +50,8 @@ pub enum Msg {
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    /// What our own processes use, for the resource page.
+    Usage(Vec<(crate::state::Proc, os::own::Usage)>),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
@@ -270,6 +272,34 @@ pub fn stats(link: &Link) -> Sender<Option<bool>> {
             }
             let now = s.sample();
             link.send(Msg::Stats(now, top.map(|m| s.top(6, m))));
+        }
+    });
+    tx
+}
+
+/// Looks at our own processes each time it is told to; ends with the last way to reach it. It is told the process of
+/// the live wallpaper, if there is one.
+pub fn usage(link: &Link) -> Sender<Option<u32>> {
+    use crate::state::Proc;
+    let (tx, rx) = channel::<Option<u32>>();
+    let link = link.clone();
+    thread("usage", move || {
+        let me = std::process::id();
+        let mut m = os::own::Meter::new();
+        let mut guards: Vec<u32> = vec![];
+        let mut n = 0;
+        while let Ok(live) = rx.recv() {
+            if n % 10 == 0 {
+                // What is left of our program file: not a copy with a window of its own, nor a helper of one.
+                let copies = crate::win::copies();
+                guards = os::own::family().into_iter().filter(|(p, from)| *p != me && Some(*p) != live && !copies.contains(p) && !copies.contains(from)).map(|(p, _)| p).collect();
+            }
+            n += 1;
+            let mut who = vec![(Proc::Shell, me)];
+            who.extend(live.map(|p| (Proc::Wallpaper, p)));
+            who.extend(guards.iter().map(|p| (Proc::Guard, *p)));
+            let u = m.read(&who.iter().map(|w| w.1).collect::<Vec<_>>());
+            link.send(Msg::Usage(u.into_iter().filter_map(|u| Some((who.iter().find(|w| w.1 == u.pid)?.0, u))).collect()));
         }
     });
     tx

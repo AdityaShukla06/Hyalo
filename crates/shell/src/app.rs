@@ -120,6 +120,11 @@ pub enum Tick {
     Exports,
     /// Five minutes without a request: the server for the phone stops.
     PhoneIdle,
+    /// Look at what our processes use, while the resource page is open.
+    Usage,
+    /// The next step of a measurement (`--cost`), and the made-up sound of it.
+    Cost,
+    CostBeat,
 }
 
 struct TrayMenu {
@@ -177,6 +182,8 @@ pub struct Services {
     /// The Recycle Bin, watched while its widget is on the bar (T19).
     pub bin: Option<os::bin::Watch>,
     pub stats: Option<Sender<Option<bool>>>,
+    /// Looks at our own processes while the resource page is open.
+    pub usage: Option<Sender<Option<u32>>>,
     pub clips: Option<Sender<jobs::Watch>>,
     pub loader: Loader,
 }
@@ -196,6 +203,8 @@ pub struct Run {
     pub settings: bool,
     /// `--drill`: an automatic check to run.
     pub drill: Option<crate::drill::Kind>,
+    /// `--cost`: a feature to measure, and for how many seconds.
+    pub cost: Option<(&'static str, u64)>,
 }
 
 pub struct App {
@@ -207,6 +216,8 @@ pub struct App {
     pub run: Run,
     /// The drill that runs, if any.
     pub drill: Option<crate::drill::Drill>,
+    /// The measurement that runs, if any.
+    pub cost: Option<crate::cost::Cost>,
     pub link: Link,
     rx: Receiver<Msg>,
     host: isize,
@@ -214,6 +225,8 @@ pub struct App {
     pub screens: Vec<Overlay>,
     pub shown: Shown,
     pub dirty: u32,
+    /// The island's stats as they read on the last measurement.
+    reads: [String; 4],
     timers: Vec<(Tick, Instant)>,
     pub unsaved: Unsaved,
     lister: wins::Lister,
@@ -421,9 +434,19 @@ impl App {
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
-        st.ram = util::total_memory();
+        st.pc = smooth_core::modes::Pc { ram: util::total_memory(), battery: st.battery.is_some(), ..Default::default() };
+        if !st.cfg.general.welcomed {
+            // Only the first start asks; it loads what knows the graphics cards.
+            st.pc.gpu = smooth_core::modes::gpu(os::own::graphics());
+        }
         // Windows keeps the truth about starting with it; the file follows.
         st.cfg.general.autostart = st.autostart;
+        // Started on battery: Lite from the first picture on.
+        st.saving = st.saving.step(st.cfg.general.lite_battery && run.cost.is_none(), st.battery.map(|b| b.plugged));
+        if st.saving.active {
+            let low = smooth_core::modes::on_battery(&st.cfg);
+            st.own_cfg = Some(Box::new(std::mem::replace(&mut st.cfg, low)));
+        }
         let to = Services {
             audio: audio::start(link.post(Msg::Sound)),
             media: None,
@@ -436,6 +459,7 @@ impl App {
             bluetooth: None,
             bin: None,
             stats: None,
+            usage: None,
             clips: None,
             loader: Loader::new(&link),
         };
@@ -446,6 +470,7 @@ impl App {
             styled: [smooth_core::surface::Backdrop::Plain; 3],
             run,
             drill: None,
+            cost: run.cost.map(|(what, seconds)| crate::cost::Cost::new(what, seconds)),
             link,
             rx,
             host,
@@ -453,6 +478,7 @@ impl App {
             screens: vec![],
             shown: Shown::default(),
             dirty: topic::ALL,
+            reads: Default::default(),
             timers: vec![],
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
@@ -545,12 +571,17 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
+        // Starting takes memory that nothing needs afterwards.
+        a.after(Tick::Trim, 15_000);
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.arrived();
         if run.probe > 0 {
             a.after(Tick::Probe, 4000);
+        }
+        if a.cost.is_some() {
+            a.cost_start();
         }
         if let Some(k) = run.drill {
             a.drill = Some(crate::drill::Drill::new(k));
@@ -736,6 +767,16 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        // The resource page reads our own processes once a second while it is open.
+        let page = self.window.as_ref().is_some_and(|w| w.page == smooth_core::features::Page::Performance);
+        if page != self.to.usage.is_some() {
+            self.to.usage = page.then(|| jobs::usage(&self.link));
+            self.st.usage.clear();
+            self.cancel(Tick::Usage);
+        }
+        if page && !self.waiting(Tick::Usage) {
+            self.after(Tick::Usage, if self.st.usage.is_empty() { 200 } else { 1000 });
+        }
         // The second hand: a running timer, or a song that is being looked at.
         let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -816,6 +857,15 @@ impl App {
                     let _ = s.send(top);
                 }
             }
+            Tick::Usage => {
+                let live = self.live.pid();
+                if let Some(s) = &self.to.usage {
+                    let _ = s.send(live);
+                    self.after(Tick::Usage, 1000);
+                }
+            }
+            Tick::Cost => self.cost_step(),
+            Tick::CostBeat => self.cost_beat(),
             Tick::Pill => {
                 let now = Instant::now();
                 let r = self.st.rules();
@@ -964,6 +1014,8 @@ impl App {
                     if self.window.is_none() {
                         self.gfx.shared.forget();
                     }
+                    // Pictures are painted already; Start alone leaves hundreds of icons behind.
+                    self.st.icons.borrow().values().flatten().for_each(|b| b.unload());
                     self.gfx.trim();
                     util::give_back();
                 }
@@ -1219,6 +1271,8 @@ impl App {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
             }
+            // A measurement has music of its own.
+            Msg::Track(_) if self.cost.is_some() => {}
             Msg::Track(t) => {
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
@@ -1366,6 +1420,17 @@ impl App {
                     st.top = t;
                 }
                 self.dirty |= topic::STATS;
+                // The island shows numbers, not charts: it is painted again only when one of them reads differently.
+                use smooth_core::config::Stat;
+                let reads = [Stat::Cpu, Stat::Memory, Stat::Disk, Stat::Network].map(|s| crate::views::bar::stat(st, s).1);
+                if reads != self.reads {
+                    self.reads = reads;
+                    self.dirty |= topic::RINGS;
+                }
+            }
+            Msg::Usage(u) => {
+                st.usage = u;
+                self.dirty |= topic::USAGE;
             }
             Msg::Copied(c) => self.copied(c),
             Msg::Followers(n) => {
@@ -1987,6 +2052,10 @@ impl App {
                 covered.push(s.m.id);
             }
         }
+        if self.cost.is_some() {
+            // What else is on this screen has no say in a measurement.
+            covered.clear();
+        }
         let game = self.st.cfg.games.step_aside && !covered.is_empty() && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
             let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
@@ -2194,6 +2263,7 @@ impl App {
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
+        self.lite_on_battery(true);
         self.live_update();
         self.restyle_if_needed();
     }
@@ -2451,14 +2521,17 @@ impl App {
             What::Settings(p) => {
                 let key = p.key().to_string();
                 if self.st.cfg.general.last_page != key {
+                    if let Some(own) = &mut self.st.own_cfg {
+                        own.general.last_page = key.clone();
+                    }
                     self.st.cfg.general.last_page = key;
                     self.unsaved.config = true;
                     self.after(Tick::Save, 2000);
                 }
-                (self.st.recording, self.st.restoring) = (None, None);
-                let c = &self.st.cfg;
-                for (f, t) in [(Field::Name, &c.general.name), (Field::Font, &c.look.font), (Field::Github, &c.feeds.github)] {
-                    self.st.drafts.insert(f, TextBox::new(t));
+                (self.st.recording, self.st.restoring, self.st.level) = (None, None, None);
+                let c = self.st.mine();
+                for (f, t) in [(Field::Name, c.general.name.clone()), (Field::Font, c.look.font.clone()), (Field::Github, c.feeds.github.clone())] {
+                    self.st.drafts.insert(f, TextBox::new(&t));
                 }
                 self.st.autostart = crate::install::autostart();
                 self.st.claude_ready = crate::install::claude_ready();
@@ -2933,16 +3006,53 @@ impl App {
 
     /// Change the settings and do whatever follows from the change.
     pub fn set(&mut self, f: impl FnOnce(&mut Config)) {
+        let mut own = self.st.mine().clone();
+        f(&mut own);
+        own.repair();
+        // A YouTube key typed in is kept only encrypted (T19).
+        if !own.bar.youtube_key_new.is_empty() {
+            own.bar.youtube_key = os::secret::seal(&std::mem::take(&mut own.bar.youtube_key_new));
+        }
+        self.adopt(own);
+    }
+    /// Lite takes over on battery and gives back with the charger (`modes::Saving`).
+    pub fn lite_on_battery(&mut self, tell: bool) {
+        let s = self.st.saving.step(self.st.mine().general.lite_battery && self.cost.is_none(), self.st.battery.map(|b| b.plugged));
+        let was = std::mem::replace(&mut self.st.saving, s);
+        if was != s {
+            self.dirty |= topic::VIEW;
+        }
+        if was.active != s.active {
+            let own = self.st.mine().clone();
+            // Nothing to lower, nothing to say.
+            let lowers = smooth_core::modes::on_battery(&own) != own;
+            self.adopt(own);
+            if tell && s.active && lowers {
+                self.say(tr("Lite on battery"), tr("Hyalo saves power until the charger is back. Settings › Performance can switch it off."));
+            }
+        }
+    }
+    /// Take these as the user's settings, lowered while the battery asks for it, and do what the change asks for.
+    fn adopt(&mut self, own: Config) {
+        if own != *self.st.mine() {
+            self.unsaved.config = true;
+            self.after(Tick::Save, 400);
+            self.dirty |= topic::VIEW;
+        }
         let was = self.st.cfg.clone();
-        f(&mut self.st.cfg);
-        self.st.cfg.repair();
+        if self.st.saving.active {
+            self.st.cfg = smooth_core::modes::on_battery(&own);
+            self.st.own_cfg = Some(Box::new(own));
+        } else {
+            (self.st.cfg, self.st.own_cfg) = (own, None);
+        }
         let now = self.st.cfg.clone();
         if was == now {
             return;
         }
-        self.unsaved.config = true;
+        // What was switched off leaves memory behind that nobody needs.
+        self.later(Tick::Trim, 5000);
         self.unsaved.history |= was.notices.keep_history != now.notices.keep_history;
-        self.after(Tick::Save, 400);
         if was.look != now.look || was.access != now.access {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
@@ -2957,15 +3067,7 @@ impl App {
             }
             self.after(Tick::Restyle, 25);
         }
-        // A YouTube key typed in is kept only encrypted (T19).
-        if !self.st.cfg.bar.youtube_key_new.is_empty() {
-            let plain = std::mem::take(&mut self.st.cfg.bar.youtube_key_new);
-            self.st.cfg.bar.youtube_key = os::secret::seal(&plain);
-            self.st.barw.asked = None;
-            self.unsaved.config = true;
-            self.after(Tick::Save, 500);
-        }
-        if (&was.bar.youtube, &was.feeds.github) != (&now.bar.youtube, &now.feeds.github) {
+        if (&was.bar.youtube, &was.bar.youtube_key, &was.feeds.github) != (&now.bar.youtube, &now.bar.youtube_key, &now.feeds.github) {
             self.st.barw.asked = None;
         }
         let only = |c: &Config| smooth_core::features::effective(c, "bar.windows_only");
@@ -3280,7 +3382,7 @@ impl App {
         let st = &self.st;
         let mut ok = true;
         if u.config {
-            ok &= st.cfg.save(&file("config.toml")).is_ok();
+            ok &= st.mine().save(&file("config.toml")).is_ok();
         }
         if u.todos {
             ok &= store::save(&file("todos.json"), &st.todos).is_ok();

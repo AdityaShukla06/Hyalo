@@ -38,7 +38,6 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - T13: the switches for quick settings, clock and notifications on the bar come with prompt 09; song and timer work.
 - Tab shortcuts are Ctrl+1 to Ctrl+8 and Ctrl+Tab while the card has the keyboard (opened by a click); a card opened by pointing has no keyboard.
 - The open size (A6) gives the card more room; text stays the same size, it is not a zoom.
-- Idle CPU read 1.5 % of one core in every layout while VS Code was busy next to it; one quiet stretch read 0 %. Measure again on a quiet desktop.
 
 
 ## Prompt 06 (notices, live activities, notifications)
@@ -63,10 +62,6 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - Lyrics come from LRCLIB only. A song it does not have shows no lyrics; there is no second source.
 - The microphone key uses the same mute Windows shows in its sound settings, so a mute stays after Hyalo ends, until it is undone there or by the key.
 - Restoring the taskbar could leave it at its hiding place, a line at the screen edge, with hiding switched off. Restore now looks at where the bar is and puts it back. That was only checked when nothing needed restoring.
-- Idle, Balanced, `--try`, nothing playing (2 min): 24.4 MB private working set (baseline 21.6 MB), processor 3.0 % of one core (baseline 1.55 %).
-  The build at the end of prompt 06 reads about 2.5 %, so most of the rise came before this prompt.
-  The main loop wakes about 18 times in 10 s and works about 1 ms of that. Nearly all the time is spent on one system worker thread
-  started from shcore.dll during launch, next to the software renderer (WARP). Which call starts it is not found yet: a job for the optimisation prompt.
 - Not measured: five minutes of music with the card closed, and the memory covers add. Nothing was playing on this PC.
 - **Check by hand:**
   - lyric timing in your player and in the browser;
@@ -87,7 +82,7 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 
 ## Prompt 09 (the taskbar, part by part)
 - Measured with `--try`, idle, release: the default bar 19.5 MB private working set (baseline 21.6 MB); with the song,
-  a GIF and the Recycle Bin on the bar 22.9 MB. Idle CPU stays near 1.6 % of one core, as in the baseline.
+  a GIF and the Recycle Bin on the bar 22.9 MB.
 - Kill test passed: the Windows taskbar was back 0.9 s after `taskkill /F`, 0.6 s with only the Windows taskbar hidden.
 - Untested: two screens (T4, T5, opening on the asking screen), two keyboard languages (T17), tray drag and blinking
   icons in daily use (T21), the choice on click with several windows (T14), autohide, the "reaching" choice and the
@@ -99,3 +94,12 @@ Things left from earlier prompts, to be resolved later. Tick a line off by delet
 - **Check by hand:** a day with the bar; every part off and on; a second keyboard language with Win+Space; Win+0 and
   Win+N; drag a tray icon onto the bar and back; click an app with several windows.
 
+
+## Prompt 13 (Lite, Balanced, Full, resource page)
+- **Check by hand:** the resource page next to Task Manager; unplug the laptop (Lite takes over and says so), plug it in again; an hour in Lite.
+- Lite on battery was only tested as logic (`modes::Saving`, `modes::on_battery`): no charger was unplugged.
+- Full with a live wallpaper is a sum of two measurements (shell, and the wallpaper process from docs/wallpaper.md), not one run: a
+  video was not played on the real desktop.
+- Liquid glass is drawn as frosted glass until its own process exists, so its cost is that of frosted glass.
+- What the compositor (dwm) needs for blur and movement is not measured.
+- After Start was opened once, about 7 MB stay (docs/perf/log.md).

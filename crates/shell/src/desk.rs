@@ -334,7 +334,7 @@ impl App {
     pub fn desk_look(&mut self) {
         let visible = self.visible;
         // For measuring: paint as if nothing covered the desktop (`HYALO_DESK_SEEN=1`).
-        let front = self.st.gadgets.desktop_front || self.st.gadgets.arranging || std::env::var_os("HYALO_DESK_SEEN").is_some();
+        let front = self.st.gadgets.desktop_front || self.st.gadgets.arranging || std::env::var_os("HYALO_DESK_SEEN").is_some() || self.cost.is_some();
         let mut changed = false;
         for d in &mut self.desks {
             let top = self.st.wins.iter().find(|w| w.monitor == d.m.id && !w.minimized);

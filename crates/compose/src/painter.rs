@@ -257,6 +257,11 @@ pub struct Bitmap {
 }
 
 impl Bitmap {
+    /// Let go of the copy the device draws from; the next time it is drawn it is made again. On the software device
+    /// that copy is memory of ours, as large as the pixels.
+    pub fn unload(&self) {
+        *self.gpu.borrow_mut() = None;
+    }
     pub fn new(w: u32, h: u32, bgra: Vec<u8>) -> Rc<Bitmap> {
         assert_eq!(bgra.len(), (w * h * 4) as usize);
         Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
