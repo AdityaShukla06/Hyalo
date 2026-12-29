@@ -60,10 +60,12 @@ replaced the Windows taskbar, with the owner's yes.
 |---|---|---|---|---|---|---|
 | Two hours, old heap | 11,700 | none | 44.0 → 49.9 MB, **5.8 MB more: failed** (limit 5) | 854 → 861 | 38 → 39 | 49 → 49 |
 | 25 minutes at ten times the pace, new heap | 10,800 | none | 34.7 → 37.7 MB, 3.0 MB more: passed | 866 → 874 | 44 → 47 | 49 → 49 |
-| Two hours, new heap | | not run yet | | | |
+| Two hours, new heap | 11,500 | none | 32.8 → 39.2 MB, **6.3 MB more: failed** (limit 5) | 839 → 857 | 39 → 39 | 49 → 49 |
 
-The 5.8 MB were not a leak: the bytes in use stay flat, freed memory left holes the old heap could not give back ([log.md](perf/log.md)).
-Curves: [old heap](perf/soak-old-heap.svg).
+**Open.** The new heap lowers the level but does not stop the growth. At rest, with everything closed and the default settings, the shell of the
+second two-hour run held 55 MB private bytes in the first twenty minutes and 63 MB in the last twenty. About 5 MB of that is memory the heap keeps, about 3 MB
+lies outside the heap. The bytes in use went from 22.6 to 24.9 MB, with swings from 20 to 28 MB between rests, so a small leak is not ruled out.
+Curves: [old heap](perf/soak-old-heap.svg), [new heap](perf/soak.svg).
 
 ## Requests to the network
 

@@ -18,7 +18,7 @@ Read docs/HANDOFF.md, then read ..\prompts\15-release-and-debrief.md and prompts
 | Prompt | State |
 |---|---|
 | 01 to 13 | Finished. |
-| 14, hardening | Finished; what only the owner can try is listed below. |
+| 14, hardening | Done except one gate: memory after two hours is 6.3 MB higher, the limit is 5 (`docs/test-matrix.md`, "Two hours of use"). What only the owner can try is listed below. |
 | 15, release and debrief | Next and last. Prepares the release; publishes nothing itself. |
 
 - What was tried: `docs/test-matrix.md`. What is open: `docs/known-issues.md`. What came from Smooth: `docs/upstream.md`.
