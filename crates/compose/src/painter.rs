@@ -343,6 +343,7 @@ impl<'a> Painter<'a> {
     /// A straight line with round ends.
     pub fn stroke_line(&self, a: (f32, f32), b: (f32, f32), width: f32, col: Color) {
         if let Some(br) = self.brush(col) {
+            // SAFETY: the target and the brush live as long as `self`.
             unsafe { self.dc.DrawLine(v2(a.0, a.1), v2(b.0, b.1), &br, width, &self.gfx.shared.round) }
         }
     }
@@ -354,6 +355,7 @@ impl<'a> Painter<'a> {
         let k = -(age * std::f32::consts::TAU).cos();
         let top = v2(x, y - radius);
         let bottom = v2(x, y + radius);
+        // SAFETY: the sink is open while the closure runs.
         let g = self.path(|s| unsafe {
             s.BeginFigure(top, D2D1_FIGURE_BEGIN_FILLED);
             // The lit limb: the right half while it waxes, the left while it wanes.
@@ -372,6 +374,7 @@ impl<'a> Painter<'a> {
             s.EndFigure(D2D1_FIGURE_END_CLOSED);
         });
         if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            // SAFETY: geometry and brush were just made and live across the call.
             unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
@@ -391,6 +394,7 @@ impl<'a> Painter<'a> {
     }
     /// A four-cornered shape, filled from top to bottom with `stops` and edged with a thin line.
     pub fn quad(&self, pts: [(f32, f32); 4], stops: &[(f32, Color)], edge: Color) {
+        // SAFETY: the sink is open while the closure runs.
         let g = self.path(|s| unsafe {
             s.BeginFigure(v2(pts[0].0, pts[0].1), D2D1_FIGURE_BEGIN_FILLED);
             for p in &pts[1..] {
@@ -400,9 +404,11 @@ impl<'a> Painter<'a> {
         });
         let (top, bottom) = pts.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
         if let (Some(g), Some(b)) = (&g, self.gradient(stops, (0.0, top), (0.0, bottom))) {
+            // SAFETY: geometry and brush live across the call.
             unsafe { self.dc.FillGeometry(g, &b, None) }
         }
         if let (Some(g), Some(b)) = (&g, self.brush(edge)) {
+            // SAFETY: geometry and brush live across the call.
             unsafe { self.dc.DrawGeometry(g, &b, 1.0, None) }
         }
     }
@@ -444,6 +450,7 @@ impl<'a> Painter<'a> {
         let (sx, sy) = (corner.0 as u8 as f32, corner.1 as u8 as f32);
         let at = |u: f32, w: f32| v2(x + u * c, y + w * c);
         let sweep = if corner.0 != corner.1 { D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE } else { D2D1_SWEEP_DIRECTION_CLOCKWISE };
+        // SAFETY: the sink is open while the closure runs.
         let g = self.path(|s| unsafe {
             s.BeginFigure(at(sx, sy), D2D1_FIGURE_BEGIN_FILLED);
             s.AddLine(at(sx, 1.0 - sy));
@@ -451,6 +458,7 @@ impl<'a> Painter<'a> {
             s.EndFigure(D2D1_FIGURE_END_CLOSED);
         });
         if let (Some(g), Some(b)) = (g, self.brush(col)) {
+            // SAFETY: geometry and brush were just made and live across the call.
             unsafe { self.dc.FillGeometry(&g, &b, None) }
         }
     }
@@ -637,6 +645,7 @@ impl<'a> Painter<'a> {
         p.seen = rect(s.x / k, s.y / k, s.w / k, s.h / k);
         draw(&mut p);
         drop(p);
+        // SAFETY: the matrix is ours and only read.
         unsafe { self.dc.SetTransform(&self.base) }
     }
     pub fn clip(&mut self, a: Rect) {

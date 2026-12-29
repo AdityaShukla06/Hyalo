@@ -124,6 +124,7 @@ const QUERY: u32 = 0x23_0498;
 const SET: u32 = 0x23_049C;
 fn ac_plugged() -> Option<bool> {
     let mut s = SYSTEM_POWER_STATUS::default();
+    // SAFETY: fills the structure it is given.
     unsafe { GetSystemPowerStatus(&mut s).ok()? };
     match s.ACLineStatus {
         0 => Some(false),

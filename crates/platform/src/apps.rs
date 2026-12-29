@@ -225,6 +225,7 @@ fn behind(id: &str) -> (String, String) {
     let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return Default::default() };
     // Windows fills in `%windir%` and the like for a shortcut, but not for a program.
     let mut args = vec![0u16; 32_768];
+    // SAFETY: writes at most the length of `args`, which it is given.
     unsafe { ExpandEnvironmentStringsW(&HSTRING::from(prop(&i, &PKEY_Link_Arguments)), Some(&mut args)) };
     (prop(&i, &PKEY_Link_TargetParsingPath), crate::util::text(&args))
 }
@@ -569,6 +570,7 @@ mod tests {
     }
     #[test]
     fn a_shortcut_keeps_its_arguments() {
+        // SAFETY: only sets up COM for this thread.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let windows = std::env::var("SystemRoot").unwrap();
         let at = std::env::temp_dir().join(format!("smooth-arguments-{}.lnk", std::process::id()));

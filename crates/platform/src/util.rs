@@ -457,10 +457,12 @@ pub mod session {
     /// are off.
     fn modern_standby() -> bool {
         let mut can = SYSTEM_POWER_CAPABILITIES::default();
+        // SAFETY: fills the structure it is given.
         unsafe { GetPwrCapabilities(&mut can) && can.AoAc && !can.SystemS3 }
     }
     pub fn sleep() {
         let _ = allow();
+        // SAFETY: the window is made, asked and closed on this one thread.
         std::thread::spawn(|| unsafe {
             if !modern_standby() {
                 SetSuspendState(false, false, false);

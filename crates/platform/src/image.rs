@@ -138,6 +138,7 @@ pub fn decode(bytes: &[u8], max: u32) -> Result<Pixels> {
     }
 }
 pub fn save_png(path: &std::path::Path, p: &Pixels) -> Result<()> {
+    // SAFETY: the stream and the picture live across the calls.
     unsafe {
         let s = wic()?.CreateStream()?;
         s.InitializeFromFilename(&HSTRING::from(path.as_os_str()), GENERIC_WRITE.0)?;

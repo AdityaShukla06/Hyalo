@@ -300,6 +300,7 @@ mod tests {
             b[0] = 20;
             b[16] = 1;
             b.extend(paths.iter().flat_map(|p| p.encode_utf16().chain([0])).chain([0]).flat_map(u16::to_le_bytes));
+            // SAFETY: the block has the size of what is copied into it and is freed after its last use.
             unsafe {
                 let g = GlobalAlloc(GMEM_FIXED, b.len()).unwrap();
                 std::ptr::copy_nonoverlapping(b.as_ptr(), g.0 as *mut u8, b.len());

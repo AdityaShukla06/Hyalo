@@ -160,6 +160,7 @@ pub fn menu_of(process: u32, known: impl Fn(isize) -> bool) -> bool {
     if process == 0 || pid(hwnd(h)) != process {
         return false;
     }
+    // SAFETY: the structure has its size set and is filled by the call; the rest asks about handles.
     unsafe {
         // An ordinary menu belongs to a window that stays hidden, others are a window themselves.
         let mut i = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
@@ -174,10 +175,12 @@ pub fn root_owner(h: isize) -> isize {
 /// Every top-level window, seen or not.
 pub fn all() -> Vec<HWND> {
     unsafe extern "system" fn add(h: HWND, l: LPARAM) -> BOOL {
+        // SAFETY: `l` is the list handed to EnumWindows just below, which outlives the call.
         unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
         true.into()
     }
     let mut all: Vec<HWND> = Vec::with_capacity(256);
+    // SAFETY: the list outlives the call, and only `add` touches it meanwhile.
     unsafe {
         let _ = EnumWindows(Some(add), LPARAM(&mut all as *mut _ as isize));
     }
@@ -192,6 +195,7 @@ pub fn exists(h: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(h))).as_bool() }
 }
 pub fn minimized(h: isize) -> bool {
+    // SAFETY: asks about a handle; any number may be asked about.
     unsafe { IsIconic(hwnd(h)).as_bool() }
 }
 pub fn activate(h: isize) {

@@ -306,6 +306,7 @@ const START_TASKBAR: u32 = 0x574;
 fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(h) = explorer() else { return LRESULT(0) };
     if m == START_TASKBAR {
+        // SAFETY: only plain numbers are posted; a window that is gone is an error and nothing more.
         let _ = unsafe { PostMessageW(Some(h), m, w, l) };
         return LRESULT(0);
     }
@@ -342,6 +343,7 @@ const LOOK: usize = 3;
 fn owners() -> Vec<isize> {
     let mut all = crate::wins::all();
     let mut last = None;
+    // SAFETY: looks up windows by handle; one that is gone ends the search.
     while let Ok(h) = unsafe { FindWindowExW(Some(HWND_MESSAGE), last, None, None) } {
         all.push(h);
         last = Some(h);
