@@ -710,11 +710,27 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
-    /// Persistent notification icon identities, in the order they were pinned.
+    /// Persistent notification icon identities, in the order they were pinned: `guid:…`, or what `tray_key` says.
     pub tray_pins: Vec<String>,
     /// The song and the timer as parts of the bar (T13). Off while the island is on its own; the island shows them.
     pub song: bool,
     pub timer: bool,
+}
+
+/// How a tray icon without a GUID is remembered: by its owner, such as `app:chat`, and the number it has there. Some
+/// programs take the handle of a window or an address in memory for that number, and have another one after every start.
+/// Nobody counts that far, so a large number is left out.
+pub fn tray_key(owner: &str, number: u32) -> String {
+    if number > 0xFFFF {
+        format!("{owner}:any")
+    } else {
+        format!("{owner}:{number}")
+    }
+}
+/// The same for one that was written down with such a number.
+fn lasting(key: &str) -> String {
+    let named = !key.starts_with("guid:");
+    key.rsplit_once(':').filter(|_| named).and_then(|(owner, n)| Some(tray_key(owner, n.parse().ok()?))).unwrap_or_else(|| key.into())
 }
 
 impl Bar {
@@ -1163,6 +1179,8 @@ impl Config {
         for must in [Island::Pill, Island::Apps] {
             crate::taskbar::put(&mut self.bar.order, must);
         }
+        let mut seen = std::collections::HashSet::new();
+        self.bar.tray_pins = self.bar.tray_pins.iter().map(|k| lasting(k)).filter(|k| seen.insert(k.clone())).collect();
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         let fit = |v: f32, lo: f32, hi: f32, d: f32| if v.is_finite() { v.clamp(lo, hi) } else { d };
         self.bar.grow = fit(self.bar.grow, 100.0, 200.0, 140.0).round();
@@ -1253,6 +1271,16 @@ mod tests {
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
+    #[test]
+    fn a_tray_icon_is_known_again_after_a_restart() {
+        assert_eq!(tray_key("app:chat", 1), "app:chat:1");
+        assert_eq!(tray_key("app:chat", 0xFFFF), "app:chat:65535");
+        assert_eq!(tray_key("app:synth", 0x000A_04D2), tray_key("app:synth", 0x0021_0B3C), "the handle of a window");
+        // What earlier versions have written down, with a number for every start.
+        let c = Config::parse("[bar]\ntray_pins = [\"app:synth:656594\", \"app:chat:1\", \"guid:00000000000000000000000000656594\", \"app:synth:2165564\"]\n");
+        assert_eq!(c.bar.tray_pins, ["app:synth:any", "app:chat:1", "guid:00000000000000000000000000656594"]);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
     #[test]
     fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
         let mut c = Config::parse("[island]\nlayout = 2\n[bar]\norder = [\"status\", \"pill\", \"apps\"]");
