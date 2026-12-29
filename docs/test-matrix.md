@@ -1,7 +1,8 @@
 # Test matrix
 
 What was tried to break Hyalo for prompt 14, on 2026-12-29. Windows 11 build 26300, one screen of 1920×1080 at 100 %, see
-[machine.md](perf/machine.md). Everything ran as a trial copy (`--try`, own data folder) and mostly unseen.
+[machine.md](perf/machine.md). Everything ran as a trial copy (`--try`, own data folder) and mostly unseen, except where it says "real desktop": there Hyalo
+replaced the Windows taskbar, with the owner's yes.
 
 **passed**: tried in the running program. **logic only**: the deciding code has tests, the real thing was not tried.
 **not tested**: needs a second screen, a sign-out, a restart of Explorer, the real taskbar or wallpaper, or ears and hands.
@@ -10,12 +11,14 @@ What was tried to break Hyalo for prompt 14, on 2026-12-29. Windows 11 build 263
 
 | What | Result | How, and what was found |
 |---|---|---|
-| Shell killed while the Windows taskbar is hidden | passed in prompt 09, not again | Taskbar back after 0.6 to 0.9 s. **With a video playing: not tested** |
+| Shell killed while the Windows taskbar is hidden and a video plays | passed, real desktop | `taskkill /F`: taskbar back after 0.2 s, video process gone after 1.3 s, taskbar state, work area, scale and wallpaper setting as before, nothing left running |
+| Still picture of the video as the Windows wallpaper, and back | not tested | The option to write the wallpaper setting was blocked for these tests |
+| Explorer ended with `taskkill /F` while Hyalo replaces it and plays a video | passed with a fault, fixed | Hyalo stayed alive, hid the new taskbar and put the video under the new icons. Windows did not start Explorer again by itself within 25 s, so it was started by hand; why is not known. Found: while Explorer starts, its taskbar showed up again for moments, up to 9.6 s after it came: shown twice within 50 ms, it stayed for 0.3 s. Now 0.05 s at most, measured by showing it 20 times; not tried with a second real restart |
 | Graphics device lost, wallpaper process | logic only | It now notices and ends, the shell starts it again, at most three times in ten minutes. Before, it went on drawing nothing |
 | Graphics device lost, shell | logic only | The shell paints with the software device and makes a new one when it is lost |
 | Sleep, wake, lock, unlock, other user, remote desktop | messages passed, real thing not tested | `scripts/events.py` says to a trial copy what Windows says, hundreds of times while it is used. No crash, slowest answer 370 ms |
-| Screens added, removed, turned, scaled | messages passed, real thing not tested | As above; which screen gets the bar, the island and the widgets is tested as logic |
-| 125, 150, 200 % scale | pictures only | Views painted at these scales; a real change of scale was not made |
+| Screens added, removed, turned | messages passed, real thing not tested | `scripts/events.py`; which screen gets the bar, the island and the widgets is tested as logic |
+| Scale changed to 125 %, 150 % and back while running | passed, real desktop | Bar, island and the kept strip follow within 5 s; pictures looked at. 200 %: pictures only |
 | Settings file: missing, empty, random bytes, zeros, cut, wrong types, silly numbers, 5 MB, a folder in its place, BOM, read-only | passed | `scripts/odd-starts.py`, 12 of 12 |
 | Settings file from a newer version | passed | Unknown settings are ignored; the file is first copied to `config.newer.toml` |
 | Disk full | not tested | Files are written beside the old one and swapped at the end, so the old one stays if writing fails. Read-only passed |

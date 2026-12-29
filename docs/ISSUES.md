@@ -9,7 +9,6 @@ The open faults with how likely and how bad they are: [known-issues.md](known-is
 
 ## Prompt 03 (live wallpaper)
 - Untested on the real desktop: setting the still picture as the Windows wallpaper, writing wallpaper-before.json, and restoring it (switch off, `--restore`, uninstall, guard after a crash). Needs the user's permission.
-- Explorer restart: re-finding the desktop layer is written but not tried. Needs the user's permission.
 - Uncovered → playing within 1 s without a flash: only the host start time (0.34 s) was measured.
 - Untested: changing resolution, scaling or screens; sleep and wake; two screens sharing one decoder; a video the graphics card cannot decode.
 - Only MP4 was tried; MOV, MKV, WebM, WMV and AVI are not.

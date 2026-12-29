@@ -45,6 +45,8 @@ pub enum Tick {
     /// Is anything covering a screen?
     Look,
     Cover,
+    /// The same, sooner, and without a question to Explorer.
+    CoverSoon,
     /// Look whether the space kept for the bar is still kept.
     Strip,
     Tip,
@@ -932,6 +934,7 @@ impl App {
                 }
             }
             Tick::Cover => taskbar::cover_again(),
+            Tick::CoverSoon => taskbar::cover(),
             Tick::Strip => {
                 // Only while one is lost or Explorer still has to answer, and a few times at most.
                 if self.screens.iter_mut().filter_map(|s| s.check_strip(&self.st).then_some(())).count() > 0 {
@@ -1459,6 +1462,8 @@ impl App {
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
                     taskbar::cover();
+                    // Shown again within 50 ms goes unheard (see `wins::watch`), and a starting Explorer does that.
+                    self.after(Tick::CoverSoon, 60);
                     self.after(Tick::Cover, 300);
                 }
             }

@@ -27,8 +27,8 @@ These are built and tested as logic. A fault here is more likely than elsewhere.
 |---|---|---|
 | Two or more screens, different scale each, a screen unplugged | medium | medium: bar or island on the wrong screen |
 | Real sleep and wake, another user, remote desktop | low to medium | medium: something missing until the next change |
-| Explorer restarting while Hyalo replaces the taskbar or shows a video | low to medium | medium: taskbar seen twice, or the video over the icons; `hyalo --restore` puts it back |
-| Shell killed while a video plays on the real desktop | low | medium: the still picture stays; `hyalo --restore` |
+| Explorer restarting while Hyalo replaces the taskbar or shows a video (tried once, see the matrix) | low | low: the taskbar can flash for moments while Explorer starts |
+| The still picture of a video set as the Windows wallpaper, and the own one brought back | low | medium: the still picture stays; `hyalo --restore` |
 | A full disk | low | low: the last change is not kept |
 | Two keyboard languages (T17) | low | low |
 | A real phone (P8, P9) | low to medium | low |

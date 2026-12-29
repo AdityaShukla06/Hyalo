@@ -18,12 +18,12 @@ Read docs/HANDOFF.md, then read ..\prompts\15-release-and-debrief.md and prompts
 | Prompt | State |
 |---|---|
 | 01 to 13 | Finished. |
-| 14, hardening | Finished except for what needs the real desktop, see below. |
+| 14, hardening | Finished; what only the owner can try is listed below. |
 | 15, release and debrief | Next and last. Prepares the release; publishes nothing itself. |
 
 - What was tried: `docs/test-matrix.md`. What is open: `docs/known-issues.md`. What came from Smooth: `docs/upstream.md`.
-- **Left for the owner, or with the owner's yes:** three days with Hyalo as the only taskbar; killing it while a video plays; a restart of
-  Explorer; sleep, lock, another user, remote desktop; another scale and a second screen; Narrator; a real phone; a song with lyrics.
+- **Left for the owner, or with the owner's yes:** three days with Hyalo as the only taskbar; the still picture of a
+  video as the Windows wallpaper and back; sleep, lock, another user, remote desktop; a second screen; Narrator; a real phone; a song with lyrics.
 
 ## Rules that are not in CLAUDE.md (from the owner, kept in Claude's memory)
 
