@@ -24,6 +24,7 @@ mod render;
 mod search;
 mod send;
 mod shelf;
+mod soak;
 mod state;
 mod surface;
 mod take;
@@ -144,7 +145,7 @@ fn run(trial: bool, settings: bool, probe: u8, drill: Option<drill::Kind>, cost:
     // A drill only beside the real taskbar.
     let drill = drill.filter(|_| trial);
     let how = app::Run { trial, hands_off: var("HYALO_TEST").is_some() || probe > 0 || drill.is_some() || cost.is_some(), screens, probe, settings, drill, cost };
-    win::CLOAKED.store(cost.is_some(), std::sync::atomic::Ordering::Relaxed);
+    win::CLOAKED.store(cost.is_some() || soak::unseen(drill), std::sync::atomic::Ordering::Relaxed);
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
@@ -152,7 +153,13 @@ fn run(trial: bool, settings: bool, probe: u8, drill: Option<drill::Kind>, cost:
     }
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
-        let text = format!("{} {}\n{p}\n{}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
+        // The message can carry a window title or a copied text, so of it only what we wrote ourselves is kept.
+        let said = p.payload();
+        let said = said.downcast_ref::<String>().map(String::as_str).or_else(|| said.downcast_ref::<&str>().copied()).unwrap_or_default();
+        let at = p.location().map_or(String::new(), |l| format!("{}:{}", l.file(), l.line()));
+        let thread = std::thread::current().name().unwrap_or("main").to_string();
+        let trace = std::backtrace::Backtrace::force_capture();
+        let text = format!("{} {}\n{at} in {thread}\n{}\n{trace}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), smooth_core::crash::clean(said));
         let _ = std::fs::write(util::data_dir().join("crash.txt"), text);
         before(p);
     }));

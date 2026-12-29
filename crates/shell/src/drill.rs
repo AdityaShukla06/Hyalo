@@ -26,6 +26,10 @@ pub enum Kind {
     /// An agent told about by its hooks from outside (`hyaloctl hook claude`): waits for it to ask, looks at the
     /// notice, finds its window and brings it forward, then waits for its turn to end (D1, D2, D6).
     Agents,
+    /// The app used by itself for as long as `HYALO_SOAK` says, unseen; see `soak.rs`.
+    Soak,
+    /// Every switch on and off fifty times, unseen; see `soak.rs`.
+    Toggles,
 }
 impl Kind {
     pub fn parse(s: &str) -> Option<Kind> {
@@ -35,6 +39,8 @@ impl Kind {
             "pour" => Some(Kind::Pour),
             "tiles" => Some(Kind::Tiles),
             "agents" => Some(Kind::Agents),
+            "soak" => Some(Kind::Soak),
+            "toggles" => Some(Kind::Toggles),
             _ => None,
         }
     }
@@ -64,8 +70,16 @@ impl Drill {
     pub fn new(kind: Kind) -> Drill {
         Drill { kind, step: 0, log: vec![], base: (0, (0, 0)), pacer: None, t0: Instant::now(), seed: 0x9E37_79B9_7F4A_7C15, look: None, ready: false, helper: None, flood: None }
     }
+    /// The number of this step, counting on.
+    pub fn next(&mut self) -> u32 {
+        self.step += 1;
+        self.step - 1
+    }
+    pub fn since(&self) -> Duration {
+        self.t0.elapsed()
+    }
     /// The same "random" waits every run, between `lo` and `hi` milliseconds.
-    fn wait(&mut self, lo: u64, hi: u64) -> u64 {
+    pub fn wait(&mut self, lo: u64, hi: u64) -> u64 {
         self.seed ^= self.seed << 13;
         self.seed ^= self.seed >> 7;
         self.seed ^= self.seed << 17;
@@ -88,6 +102,8 @@ impl App {
             Kind::Pour => self.pour_drill(&mut d),
             Kind::Tiles => self.tiles_drill(&mut d),
             Kind::Agents => self.agents_drill(&mut d),
+            Kind::Soak => self.soak(&mut d),
+            Kind::Toggles => self.toggles(&mut d),
         };
         match next {
             Some(ms) => {

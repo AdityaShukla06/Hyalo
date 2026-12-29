@@ -77,6 +77,18 @@ pub fn memory() -> (u64, u64) {
     (m.PrivateUsage as u64, m.WorkingSetSize as u64)
 }
 
+/// How many handles, drawing objects and windows and menus this process holds.
+pub fn counts() -> (u32, u32, u32) {
+    use windows::Win32::System::Threading::{GetGuiResources, GetProcessHandleCount, GR_GDIOBJECTS, GR_USEROBJECTS};
+    let mut n = 0;
+    // SAFETY: plain questions about our own process.
+    unsafe {
+        let me = GetCurrentProcess();
+        let _ = GetProcessHandleCount(me, &mut n);
+        (n, GetGuiResources(me, GR_GDIOBJECTS), GetGuiResources(me, GR_USEROBJECTS))
+    }
+}
+
 /// Opens `n` plain windows, each its own colour with its number, cascaded over the main screen, for the switcher drill
 /// to switch between. Returns after `secs` seconds or when they are all closed; the process should end then. `still`:
 /// Windows does not animate them when they are minimised, as if its own animation were turned off.

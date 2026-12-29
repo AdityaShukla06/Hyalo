@@ -978,7 +978,6 @@ pub static ALL: &[Feature] = &[
         .feature()
         .needs(&["island.battery"])
         .parity(&["I22"]),
-    f("island.no_capture", Island, "Privacy", "Hide from screenshots", "The island does not appear in screenshots and screen recordings.").switch(false).parity(&["I23"]).planned(),
     f("island.glass_capture", Island, "Privacy", "Liquid glass in recordings", "Recordings show the liquid glass as it looks, which costs a little more while recording.")
         .switch(false)
         .parity(&["I24"])
@@ -1897,16 +1896,16 @@ mod tests {
     #[test]
     fn planned_values_keep_their_place() {
         let mut c = Config::default();
-        let f = find("island.no_capture").unwrap();
+        let f = find("island.glass_capture").unwrap();
         assert!(f.planned);
-        assert!(set(&mut c, "island.no_capture", &Value::Bool(true)));
+        assert!(set(&mut c, "island.glass_capture", &Value::Bool(true)));
         assert_eq!(f.get(&c), Value::Bool(true));
-        assert!(!set(&mut c, "island.no_capture", &Value::Pick("yes".into())), "not a switch");
-        assert!(set(&mut c, "island.no_capture", &Value::Bool(false)));
+        assert!(!set(&mut c, "island.glass_capture", &Value::Pick("yes".into())), "not a switch");
+        assert!(set(&mut c, "island.glass_capture", &Value::Bool(false)));
         assert!(c.more.is_empty(), "a default is not written down");
         // A wrong value in the file falls back alone.
-        let c = Config::parse("[more]\n\"island.no_capture\" = 3\n\"island.glass_capture\" = true\n");
-        assert_eq!((f.get(&c), find("island.glass_capture").unwrap().get(&c)), (Value::Bool(false), Value::Bool(true)));
+        let c = Config::parse("[more]\n\"island.glass_capture\" = 3\n");
+        assert_eq!(f.get(&c), Value::Bool(false));
     }
 
     #[test]

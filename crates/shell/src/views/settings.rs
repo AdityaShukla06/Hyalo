@@ -866,6 +866,11 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             } else {
                 l.note(tr("Nothing goes online unless you switch it on or fill it in. Those settings are marked “Uses internet”. Web searches open in your browser."));
             }
+            for c in smooth_core::online::CALLS {
+                let name = if c.host.is_empty() { tr(c.what).to_string() } else { format!("{} · {}", tr(c.what), c.host) };
+                let state = if (c.on)(cfg) { tr("On") } else { tr("Off") };
+                l.line_about(&name, tr(c.how), state);
+            }
         }
         "general.updates" if UPDATES => {
             let u = &st.update;

@@ -457,6 +457,11 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         Ok((id(show), id(input)))
     }
 }
+/// Leave a window out of screenshots, recordings and screen sharing, or put it back in (I23). It is still seen here.
+pub fn hide_from_capture(h: isize, on: bool) {
+    // SAFETY: an attribute of a window of our own.
+    let _ = unsafe { SetWindowDisplayAffinity(hwnd(h), if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) };
+}
 /// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
 pub fn region(input: isize, boxes: &[(i32, i32, i32, i32, i32)]) {
     unsafe {

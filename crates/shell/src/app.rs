@@ -1839,6 +1839,9 @@ impl App {
         for m in self.monitors() {
             let mut o = Overlay::new(&self.gfx, &self.st, &m)?;
             o.bar_here = bar.contains(&m.id);
+            if self.st.cfg.look.hide_capture {
+                [o.show, o.input].into_iter().for_each(|h| win::hide_from_capture(h, true));
+            }
             self.screens.push(o);
         }
         for s in &self.screens {
@@ -3157,6 +3160,9 @@ impl App {
         // What was switched off leaves memory behind that nobody needs.
         self.later(Tick::Trim, 5000);
         self.unsaved.history |= was.notices.keep_history != now.notices.keep_history;
+        if was.look.hide_capture != now.look.hide_capture {
+            self.screens.iter().flat_map(|s| [s.show, s.input]).for_each(|h| win::hide_from_capture(h, now.look.hide_capture));
+        }
         if was.look != now.look || was.access != now.access {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);

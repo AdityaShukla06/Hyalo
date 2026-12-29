@@ -75,7 +75,19 @@ fn request(url: &str, agent: &str, limit: usize, so_far: impl FnMut(usize)) -> R
     send(url, agent, limit, so_far, false)
 }
 
+/// For checks: with `HYALO_NET_LOG` set to a file, each server that is asked is written there with the time. Only its
+/// name, never the rest of the address.
+fn note(url: &str) {
+    static LOG: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    let Some(p) = LOG.get_or_init(|| std::env::var_os("HYALO_NET_LOG").map(Into::into)) else { return };
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        let _ = writeln!(f, "{}\t{}", crate::util::now(), smooth_core::online::host(url));
+    }
+}
+
 fn send(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize), plain: bool) -> Result<Reply> {
+    note(url);
     let begun = std::time::Instant::now();
     // SAFETY: every handle is closed by `Handle`; the buffers passed live across each call and their sizes are given.
     unsafe {
