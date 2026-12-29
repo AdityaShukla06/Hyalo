@@ -8,6 +8,7 @@ use windows::core::*;
 use windows::Foundation::TypedEventHandler;
 use windows::Media::Control::*;
 use windows::Storage::Streams::*;
+use windows_future::{AsyncStatus, IAsyncOperation};
 
 type Session = GlobalSystemMediaTransportControlsSession;
 type Manager = GlobalSystemMediaTransportControlsSessionManager;
@@ -191,6 +192,19 @@ fn gather(first: Cmd, rx: &Receiver<Cmd>) -> (News, Option<Cmd>) {
     }
 }
 
+/// The answer of a player or of Windows. One that hangs must not keep this thread for ever.
+fn answer<T: RuntimeType + 'static>(asked: Result<IAsyncOperation<T>>) -> Result<T> {
+    let (asked, until) = (asked?, Instant::now() + Duration::from_secs(3));
+    while asked.Status()? == AsyncStatus::Started {
+        if Instant::now() > until {
+            let _ = asked.Cancel();
+            return Err(Error::from_hresult(windows::Win32::Foundation::E_ABORT));
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    asked.GetResults()
+}
+
 /// Windows refuses while players come and go. Without another try there would be no music until the next start.
 /// Meanwhile it still hears that it should end, and which apps may be followed.
 fn manager(rx: &Receiver<Cmd>, filter: &mut Filter) -> Option<Manager> {
@@ -204,7 +218,7 @@ fn manager(rx: &Receiver<Cmd>, filter: &mut Filter) -> Option<Manager> {
                 Err(RecvTimeoutError::Timeout) => break,
             }
         }
-        if let Ok(m) = Manager::RequestAsync().and_then(|a| a.join()) {
+        if let Ok(m) = answer(Manager::RequestAsync()) {
             return Some(m);
         }
     }
@@ -218,13 +232,13 @@ const TICKS: f64 = 1e7;
 pub const COVER: u32 = 200;
 
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
-    let s = r.OpenReadAsync().ok()?.join().ok()?;
+    let s = answer(r.OpenReadAsync()).ok()?;
     let n = s.Size().ok()?;
     if n == 0 || n > 20_000_000 {
         return None;
     }
     let rd = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    rd.LoadAsync(n as u32).ok()?.join().ok()?;
+    answer::<u32>(rd.LoadAsync(n as u32).and_then(|a| a.cast())).ok()?;
     let mut b = vec![0u8; n as usize];
     rd.ReadBytes(&mut b).ok()?;
     image::decode(&b, COVER).ok()
@@ -385,7 +399,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     _ => Ok(()),
                 };
                 if news.song {
-                    if let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) {
+                    if let Ok(p) = answer(s.TryGetMediaPropertiesAsync()) {
                         let text = |r: Result<HSTRING>| r.map(|t| t.to_string()).unwrap_or_default();
                         let new = p.Thumbnail().ok().and_then(|t| cover(&t));
                         let next = Song {
