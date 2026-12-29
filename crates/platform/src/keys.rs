@@ -60,6 +60,8 @@ pub fn since_snip() -> Option<u64> {
     (t != 0).then(|| unsafe { GetTickCount64() }.saturating_sub(t) / 1000)
 }
 
+const SHIFTS: [VIRTUAL_KEY; 3] = [VK_LSHIFT, VK_RSHIFT, VK_SHIFT];
+
 /// What to do with one key event. No system calls, so it can be tested.
 #[derive(Debug)]
 struct Machine {
@@ -80,6 +82,9 @@ struct Machine {
     /// Alt as Windows held it before this event. A remapping tool may swallow the Alt that we saw and send Win instead.
     held_alt: bool,
     shift: bool,
+    /// Windows itself has seen a Shift key held during this press, and when that began.
+    shift_async: bool,
+    shift_at: u32,
     alt_kept: bool,
     down: [bool; 256],
     /// Keys whose press never got to Windows.
@@ -98,6 +103,8 @@ impl Default for Machine {
             alt: false,
             held_alt: false,
             shift: false,
+            shift_async: false,
+            shift_at: 0,
             alt_kept: false,
             down: [false; 256],
             eaten: [false; 256],
@@ -141,7 +148,7 @@ impl Machine {
     fn agree(&mut self, vk: u16, h: Held, now: u32) {
         let win = matches!(VIRTUAL_KEY(vk), VK_LWIN | VK_RWIN);
         self.held_alt = h.alt;
-        if matches!(VIRTUAL_KEY(vk), VK_LMENU | VK_RMENU | VK_MENU | VK_LSHIFT | VK_RSHIFT | VK_SHIFT | VK_LCONTROL | VK_RCONTROL) {
+        if matches!(VIRTUAL_KEY(vk), VK_LMENU | VK_RMENU | VK_MENU | VK_LSHIFT | VK_RSHIFT | VK_SHIFT | VK_LCONTROL | VK_RCONTROL | VK_CONTROL) {
             // These change with this very event.
             return;
         }
@@ -157,7 +164,14 @@ impl Machine {
             }
         }
         self.alt &= h.alt;
-        self.shift &= h.shift;
+        // After a quick press Windows may hear of Shift only later than we do.
+        self.shift_async |= h.shift;
+        self.shift = h.shift || self.shift && !self.shift_async && now.wrapping_sub(self.shift_at) < 2000;
+        if !self.shift {
+            for v in SHIFTS {
+                self.down[v.0 as usize] = false;
+            }
+        }
         if !h.ctrl {
             self.down[VK_LCONTROL.0 as usize] = false;
             self.down[VK_RCONTROL.0 as usize] = false;
@@ -226,7 +240,11 @@ impl Machine {
                 return out;
             }
             VK_LSHIFT | VK_RSHIFT | VK_SHIFT => {
-                self.shift = down;
+                if down && !self.shift {
+                    (self.shift_async, self.shift_at) = (false, now);
+                }
+                // The other one may still be held.
+                self.shift = SHIFTS.iter().any(|v| self.down[v.0 as usize]);
                 self.with |= self.win && down;
                 return out;
             }
@@ -668,6 +686,28 @@ mod tests {
                 assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()));
             }
         }
+    }
+    #[test]
+    fn alt_shift_tab_goes_backwards_whatever_windows_knows_of_shift() {
+        let held = |shift| Held { win: false, alt: true, shift, ctrl: false };
+        let tab = |m: &mut Machine, shift, now| {
+            m.agree(TAB, held(shift), now);
+            m.step(TAB, true, &ALL, now, false).key
+        };
+        let mut m = Machine::default();
+        m.step(ALT, true, &ALL, 0, false);
+        assert_eq!(tab(&mut m, true, 5), Some(Key::Switch(true)), "held since before we could see it");
+        assert_eq!(tab(&mut m, false, 6), Some(Key::Switch(false)), "let go of where we could not see it");
+        m.step(VK_LSHIFT.0, true, &ALL, 10, false);
+        assert_eq!(tab(&mut m, false, 20), Some(Key::Switch(true)), "Windows is late");
+        assert_eq!(tab(&mut m, false, 2500), Some(Key::Switch(false)), "but not that late");
+    }
+    #[test]
+    fn letting_go_of_one_shift_leaves_the_other() {
+        let mut m = Machine::default();
+        let keys = [(ALT, true), (VK_LSHIFT.0, true), (VK_RSHIFT.0, true), (VK_RSHIFT.0, false), (TAB, true), (VK_LSHIFT.0, false), (TAB, true)];
+        let v = run(&mut m, &ALL, &keys);
+        assert_eq!((v[4].key, v[6].key), (Some(Key::Switch(true)), Some(Key::Switch(false))));
     }
     #[test]
     fn everything_off_changes_nothing() {
