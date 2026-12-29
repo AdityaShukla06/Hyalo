@@ -547,12 +547,12 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
         let f = claude_file();
-        let mut all: Vec<Plan> = std::fs::read_to_string(&f).ok().and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
+        let mut all: Vec<Plan> = os::util::read(&f).and_then(|t| usage::claude(&t, age(&f)?)).into_iter().collect();
         if cfg.codex {
             all.extend(codex());
         }
         let files = t3_files();
-        let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
+        let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&os::util::read(f)?)).collect();
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
@@ -563,7 +563,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         for s in &cfg.sources {
             let own = match s.starts_with("https://") {
                 true => usage::own(&fetched(s), s, os::util::now()),
-                false => std::fs::read_to_string(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
+                false => os::util::read(s).map(|t| usage::own(&t, s, age(s.as_ref()).unwrap_or(0))).unwrap_or_default(),
             };
             found.own.push(own.len());
             all.extend(own);
