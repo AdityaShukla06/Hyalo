@@ -267,7 +267,7 @@ fn without_icon(windows: impl IntoIterator<Item = isize>, icons: &[Icon], pid: i
 /// since is asked like any other.
 #[derive(Default)]
 struct Asked(HashMap<isize, u8>);
-const TRIES: u8 = 5;
+const TRIES: u8 = 8;
 impl Asked {
     /// May this one be asked once more?
     fn again(&mut self, w: isize) -> bool {
@@ -333,6 +333,8 @@ const RAISE: usize = 1;
 const CALL: usize = 2;
 /// Not every program hears the first call, above all while Windows is still starting. Seconds between the ones after it.
 const CALLS: [u32; 3] = [3, 12, 40];
+/// Somebody looks at the icons, and one may be missing.
+const LOOK: usize = 3;
 
 /// Windows of other programs that may have an icon. Many keep it in a window that only takes messages, which no broadcast
 /// reaches. Explorer has none that we would miss.
@@ -417,6 +419,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     Some(host.asked.missing(windows, &host.icons, window_pid))
                 });
                 call(ask.unwrap_or_default());
+                LRESULT(0)
+            }
+            WM_TIMER if w.0 == LOOK => {
+                let windows = owners();
+                call(HOST.with_borrow_mut(|host| host.as_mut().map(|host| host.asked.missing(windows, &host.icons, window_pid))).unwrap_or_default());
                 LRESULT(0)
             }
             WM_TIMER => {
@@ -506,6 +513,14 @@ pub fn start(post: Post<Event>) {
 /// Whether the icons are being collected.
 pub fn running() -> bool {
     WINDOW.load(Relaxed) != 0
+}
+/// Ask the programs without an icon once more, as long as they were not asked too often already.
+pub fn ask_again() {
+    let h = WINDOW.load(Relaxed);
+    if h != 0 {
+        // SAFETY: a message to our own window, whose number is 0 once it is gone.
+        let _ = unsafe { PostMessageW(Some(hwnd(h)), WM_TIMER, WPARAM(LOOK), LPARAM(0)) };
+    }
 }
 pub fn stop() {
     let h = WINDOW.load(Relaxed);

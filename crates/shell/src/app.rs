@@ -2569,6 +2569,9 @@ impl App {
                 self.st.now = util::local_now();
             }
             What::Quick(q) => {
+                if matches!(q, Quick::Main | Quick::Tray) {
+                    tray::ask_again();
+                }
                 jobs::schemes(&self.link, jobs::Scheme::Ask);
                 let _ = self.to.light.send(power::Cmd::Refresh);
                 match q {
