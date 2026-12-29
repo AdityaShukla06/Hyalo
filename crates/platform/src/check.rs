@@ -89,6 +89,27 @@ pub fn counts() -> (u32, u32, u32) {
     }
 }
 
+/// Bytes this process has asked its heaps for and not given back, and bytes the heaps hold for that. The first one tells
+/// a leak from a heap with holes in it.
+pub fn heaps() -> (u64, u64) {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Memory::{GetProcessHeaps, HeapSummary, HEAP_SUMMARY};
+    let mut all = [HANDLE::default(); 64];
+    // SAFETY: the list has the length that is given; a heap that is gone by now makes its question fail.
+    unsafe {
+        let n = (GetProcessHeaps(&mut all) as usize).min(all.len());
+        all[..n].iter().fold((0, 0), |sum, h| {
+            let mut s = HEAP_SUMMARY { cb: size_of::<HEAP_SUMMARY>() as u32, ..Default::default() };
+            let ok = HeapSummary(*h, 0, &mut s).as_bool();
+            if ok {
+                (sum.0 + s.cbAllocated as u64, sum.1 + s.cbCommitted as u64)
+            } else {
+                sum
+            }
+        })
+    }
+}
+
 /// Opens `n` plain windows, each its own colour with its number, cascaded over the main screen, for the switcher drill
 /// to switch between. Returns after `secs` seconds or when they are all closed; the process should end then. `still`:
 /// Windows does not animate them when they are minimised, as if its own animation were turned off.

@@ -102,16 +102,34 @@ impl App {
             self.soak_say(d, "end");
             return None;
         }
+        // Checks can run it faster, and with only some of the things below (their numbers), to find what stays.
+        let var = |k: &str| std::env::var(k).ok();
+        let pace = var("HYALO_SOAK_PACE").and_then(|s| s.parse::<u64>().ok()).unwrap_or(1).max(1);
+        let only: Vec<u64> = var("HYALO_SOAK_ONLY").map_or(vec![], |s| s.split(',').filter_map(|n| n.parse().ok()).collect());
+        if step % 100 == 1 && step > 1 {
+            let (heap, own) = (check::heaps(), check::memory());
+            let mb = |n: u64| n as f64 / 1e6;
+            self.soak_say(d, &format!("rested\t{step}\t{:.2}\t{:.2}\t{:.2}\t{}", mb(heap.0), mb(heap.1), mb(own.0), check::counts().0));
+        }
         if step % 100 == 0 {
             self.close(false);
             self.close_settings();
             self.message(Msg::Track(None));
-            self.set(|c| modes::choose(c, Tier::Balanced));
+            // The same settings every time, so that one rest can be compared with another.
+            self.set(|c| {
+                *c = Default::default();
+                c.general.welcomed = true;
+                c.feeds.clipboard = false;
+                modes::choose(c, Tier::Balanced);
+            });
             self.st.stash.clear_all();
             self.soak_say(d, "rest");
-            return Some(20_000);
+            return Some((20_000 / pace).max(8000));
         }
-        let (what, n) = (d.wait(0, 23), d.wait(0, 1 << 30));
+        let (mut what, n) = (d.wait(0, 23), d.wait(0, 1 << 30));
+        if !only.is_empty() {
+            what = only[what as usize % only.len()];
+        }
         let name = match what {
             0..=6 => {
                 let all = [
@@ -238,7 +256,7 @@ impl App {
             }
         };
         self.soak_say(d, &name);
-        Some(d.wait(150, 650))
+        Some(d.wait(150, 650) / pace)
     }
 
     /// Every switch fifty times, then a look at what stayed: memory, handles, drawing objects.
