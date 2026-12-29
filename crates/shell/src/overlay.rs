@@ -166,6 +166,7 @@ pub struct Overlay {
     thumbs: Thumbs,
     thumbs_at: Option<Instant>,
     strip: Option<Strip>,
+    strip_tries: u8,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
@@ -249,6 +250,7 @@ impl Overlay {
             thumbs: Thumbs::new(show),
             thumbs_at: None,
             strip: None,
+            strip_tries: 0,
             bar: vec![],
             carriers: vec![],
             backing: None,
@@ -396,7 +398,7 @@ impl Overlay {
     /// Keep maximised windows off the bar.
     pub fn reserve(&mut self, st: &State, on: bool) {
         if !on || !self.bar_here {
-            self.strip = None;
+            self.forget_strip();
             return;
         }
         let height = (layout::STRIP * self.scale).round() as i32;
@@ -413,8 +415,29 @@ impl Overlay {
             Edge::Right => (m.x + m.w - h, m.y, m.x + m.w, m.y + m.h),
         }
     }
+    /// Reserve the strip again if Explorer dropped it, as a new one: the old one may still be on its list without counting. Is
+    /// there anything to look at again?
+    pub fn check_strip(&mut self, st: &State) -> bool {
+        if self.strip.is_none() {
+            return false;
+        }
+        // With several screens Explorer takes seconds for all of them. A strip it has not come to yet is not lost.
+        if !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
+            return true;
+        }
+        let depth = (layout::STRIP * self.scale).round() as i32;
+        let Some(work) = smooth_platform::taskbar::work_area(self.m.id) else { return false };
+        let lost = smooth_core::taskbar::strip_lost(work, [self.m.x, self.m.y, self.m.x + self.m.w, self.m.y + self.m.h], self.edge(st), depth);
+        let again = smooth_core::taskbar::ask_again(&mut self.strip_tries, lost);
+        if again {
+            self.strip = None;
+            self.reserve(st, true);
+        }
+        again
+    }
     pub fn forget_strip(&mut self) {
         self.strip = None;
+        self.strip_tries = 0;
     }
 
     /// Bring everything on this screen in line with the state.

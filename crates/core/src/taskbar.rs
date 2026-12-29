@@ -401,6 +401,27 @@ pub fn next_lang(hkls: &[isize], now: isize, step: i32) -> Option<isize> {
     Some(hkls[(at + step as i64).rem_euclid(n) as usize])
 }
 
+/// Whether windows may use the strip kept for the bar, although it was asked for: the working area of the screen reaches into it.
+/// Both are left, top, right, bottom.
+pub fn strip_lost(work: [i32; 4], screen: [i32; 4], edge: Edge, depth: i32) -> bool {
+    depth > 0
+        && match edge {
+            Edge::Left => work[0] < screen[0] + depth,
+            Edge::Top => work[1] < screen[1] + depth,
+            Edge::Right => work[2] > screen[2] - depth,
+            Edge::Bottom => work[3] > screen[3] - depth,
+        }
+}
+
+/// How often to ask again for the same strip. Explorer may have its reasons, and asking moves maximised windows.
+pub const STRIP_TRIES: u8 = 5;
+
+/// Whether to ask Explorer for the strip once more. It gets a few tries, and all of them again once the strip has held.
+pub fn ask_again(tries: &mut u8, lost: bool) -> bool {
+    *tries = if lost { tries.saturating_add(1) } else { 0 };
+    lost && *tries <= STRIP_TRIES
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -660,5 +681,25 @@ hide = "
         assert_eq!(AppsOn::Windows.resolve(AppsOn::from_windows(0)), AppsOn::Everywhere);
         assert_eq!(AppsOn::Windows.resolve(AppsOn::Windows), AppsOn::Everywhere);
         assert_eq!(AppsOn::Own.resolve(AppsOn::Everywhere), AppsOn::Own);
+    }
+
+    #[test]
+    fn a_strip_is_lost_when_windows_may_use_it() {
+        let screen = [-1920, 120, 0, 1320];
+        let held = [(Edge::Left, [-1860, 120, 0, 1320]), (Edge::Top, [-1920, 180, 0, 1320]), (Edge::Right, [-1920, 120, -60, 1320]), (Edge::Bottom, [-1920, 120, 0, 1260])];
+        for (edge, work) in held {
+            assert!(strip_lost(screen, screen, edge, 60), "{edge:?}: nothing is kept free");
+            assert!(!strip_lost(work, screen, edge, 60), "{edge:?}");
+            assert!(strip_lost(work, screen, edge, 61), "{edge:?}: not enough");
+            assert!(!strip_lost(screen, screen, edge, 0));
+        }
+    }
+    #[test]
+    fn a_lost_strip_is_asked_for_a_few_times_only() {
+        let mut tries = 0;
+        assert!(!ask_again(&mut tries, false));
+        assert_eq!((0..600).filter(|_| ask_again(&mut tries, true)).count(), STRIP_TRIES as usize);
+        // It is back, so the next loss is a new one.
+        assert!(!ask_again(&mut tries, false) && ask_again(&mut tries, true));
     }
 }

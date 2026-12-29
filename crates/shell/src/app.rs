@@ -45,6 +45,8 @@ pub enum Tick {
     /// Is anything covering a screen?
     Look,
     Cover,
+    /// Look whether the space kept for the bar is still kept.
+    Strip,
     Tip,
     /// The pointer left a preview.
     Unhover,
@@ -284,6 +286,8 @@ pub struct App {
     /// Windows tells this window of every copy.
     clip_watch: bool,
     pub game: bool,
+    /// The taskbar of Explorer that knows of us.
+    explorer: isize,
     pub visible: bool,
     pub live: crate::live::Live,
     listening: bool,
@@ -513,6 +517,7 @@ impl App {
             heard: false,
             clip_watch: false,
             game: false,
+            explorer: taskbar::main_bar(),
             visible: true,
             live: Default::default(),
             listening: false,
@@ -906,6 +911,12 @@ impl App {
                 }
             }
             Tick::Cover => taskbar::cover_again(),
+            Tick::Strip => {
+                // Only while one is lost or Explorer still has to answer, and a few times at most.
+                if self.screens.iter_mut().fold(false, |more, s| s.check_strip(&self.st) || more) {
+                    self.after(Tick::Strip, 2000);
+                }
+            }
             Tick::Tip => self.show_tip(),
             Tick::IsleOpen => self.isle_open(),
             Tick::Unhover => {
@@ -1130,16 +1141,22 @@ impl App {
             Ev::Bin if self.bin_looked.is_none_or(|t| t.elapsed() > Duration::from_secs(2)) => self.after(Tick::Bin, 400),
             Ev::Bin => {}
             Ev::Explorer => {
-                // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
-                    taskbar::cover_again();
+                // Each of our windows hears this, and also when the tray asks programs for their icons. Every strip that is
+                // given back and asked for again moves maximised windows and the icons of the desktop.
+                let now = taskbar::main_bar();
+                if now != 0 && std::mem::replace(&mut self.explorer, now) != now {
+                    // A new taskbar knows nothing about the old one, nor about our strips.
+                    if !self.run.trial {
+                        taskbar::cover_again();
+                    }
+                    for s in &mut self.screens {
+                        s.forget_strip();
+                    }
+                    self.reserve();
                 }
-                for s in &mut self.screens {
-                    s.forget_strip();
-                }
-                self.reserve();
                 self.after(Tick::Cover, 1500);
             }
+            Ev::Strip => self.after(Tick::Strip, 1200),
             Ev::Ending => {
                 self.screen_time();
                 self.save();
@@ -1914,6 +1931,9 @@ impl App {
         let on = c.bar.reserve_space && c.bar.hide() == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
+        }
+        if on {
+            self.after(Tick::Strip, 3000);
         }
     }
 

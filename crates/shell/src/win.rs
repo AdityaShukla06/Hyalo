@@ -45,6 +45,8 @@ pub enum Ev {
     Visible(bool),
     Power,
     Explorer,
+    /// Explorer may have moved or dropped the strips kept free at the edges of the screens.
+    Strip,
     /// Something went into the Recycle Bin or left it.
     Bin,
     /// The session ends; keep what must be kept.
@@ -218,6 +220,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 return DefWindowProcW(h, m, w, l);
             }
             // ABN_FULLSCREENAPP and friends: look at the windows again.
+            // ABN_POSCHANGED: Explorer has worked out anew what windows may use.
+            STRIP if w.0 == 1 => push(Ev::Strip),
             STRIP => push(Ev::Shell(4, 0)),
             BIN => push(Ev::Bin),
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
