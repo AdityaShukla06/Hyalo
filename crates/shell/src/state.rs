@@ -130,6 +130,8 @@ pub enum Field {
     Limits,
     Name,
     Font,
+    /// The accent, as a hex code.
+    Accent,
     Filter,
     /// The search in what was copied.
     Clips,

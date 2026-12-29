@@ -655,7 +655,7 @@ pub static ALL: &[Feature] = &[
         .switch(true)
         .io(b!(look.video_still))
         .needs(&["wallpaper.video"]),
-    f("look.accent", Look, "Colours", "Accent", "The colour of switches, rings and highlights. Automatic takes it from the wallpaper.")
+    f("look.accent", Look, "Colours", "Accent", "The colour of switches, rings and highlights. Automatic takes it from the wallpaper. Any other colour can be picked below; a very dark one is lightened so that switches stay visible.")
         .colour("")
         .io(s!(look.accent))
         .parity(&["A12"])

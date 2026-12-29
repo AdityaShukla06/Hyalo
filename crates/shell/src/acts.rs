@@ -879,7 +879,7 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::Name | Field::Font | Field::Accent | Field::Github => self.set_field(None),
             Field::Widget(n) => self.widget_submit(n),
         }
     }
@@ -890,6 +890,13 @@ impl App {
         match f {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
+            // Left empty or not a colour: nothing changes.
+            Field::Accent => {
+                if let Some(c) = smooth_core::color::Color::parse(&t).or_else(|| smooth_core::color::Color::parse(&format!("#{t}"))) {
+                    self.set(|s| s.look.accent = c.hex());
+                }
+                self.st.drafts.insert(f, TextBox::default());
+            }
             Field::Github => {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();

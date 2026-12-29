@@ -148,7 +148,7 @@ impl App {
         if matches!(self.grab, Grab::Text(..) | Grab::Slide(..)) || matches!(self.grab, Grab::Press { win, .. } if win == w.hwnd) {
             self.grab = Grab::None;
         }
-        if matches!(self.st.field, Some(Field::Settings | Field::Name | Field::Font | Field::Github | Field::Profile | Field::Town)) {
+        if matches!(self.st.field, Some(Field::Settings | Field::Name | Field::Font | Field::Accent | Field::Github | Field::Profile | Field::Town)) {
             self.commit_field();
             self.st.field = None;
         }

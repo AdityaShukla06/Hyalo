@@ -460,6 +460,9 @@ impl App {
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
         }
+        if matches!((&s.act, slot), (Act::App(_), Slot::Bar(_))) && !self.st.cfg.bar.labels {
+            return;
+        }
         if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
             if self.soft {
                 self.close(false);

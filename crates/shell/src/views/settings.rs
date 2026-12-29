@@ -491,7 +491,11 @@ fn row(l: &mut List, f: &'static Feature) {
             l.pick(title, desc, &items, &x);
         }
         K::Slider { .. } => l.slider(title, desc, f, &x),
-        K::Colour => accent(l, f, &x),
+        K::Colour => {
+            accent(l, f, &x);
+            let now = &st.mine().look.accent;
+            wheel(l, if now == "windows" { "" } else { now }, Field::Accent, move |hex| Act::Feature(f.id, Value::Text(hex)));
+        }
         K::Text => match f.id {
             "general.name" => l.field(title, desc, Field::Name, st.user.split(' ').next().unwrap_or(""), &x),
             "look.font" => l.field(title, desc, Field::Font, "Segoe UI Variable", &x),
@@ -1347,7 +1351,13 @@ fn copies(l: &mut List) {
                     .map(|(v, n)| (n, (c.num(opt::SCALE, 1.0) - v.parse::<f32>().unwrap_or(1.0)).abs() < 0.01, set(Rc::new(move |x| x.set(opt::SCALE, v)))))
                     .collect();
                 l.pick(tr("Lettering size"), tr("Between the steps of small, medium and large."), &scales, &x);
-                wheel(l, id, c.get(opt::COLOUR));
+                wheel(l, c.get(opt::COLOUR), crate::gadgets::field(id, opt::COLOUR), move |hex| {
+                    Act::Set(Rc::new(move |cfg: &mut Config| {
+                        if let Some(x) = cfg.widgets.get_mut(id) {
+                            x.set(opt::COLOUR, &hex);
+                        }
+                    }))
+                });
             }
             Wk::Clock | Wk::Analogue => {
                 if c.kind == Wk::Clock {
@@ -1429,7 +1439,7 @@ fn copies(l: &mut List) {
 }
 
 /// A wheel of colours with a row of brightness, and a field for any hex colour.
-fn wheel(l: &mut List, id: u32, now: &str) {
+fn wheel(l: &mut List, now: &str, f: Field, set: impl Fn(String) -> Act) {
     use smooth_core::color::Color;
     let h = 150.0;
     let Some((_, q)) = l.card(tr("Colour"), tr("Any colour: pick one on the wheel, then its brightness, or type its hex code."), 0.0, 0.0, &Extra::default()) else {
@@ -1439,13 +1449,6 @@ fn wheel(l: &mut List, id: u32, now: &str) {
     let _ = q;
     let r = l.a.cut_top(h + 44.0);
     let c = l.ui.c;
-    let set = |hex: String| -> Act {
-        Act::Set(Rc::new(move |cfg: &mut Config| {
-            if let Some(x) = cfg.widgets.get_mut(id) {
-                x.set(smooth_core::widgets::opt::COLOUR, &hex);
-            }
-        }))
-    };
     let current = Color::parse(now);
     let (cx, cy) = (r.x + h / 2.0 + 16.0, r.y + h / 2.0 + 4.0);
     // Three rings of hues, from full colour outside to pale inside, and white in the middle.
@@ -1479,7 +1482,6 @@ fn wheel(l: &mut List, id: u32, now: &str) {
         let hex = col.hex();
         l.ui.spot(cell, &hex, 8.0, set(hex.clone()));
     }
-    let f = crate::gadgets::field(id, smooth_core::widgets::opt::COLOUR);
     let fr = rect(right.x, right.y + 66.0, 150.0, 32.0);
     l.ui.field(fr, f, if now.is_empty() { tr("Automatic") } else { now }, Some(g::COLOR), 12.5);
     l.ui.p.fill(rect(fr.right() + 10.0, fr.y + 4.0, 24.0, 24.0), 12.0, current.unwrap_or(Color::WHITE));

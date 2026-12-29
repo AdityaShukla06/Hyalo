@@ -1732,13 +1732,17 @@ impl App {
         };
         let accent = match cfg.look.accent.as_str() {
             "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
-            c => Color::parse(c),
+            // Any colour may be typed; a black one would hide every switch.
+            c => Color::parse(c).map(smooth_core::color::readable),
         };
         let accent = accent.unwrap_or(self.st.accent);
+        // The battery saver of movement: calm, and one step quicker.
+        let sparing = cfg.look.rate.spares(self.st.battery.is_some_and(|b| !b.plugged));
         self.motion = Motion {
-            style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
+            style: if sparing || cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
                 MotionSpeed::Relaxed => Speed::Relaxed,
+                MotionSpeed::Normal if sparing => Speed::Snappy,
                 MotionSpeed::Normal => Speed::Normal,
                 MotionSpeed::Snappy => Speed::Snappy,
             },
@@ -2339,8 +2343,13 @@ impl App {
             }
         }
         if b != self.st.battery {
+            let moved = self.st.battery.map(|w| w.plugged) != b.map(|n| n.plugged);
             self.st.battery = b;
             self.dirty |= topic::POWER;
+            if moved {
+                // Movement may be spared on battery.
+                self.look();
+            }
         }
         self.lite_on_battery(true);
         self.live_update();

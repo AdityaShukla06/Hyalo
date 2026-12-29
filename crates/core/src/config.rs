@@ -104,6 +104,12 @@ choice!(
     /// How smooth movements are: Full at the screen's rate, Balanced full when plugged in, Saver shorter and simpler.
     Rate { Balanced, Full, Saver }
 );
+impl Rate {
+    /// Are movements to be shorter and simpler now?
+    pub fn spares(self, on_battery: bool) -> bool {
+        self == Rate::Saver || self == Rate::Balanced && on_battery
+    }
+}
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -1262,6 +1268,12 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn motion_is_spared_when_asked_and_on_battery() {
+        assert!(Rate::Saver.spares(false) && Rate::Saver.spares(true));
+        assert!(!Rate::Balanced.spares(false) && Rate::Balanced.spares(true));
+        assert!(!Rate::Full.spares(true));
+    }
     #[test]
     fn settings_of_a_newer_version_are_kept_beside() {
         let d = std::env::temp_dir().join(format!("hyalo-newer-{}", std::process::id()));
