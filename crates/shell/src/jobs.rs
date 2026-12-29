@@ -187,8 +187,10 @@ pub fn clips(link: &Link) -> Sender<Watch> {
     let (tx, rx) = channel::<Watch>();
     let link = link.clone();
     thread("clipboard", move || {
-        let mut sequence = 0;
+        let (reader, mut sequence) = (os::clipboard::reader(), 0);
         while let Ok(mut w) = rx.recv() {
+            // Some programs clear it first and open it again to fill it, and would find us in the way.
+            std::thread::sleep(std::time::Duration::from_millis(20));
             // Of several in a row only the last is still there.
             while let Ok(later) = rx.try_recv() {
                 w = later;
@@ -205,7 +207,7 @@ pub fn clips(link: &Link) -> Sender<Watch> {
             }
             let plain = |kind| Some(Copied { kind, picture: None, small: None });
             let pictures = w.ignore.pictures;
-            let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
+            let c = os::clipboard::read_changed(reader, &mut sequence).and_then(|c| match c {
                 os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                 os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
                 os::clipboard::Clip::Image(p) if pictures => keep_picture(&p, None, &from),
