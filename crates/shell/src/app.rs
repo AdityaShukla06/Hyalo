@@ -1144,6 +1144,14 @@ impl App {
                 self.after(Tick::Display, 400);
             }
             Ev::Display => self.after(Tick::Display, 400),
+            Ev::Clock => {
+                let before = self.st.gadgets.offset;
+                self.later(Tick::Minute, 0);
+                // Meetings are kept in local time.
+                if util::local_now() - util::now() != before {
+                    self.later(Tick::Calendars, 1000);
+                }
+            }
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);

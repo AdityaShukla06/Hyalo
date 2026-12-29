@@ -39,6 +39,8 @@ pub enum Ev {
     Clipboard,
     Settings(u32),
     Display,
+    /// The clock of the PC was set, or its time zone.
+    Clock,
     /// Woke up from sleep.
     Resumed,
     /// The screen went on or off, or the session was locked or unlocked.
@@ -192,6 +194,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_HOTKEY => push(Ev::Hotkey(w.0 as i32)),
             WM_SETTINGCHANGE => push(Ev::Settings(w.0 as u32)),
             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
+            WM_TIMECHANGE => push(Ev::Clock),
             WM_POWERBROADCAST => match w.0 as u32 {
                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),
                 PBT_POWERSETTINGCHANGE => {

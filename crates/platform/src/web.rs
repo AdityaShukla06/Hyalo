@@ -82,7 +82,8 @@ fn note(url: &str) {
     let Some(p) = LOG.get_or_init(|| std::env::var_os("HYALO_NET_LOG").map(Into::into)) else { return };
     use std::io::Write;
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
-        let _ = writeln!(f, "{}\t{}", crate::util::now(), smooth_core::online::host(url));
+        // In one piece: several threads ask at once.
+        let _ = f.write_all(format!("{}\t{}\n", crate::util::now(), smooth_core::online::host(url)).as_bytes());
     }
 }
 
