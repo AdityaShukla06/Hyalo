@@ -934,7 +934,7 @@ impl App {
             Tick::Cover => taskbar::cover_again(),
             Tick::Strip => {
                 // Only while one is lost or Explorer still has to answer, and a few times at most.
-                if self.screens.iter_mut().fold(false, |more, s| s.check_strip(&self.st) || more) {
+                if self.screens.iter_mut().filter_map(|s| s.check_strip(&self.st).then_some(())).count() > 0 {
                     self.after(Tick::Strip, 2000);
                 }
             }
