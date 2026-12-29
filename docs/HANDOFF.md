@@ -1,35 +1,29 @@
-# Handoff: prompts 14 and 15 are left
+# Handoff: prompt 15 is left
 
-Written 2026-12-29, at the end of prompt 13. A new Claude Code session picks up from here and works through prompts 14
-and 15, one session each.
+Written 2026-12-29, at the end of prompt 14.
 
-## How to start each session
+## How to start the session
 
 Paste this into a fresh session (`/clear` first), in the project folder `D:\project\WindowsCustomize\HYALO`:
 
 ```
-Read docs/HANDOFF.md, then read ..\prompts\14-hardening.md and prompts/PARITY.md, and do everything in prompt 14.
+Read docs/HANDOFF.md, then read ..\prompts\15-release-and-debrief.md and prompts/PARITY.md, and do everything in prompt 15.
 ```
 
-For the last session, change `14-hardening.md` and `14` to `15-release-and-debrief.md` and `15`. If a session stops in the middle, it overwrites this file with where it
-stopped, and the next one is started with `Read docs/HANDOFF.md and continue the prompt it names.`
-
-**The prompt files are not in the repository.** They are one folder up, in `D:\project\WindowsCustomize\prompts\`
-(`13-performance-modes.md`, `14-hardening.md`, `15-release-and-debrief.md`, plus `00-READ-ME.md`). Only
-`prompts/PARITY.md` is inside the repository. Keep it that way: prompt 15 says the prompts folder must not go
-into the public repository.
+**The prompt files are not in the repository.** They are one folder up, in `D:\project\WindowsCustomize\prompts\`. Only
+`prompts/PARITY.md` is inside the repository. Keep it that way: prompt 15 says the prompts folder must not go into the public repository.
 
 ## Where things stand
 
 | Prompt | State |
 |---|---|
-| 01 to 11 | Finished and committed in earlier sessions. |
-| 12, tiles and agents | **Finished**, commits `2c10440` and `ca96062`, pushed to `main`. Rows D1 to D6 ticked. |
-| 13, performance modes | **Finished**, rows E1 and E2 ticked. |
-| 14, hardening | Next. No new features; fixes, privacy, test matrix, long run, code review. |
-| 15, release and debrief | Last. Prepares the release; publishes nothing itself. |
+| 01 to 13 | Finished. |
+| 14, hardening | Finished except for what needs the real desktop, see below. |
+| 15, release and debrief | Next and last. Prepares the release; publishes nothing itself. |
 
-`git status` was clean after the last push.
+- What was tried: `docs/test-matrix.md`. What is open: `docs/known-issues.md`. What came from Smooth: `docs/upstream.md`.
+- **Left for the owner, or with the owner's yes:** three days with Hyalo as the only taskbar; killing it while a video plays; a restart of
+  Explorer; sleep, lock, another user, remote desktop; another scale and a second screen; Narrator; a real phone; a song with lyrics.
 
 ## Rules that are not in CLAUDE.md (from the owner, kept in Claude's memory)
 
@@ -42,9 +36,8 @@ into the public repository.
    Never commit `CLAUDE.md`, `commit.md`, `AGENTS.md`, `.claude/` or other agent files; they are listed in
    `.git/info/exclude`. Check `git status` before each commit. Messages are plain sentences about what changed,
    in the style of `git log`.
-4. **Upstream.** Smooth was imported as one squashed commit. Never push upstream history. Prompt 14 asks to read
-   upstream changes since `54532c464760170e32c128003fa35e560bff170e` and take fixes one commit each, keeping the
-   original authors' names.
+4. **Upstream.** Smooth was imported as one squashed commit. Never push upstream history. The fixes up to `a4284bf9e347` are taken,
+   one commit each with the original authors' names; see `docs/upstream.md`.
 5. GitHub pushes from this PC sometimes time out. The repo has `http.version=HTTP/1.1` set. Wait and retry, then
    check `https://api.github.com/repos/AdityaShukla06/Hyalo/commits/main`.
 6. Prompt 15 asks to switch the updater on again and to **ask the owner for the repository address**. The repo
@@ -70,17 +63,17 @@ into the public repository.
 ## Running and testing (from CLAUDE.md plus what prompt 12 added)
 
 - Build: `cargo build -p smooth-shell -p smooth-ctl --profile fast` (both programs land in `target\fast\`).
-  Release for measurements: `cargo build --release -p smooth-shell -p smooth-ctl` (about 20 minutes, fat LTO).
+  Release for measurements: `cargo build --release -p smooth-shell -p smooth-ctl` (two to four minutes).
 - Run only with `--try` and `HYALO_HOME` set to a folder inside `target`. Also set `HYALO_TEST=1` for automatic
   checks (no focus, no clipboard) and `HYALO_TOOLS_HOME=<folder in target>` so the agent buttons cannot reach
   the real tool files. Stop it with `hyalo.exe --quit` (same `HYALO_HOME`) or by ending the process.
 - Before each commit: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace`. At the end of prompt 13 all passed: 349 core tests, 10 garbage tests, 54 shell tests.
+  `cargo test --workspace`. At the end of prompt 14 all passed: 385 core tests, 10 garbage, 77 platform, 58 shell.
 - What a feature costs: `scripts\cost.ps1` (about 25 minutes; `-Seconds 10 -Repeat 1 -Only id,id -Dry` for a quick look), or one copy with
   `hyalo --try --cost <id> [seconds]`. Also `mode.lite|balanced|full` (after twenty changes of mode) and `open.start|home|quick`,
   `extra.open20` (after opening and closing panels). The copies are cloaked: nothing shows on the screen. Run it again after changes
   that cost something; it rewrites `docs/perf/features.md` and `crates/core/src/costs.tsv`.
-- Drills: `HYALO_TEST=1 hyalo --try --drill <drop|switcher|pour|tiles|agents>`; results in
+- Drills: `HYALO_TEST=1 hyalo --try --drill <drop|switcher|pour|tiles|agents|soak|toggles>`; results in
   `<HYALO_HOME>\drill.txt` and `drill\*.png`.
 - Idle measurement: `scripts\measure.ps1 -Seconds 60` on a release build, fresh `HYALO_HOME`, 15 s to settle;
   "every new feature off" is a first start with `--probe-idle off`, then a second start. `probe.txt` lists
