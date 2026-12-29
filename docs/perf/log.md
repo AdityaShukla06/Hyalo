@@ -17,7 +17,8 @@ otherwise: `--try`, nothing playing, no panel open, optimised build without whol
 - **Start until the bar is a visible window:** 125 to 161 ms, six starts of the release build (target 300 ms). The first start of a newly built file took
   1.4 s, most likely the virus scanner reading it.
 - **What a long run leaves:** the bytes asked for are flat (22 to 24 MB from action 1,000 to 8,900), in a fast run; but the two-hour run with the new heap still ended 6.3 MB higher (limit 5), see
-  [test-matrix.md](../test-matrix.md). The cause is not known. App icons are kept
+  [test-matrix.md](../test-matrix.md). It slows after about 8,000 actions; no single kind of action
+  causes it. App icons are kept
   at 96 instead of 64 pixels when a screen is scaled over 155 %, which is about 3.5 MB.
 - **The 7 MB that stay after Start:** the pixels of 166 app icons (about 3 MB) and program code that was needed for the first time. Letting the
   icons go would make them appear one after another each time Start opens.

@@ -65,6 +65,17 @@ replaced the Windows taskbar, with the owner's yes.
 **Open.** The new heap lowers the level but does not stop the growth. At rest, with everything closed and the default settings, the shell of the
 second two-hour run held 55 MB private bytes in the first twenty minutes and 63 MB in the last twenty. About 5 MB of that is memory the heap keeps, about 3 MB
 lies outside the heap. The bytes in use went from 22.6 to 24.9 MB, with swings from 20 to 28 MB between rests, so a small leak is not ruled out.
+
+It slows down. A fast run of 17,800 actions (50 minutes, ten times the pace), private bytes at rest, mean of about 22 rests each:
+
+| Around action | 1,150 | 3,350 | 5,550 | 7,750 | 9,950 | 12,150 | 14,350 | 16,550 |
+|---|---|---|---|---|---|---|---|---|
+| Private bytes, MB | 56.2 | 57.8 | 60.0 | 61.9 | 62.2 | 62.1 | 63.1 | 64.5 |
+| In use on the heap, MB | 21.9 | 22.3 | 22.9 | 23.4 | 23.2 | 23.3 | 23.4 | 24.2 |
+
+Five more copies did only some of the actions, about 8,500 to 10,600 each: panels alone 2.9 MB more, panels and songs 2.2, panels and messages 4.1 (its last group is
+one short one; 1.6 before it), panels and settings 4.1, everything but single settings 7.4. No single kind stands out. With panels alone the bytes in use stay
+at 13.6 to 13.9 MB, so there it is memory the heap keeps. Whether days of use add more is not known.
 Curves: [old heap](perf/soak-old-heap.svg), [new heap](perf/soak.svg).
 
 ## Requests to the network

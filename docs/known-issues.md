@@ -14,7 +14,7 @@ What was never tried at all is in [test-matrix.md](test-matrix.md); notes from s
 | Snow on Snowfall and light on the metal surfaces do not move | certain when chosen | low, the setting says so | Medium |
 | With all eight tabs and a wide font such as Georgia, two labels of the open island are cut | low | low; the screen reader gets the full name | Switch a tab off; small |
 | About 7 MB stay after panels were opened twenty times (icons and code that was needed) | certain | low | Looked at in prompt 13 and left |
-| Memory grows with long heavy use: 6.3 MB more after two hours and 11,500 actions (limit 5 MB). Cause not known | certain with heavy use | low to medium: whether it levels off is not known | Restart Hyalo; medium |
+| Memory grows with long heavy use: 6.3 MB more after two hours and 11,500 actions (limit 5 MB). Most of it comes in the first 8,000 actions, then it slows; no single kind of action causes it | certain with heavy use | low; days of use are not measured | Restart Hyalo; medium |
 | Windows' own volume pop-up still shows (I10) | certain | low | Not possible on build 26300 |
 | Of 100 notifications in a second most never arrive | very low | low | Windows keeps only about 20 per app |
 | A second program of the same Windows user can send tiles or messages to Hyalo | low | low: it could do far more without Hyalo | None needed |
