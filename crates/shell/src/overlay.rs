@@ -143,6 +143,11 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// How much larger than Windows' own scale things are drawn on this screen.
+pub fn growth(st: &State, m: &Monitor) -> f32 {
+    smooth_core::config::growth(st.cfg.general.scale, crate::views::settings::text_scale(st), m.h as f32 / m.scale)
+}
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -215,7 +220,7 @@ impl Overlay {
         })
     }
     fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize) -> Result<Overlay> {
-        let scale = m.scale * st.cfg.general.scale;
+        let scale = m.scale * growth(st, m);
         let c = &gfx.compositor;
         // Not the topmost layer: live pictures of windows go above it.
         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };

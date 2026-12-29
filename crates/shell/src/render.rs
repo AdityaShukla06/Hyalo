@@ -89,6 +89,25 @@ pub fn run(args: &[String]) -> Result<()> {
         if let Some(c) = val("corners").and_then(|t| t.parse::<f32>().ok()) {
             st.cfg.look.corners = c / 100.0;
         }
+        // Any setting at all, by its id: `set=look.font:Georgia`, `set=bar.icon_size:40`, `set=bar.minimal:on`.
+        for s in args.iter().filter_map(|a| a.strip_prefix("set=")) {
+            use smooth_core::features::{self as reg, Kind, Value};
+            let ok = s.split_once(':').is_some_and(|(id, v)| {
+                let v = match reg::find(id).map(|f| f.kind) {
+                    Some(Kind::Switch) => Value::Bool(v == "on"),
+                    Some(Kind::Choice(_)) => Value::Pick(v.into()),
+                    Some(Kind::Slider { .. }) => Value::Num(v.parse().unwrap_or(f32::NAN)),
+                    Some(Kind::Many(..) | Kind::List) => Value::List(v.split(',').map(String::from).collect()),
+                    _ => Value::Text(v.into()),
+                };
+                reg::set(&mut st.cfg, id, &v)
+            });
+            if !ok {
+                eprintln!("no such setting: {s}");
+                std::process::exit(2);
+            }
+        }
+        gfx.shared.set_family(&st.cfg.look.font);
         parts(&mut st, !has("light"));
         if has("contrast") {
             st.cfg.access.contrast = smooth_core::config::Follow::On;
@@ -1064,16 +1083,20 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    // Large text makes everything but the windows of their own grow, as `overlay::growth` does on a screen.
+    let window = matches!(list.first(), Some(What::Settings(_) | What::Lyrics | What::Desk(_)));
+    let k = if window { 1.0 } else { smooth_core::config::growth(st.cfg.general.scale, views::settings::text_scale(st), 1080.0) };
+    let scale = scale * k;
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0 / k, h: 1080.0 / k };
     // The lyrics window is drawn at the size it opens with.
     if matches!(list.first(), Some(What::Lyrics)) {
         (ctx.w, ctx.h) = (views::lyrics::W, views::lyrics::H);
     }
     let scene = SCENE.load(std::sync::atomic::Ordering::Relaxed);
     let (w, h) = match list.first() {
-        // A bar at the left or right needs the whole height.
-        None if matches!(scene, 1 | 2 | 4 | 5) || st.cfg.bar.edge.upright() => (1920.0, 1080.0),
-        None => (1920.0, 130.0),
+        // Only at the bottom is a strip enough.
+        None if matches!(scene, 1 | 2 | 4 | 5) || st.cfg.bar.edge != smooth_core::config::Edge::Bottom => (ctx.w, ctx.h),
+        None => (ctx.w, 130.0),
         Some(What::Island(Island::Pill)) if scene == 3 => {
             let s = views::bar::upright_size(st);
             (s.1 + 80.0, s.0 + 80.0)

@@ -1136,6 +1136,10 @@ impl App {
                     self.look();
                     self.restyle();
                     self.wallpaper();
+                    // The text size of Windows changed.
+                    if self.screens.iter().any(|s| s.scale != s.m.scale * crate::overlay::growth(&self.st, &s.m)) {
+                        self.start_over();
+                    }
                 }
                 self.after(Tick::Display, 400);
             }
@@ -3190,7 +3194,8 @@ impl App {
             self.st.barw.asked = None;
         }
         let only = |c: &Config| smooth_core::features::effective(c, "bar.windows_only");
-        if was.general.scale != now.general.scale || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens || only(&was) != only(&now) {
+        let grown = self.screens.iter().any(|s| s.scale != s.m.scale * crate::overlay::growth(&self.st, &s.m));
+        if grown || was.bar.edge != now.bar.edge || was.bar.all_screens != now.bar.all_screens || only(&was) != only(&now) {
             let open = self.shown.panel.clone();
             self.start_over();
             // Stay in the settings while trying things out.

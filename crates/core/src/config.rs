@@ -104,6 +104,13 @@ choice!(
     /// How smooth movements are: Full at the screen's rate, Balanced full when plugged in, Saver shorter and simpler.
     Rate { Balanced, Full, Saver }
 );
+/// How much larger the bar, the island and the panels are drawn: the size the user chose, times the size of text, on a
+/// screen this high (in units of its own scale). Everything grows together, so nothing is cut off; at most 160 percent,
+/// and never so much that a panel no longer fits, unless the user chose that size themselves.
+pub fn growth(size: f32, text: f32, high: f32) -> f32 {
+    let most = (high / 640.0).min(1.6).max(size);
+    (size * text).clamp(0.7, most.max(0.7))
+}
 impl Rate {
     /// Are movements to be shorter and simpler now?
     pub fn spares(self, on_battery: bool) -> bool {
@@ -1268,6 +1275,16 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_text_makes_everything_grow_as_far_as_it_fits() {
+        assert_eq!(growth(1.0, 1.0, 1080.0), 1.0);
+        assert_eq!(growth(1.0, 1.25, 1080.0), 1.25);
+        assert_eq!(growth(1.0, 2.0, 1080.0), 1.6);
+        assert_eq!(growth(1.0, 2.0, 720.0), 1.125, "a small screen has less room");
+        assert_eq!(growth(1.4, 1.5, 720.0), 1.4, "what was chosen stays");
+        assert_eq!(growth(0.7, 0.9, 1080.0), 0.7);
+        assert_eq!(growth(1.0, 2.0, 100.0), 1.0);
+    }
     #[test]
     fn motion_is_spared_when_asked_and_on_battery() {
         assert!(Rate::Saver.spares(false) && Rate::Saver.spares(true));

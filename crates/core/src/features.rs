@@ -593,7 +593,7 @@ pub static ALL: &[Feature] = &[
         .words("find"),
     f("general.first_start", General, "Settings", "First start again", "Shows the three steps of the first start again: how much the app should do, and whether it replaces the taskbar."),
     // Accessibility.
-    f("access.text", Accessibility, "Text", "Text size", "How large all text is. Like Windows follows the text size in the accessibility settings of Windows. Rows grow with the text.")
+    f("access.text", Accessibility, "Text", "Text size", "How large all text is. Like Windows follows the text size in the accessibility settings of Windows. In the settings rows grow with the text; the bar, the island and the panels grow as a whole, up to 160 percent and as far as the screen has room.")
         .choice(&[("0", "Like Windows"), ("90", "90%"), ("100", "100%"), ("110", "110%"), ("125", "125%"), ("150", "150%"), ("175", "175%"), ("200", "200%")], "0")
         .io(n!(access.text))
         .parity(&["C1"])
@@ -660,7 +660,7 @@ pub static ALL: &[Feature] = &[
         .io(s!(look.accent))
         .parity(&["A12"])
         .words("color colour highlight"),
-    f("look.font", Look, "Text", "Font", "Segoe UI Variable is the font of Windows. The others come with Hyalo, or type the name of any installed font.")
+    f("look.font", Look, "Text", "Font", "Segoe UI Variable is the font of Windows. Type the name of any other font that is installed on this PC. One that is not there changes nothing.")
         .text("")
         .io(s!(look.font))
         .parity(&["A9"])
