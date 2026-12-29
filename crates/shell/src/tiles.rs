@@ -260,6 +260,13 @@ fn save_records(r: &BTreeMap<String, Made>) -> Result<(), String> {
 pub fn any_connected() -> bool {
     !records().is_empty()
 }
+/// Where a file really is: a settings file kept elsewhere and linked here stays a link.
+fn real(file: &Path) -> PathBuf {
+    match std::fs::symlink_metadata(file) {
+        Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(file).unwrap_or_else(|_| file.into()),
+        _ => file.into(),
+    }
+}
 fn backup_of(file: &Path) -> PathBuf {
     let mut n = file.file_name().unwrap_or_default().to_os_string();
     n.push(".hyalo-backup");
@@ -299,7 +306,7 @@ pub fn apply(p: &Plan) -> Result<(), String> {
     if let Some(b) = &p.before {
         write_atomic(&backup_of(&p.file), b.as_bytes()).map_err(|e| e.to_string())?;
     }
-    write_atomic(&p.file, p.after.as_bytes()).map_err(|e| e.to_string())?;
+    write_atomic(&real(&p.file), p.after.as_bytes()).map_err(|e| e.to_string())?;
     let mut r = records();
     r.insert(p.tool.key().into(), p.made.clone());
     save_records(&r)
@@ -325,12 +332,14 @@ pub fn disconnect(t: Tool) -> Result<(), String> {
             std::fs::remove_file(&file).map_err(|e| e.to_string())?;
         } else {
             let b = std::fs::read(&backup).map_err(|e| e.to_string())?;
-            write_atomic(&file, &b).map_err(|e| e.to_string())?;
+            write_atomic(&real(&file), &b).map_err(|e| e.to_string())?;
+            // The same bytes twice: the copy has done its work. After an edit it stays, below.
+            let _ = std::fs::remove_file(&backup);
         }
     } else {
         match hookfile::disconnect(t, &text, &made) {
             Ok(Some(out)) if out.is_empty() && made.file => std::fs::remove_file(&file).map_err(|e| e.to_string())?,
-            Ok(Some(out)) => write_atomic(&file, out.as_bytes()).map_err(|e| e.to_string())?,
+            Ok(Some(out)) => write_atomic(&real(&file), out.as_bytes()).map_err(|e| e.to_string())?,
             Ok(None) => {}
             Err(hookfile::Refuse::Unreadable(why)) => return Err(format!("{why} {}", tr("Nothing was changed; remove the lines with hyaloctl by hand."))),
         }
@@ -461,6 +470,50 @@ pub fn check(what: &str, tool: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Connect and take back every tool on copies of real settings, byte for byte. Put the copies into a folder and run
+    /// `HYALO_TOOLS_HOME=<folder> HYALO_HOME=<other> cargo test -p smooth-shell -- --ignored connecting_leaves`
+    #[test]
+    #[ignore]
+    fn connecting_leaves_no_trace() {
+        let home = PathBuf::from(std::env::var_os("HYALO_TOOLS_HOME").expect("copies, never the real files"));
+        assert!(std::env::var_os("HYALO_HOME").is_some());
+        fn all(d: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+            for e in std::fs::read_dir(d).unwrap().flatten() {
+                if e.path().is_dir() {
+                    all(&e.path(), out);
+                } else {
+                    out.insert(e.path(), std::fs::read(e.path()).unwrap());
+                }
+            }
+        }
+        let look = || {
+            let mut m = BTreeMap::new();
+            all(&home, &mut m);
+            m
+        };
+        // `ctl()` wants the client beside this program.
+        let ctl = std::env::current_exe().unwrap().with_file_name("hyaloctl.exe");
+        let made = !ctl.exists() && std::fs::write(&ctl, b"").is_ok();
+        let before = look();
+        for round in 0..3 {
+            for t in Tool::ALL {
+                match plan(t).and_then(|p| apply(&p).map(|()| p)) {
+                    Ok(p) => {
+                        assert!(hookfile::connected(t, &std::fs::read_to_string(&p.file).unwrap()));
+                        disconnect(t).unwrap();
+                        println!("{round} {} connected and taken back", t.key());
+                    }
+                    Err(e) => println!("{round} {}: {e}", t.key()),
+                }
+                assert!(look() == before, "{} left something", t.key());
+            }
+        }
+        assert!(records().is_empty());
+        if made {
+            let _ = std::fs::remove_file(ctl);
+        }
+    }
     #[test]
     fn versions_compare_by_number() {
         assert!(older("1.0.9", "1.0.38") && !older("2.1.358", "1.0.38") && !older("1.0.38", "1.0.38"));

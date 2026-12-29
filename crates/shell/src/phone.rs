@@ -95,6 +95,20 @@ struct Ctx {
     running: AtomicUsize,
 }
 
+/// One of the `MAX_CONN` places.
+struct Place(Arc<AtomicUsize>);
+impl Place {
+    fn take(live: &Arc<AtomicUsize>) -> Place {
+        live.fetch_add(1, SeqCst);
+        Place(live.clone())
+    }
+}
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, SeqCst);
+    }
+}
+
 pub struct Server {
     pub addr: SocketAddr,
     pub key: String,
@@ -125,15 +139,12 @@ impl Server {
                     let _ = conn.shutdown(Shutdown::Both);
                     continue;
                 }
-                live.fetch_add(1, SeqCst);
-                let (c, mine) = (c.clone(), live.clone());
-                let spawned = std::thread::Builder::new().name("phone-conn".into()).spawn(move || {
+                // Given back however the thread ends, also when it never starts.
+                let (c, place) = (c.clone(), Place::take(&live));
+                let _ = std::thread::Builder::new().name("phone-conn".into()).spawn(move || {
+                    let _place = place;
                     handle(conn, &c);
-                    mine.fetch_sub(1, SeqCst);
                 });
-                if spawned.is_err() {
-                    live.fetch_sub(1, SeqCst);
-                }
             }
             // The listener goes here: from now on the port is closed.
         })?;
@@ -734,6 +745,97 @@ mod tests {
         // Too big for the limit.
         s.with(|sh| sh.max = 10);
         assert!(status(&up("big.bin", 11, &[0; 11])).contains("413"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// What someone on the same Wi-Fi could try (prompt 14): guesses at the key, broken and endless requests, names
+    /// that want out of the folder, and more connections than there are places.
+    #[test]
+    fn it_cannot_be_broken_from_outside() {
+        let d = folder("abuse");
+        let inbox = d.join("in");
+        std::fs::write(d.join("secret.txt"), b"not on the shelf").unwrap();
+        let (s, rx) = server(vec![], &inbox);
+        let mut nearly = s.key.clone();
+        nearly.replace_range(25.., if s.key.ends_with('A') { "B" } else { "A" });
+        let (long, small) = ("K".repeat(1500), s.key.to_lowercase());
+        for k in ["", "x", &nearly, &s.key[..25], &small, &long, "%00", "..", &format!("{}%00", s.key)] {
+            for rest in ["", "/", "/list", "/file/1", "/zip", "/file/../../secret.txt"] {
+                assert_eq!(call(&s, &format!("GET /{k}{rest} HTTP/1.1\r\nHost: {{host}}\r\n\r\n"), b""), NOT_FOUND, "{k} {rest}");
+            }
+        }
+        let many: String = (0..60).map(|i| format!("X-{i}: y\r\n")).collect();
+        for raw in [
+            "\r\n\r\n".to_string(),
+            "\0\0\0\0\r\n\r\n".into(),
+            "GET /{key}/ HTTP/9.9\r\nHost: {host}\r\n\r\n".into(),
+            "GET http://{host}/{key}/ HTTP/1.1\r\nHost: {host}\r\n\r\n".into(),
+            "DELETE /{key}/list HTTP/1.1\r\nHost: {host}\r\n\r\n".into(),
+            "POST /{key}/text HTTP/1.1\r\nHost: {host}\r\nTransfer-Encoding: chunked\r\n\r\n".into(),
+            "POST /{key}/text HTTP/1.1\r\nHost: {host}\r\nContent-Length: 5\r\nContent-Length: 6\r\n\r\n".into(),
+            "POST /{key}/text HTTP/1.1\r\nHost: {host}\r\nContent-Length: -1\r\n\r\n".into(),
+            "POST /{key}/text HTTP/1.1\r\nHost: {host}\r\nContent-Length: 99999999999999999999\r\n\r\n".into(),
+            "GET /{key}/ HTTP/1.1\r\nHost: {host}\r\nOrigin: https://evil.example\r\n\r\n".into(),
+            "GET /{key}/ HTTP/1.1\r\nHost: {host}\r\nSec-Fetch-Site: cross-site\r\n\r\n".into(),
+            "GET /{key}/file/99999999999999 HTTP/1.1\r\nHost: {host}\r\n\r\n".into(),
+            "GET /{key}/file/-1 HTTP/1.1\r\nHost: {host}\r\n\r\n".into(),
+            format!("GET /{{key}}/ HTTP/1.1\r\nHost: {{host}}\r\n{many}\r\n"),
+        ] {
+            assert_eq!(call(&s, &raw, b""), NOT_FOUND, "{raw:?}");
+        }
+        // A head without an end is cut off at 8 KB, not collected.
+        let mut t = TcpStream::connect(s.addr).unwrap();
+        let _ = t.set_read_timeout(Some(Duration::from_secs(5)));
+        let sent = (0..2000).take_while(|_| t.write_all(&[b'A'; 8192]).is_ok()).count();
+        assert!(sent < 2000, "it hung up");
+        // Nobody with a wrong request was taken for the first phone, or heard of.
+        assert_eq!(rx.try_iter().count(), 0);
+
+        let mine = cookie_of(&call(&s, "GET /{key}/ HTTP/1.1\r\nHost: {host}\r\n\r\n", b""));
+        s.with(|sh| sh.senders.push(mine.clone()));
+        let head = |what: &str, len: u64| format!("POST /{{key}}/{what} HTTP/1.1\r\nHost: {{host}}\r\nCookie: hy={mine}\r\nContent-Length: {len}\r\n\r\n");
+        assert!(status(&call(&s, &head("text", 900_000_000), b"")).contains("413"));
+        assert!(status(&call(&s, &head("up?name=x.bin", 900_000_000_000), b"")).contains("413"));
+        assert!(status(&call(&s, &head("text", 3), b"\xff\xfe\x00")).contains("400"));
+        let odd = [
+            "..%2F..%2Fsecret.txt",
+            "C:%5CWindows%5Cx.txt",
+            "%5C%5Cserver%5Cshare%5Cx",
+            "CON",
+            "nul.txt",
+            "a.txt:stream",
+            "%2E%2E",
+            "%20",
+            "x.",
+            "%E2%80%AEgnp.exe",
+            "a%00b.txt",
+            "%0D%0ASet-Cookie:%20a=b",
+        ];
+        for n in odd {
+            assert!(status(&call(&s, &head(&format!("up?name={n}"), 3), b"abc")).contains("200"), "{n}");
+        }
+        let long = "n".repeat(1900);
+        assert!(status(&call(&s, &head(&format!("up?name={long}"), 3), b"abc")).contains("200"));
+        assert_eq!(std::fs::read_dir(&inbox).unwrap().flatten().filter(|e| e.metadata().is_ok_and(|m| m.is_file() && m.len() == 3)).count(), odd.len() + 1, "each one a plain file in the folder");
+        assert_eq!(std::fs::read(d.join("secret.txt")).unwrap(), b"not on the shelf");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 2, "nothing beside it");
+
+        // A hundred connections that say nothing take the eight places and no more; once they go, it answers again.
+        let idle: Vec<_> = (0..100).filter_map(|_| TcpStream::connect(s.addr).ok()).collect();
+        std::thread::sleep(Duration::from_millis(300));
+        let mut open = 0;
+        for t in &idle {
+            let _ = t.set_read_timeout(Some(Duration::from_millis(20)));
+            let mut b = [0u8; 1];
+            let mut t = t;
+            open += matches!(t.read(&mut b), Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock)) as usize;
+        }
+        assert!(open <= MAX_CONN, "{open} places");
+        drop(idle);
+        std::thread::sleep(Duration::from_millis(500));
+        let list = call(&s, &format!("GET /{{key}}/list HTTP/1.1\r\nHost: {{host}}\r\nCookie: hy={mine}\r\n\r\n"), b"");
+        assert!(status(&list).contains("200"));
+        drop(s);
         let _ = std::fs::remove_dir_all(&d);
     }
 
