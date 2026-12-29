@@ -905,7 +905,7 @@ impl App {
                     self.after(Tick::Look, 2000);
                 }
             }
-            Tick::Cover => taskbar::cover(),
+            Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
             Tick::IsleOpen => self.isle_open(),
             Tick::Unhover => {
