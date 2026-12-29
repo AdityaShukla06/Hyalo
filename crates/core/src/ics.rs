@@ -202,6 +202,13 @@ fn length(v: &str) -> Option<i64> {
     (any && num.is_empty()).then_some(total.min(LONGEST))
 }
 
+/// Whether this is a calendar with nothing missing at its end, as there is after a connection that broke off. Some servers
+/// put a note of their own behind it.
+pub fn whole(text: &str) -> bool {
+    let last = text.lines().rev().map(str::trim).find(|l| ["BEGIN:VCALENDAR", "END:VCALENDAR"].iter().any(|p| l.eq_ignore_ascii_case(p)));
+    last.is_some_and(|l| l.len() == "END:VCALENDAR".len())
+}
+
 /// The lines of a calendar: the long ones put together again, and what begins or ends a part in capitals.
 fn unfold(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -623,6 +630,12 @@ mod tests {
         let text = "BEGIN:VEVENT\nSUMMARY:Team Sync\nDTSTART:20261207T090000\nrrule:freq=Weekly;ByDay=mo,We;count=2\nEND:VEVENT";
         let r = list(text, Date::new(2026, 12, 1), 31);
         assert_eq!(r, [("Team Sync".to_string(), "2026-12-07 9:00".to_string()), ("Team Sync".to_string(), "2026-12-09 9:00".to_string())]);
+    }
+    #[test]
+    fn a_calendar_that_was_cut_off() {
+        let t = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        assert!(whole(t) && whole(&t.to_lowercase()) && whole(&format!("{t}<!-- cached -->")));
+        assert!(!whole(&t[..t.len() - 5]) && !whole("<html>") && !whole("") && !whole(&format!("{t}BEGIN:VCALENDAR\r\n")));
     }
     #[test]
     fn weeks_begin_where_the_rule_says() {

@@ -1,7 +1,7 @@
 //! Fetching documents, and new versions of the program.
 use std::ffi::c_void;
 use windows::core::*;
-use windows::Win32::Foundation::E_INVALIDARG;
+use windows::Win32::Foundation::{ERROR_FILE_TOO_LARGE, ERROR_TIMEOUT, E_INVALIDARG};
 use windows::Win32::Networking::WinHttp::*;
 
 struct Handle(*mut c_void);
@@ -23,9 +23,15 @@ impl Drop for Handle {
 }
 
 const LIMIT: usize = 8 << 20;
+/// How long one answer may take, all of it.
+const LONGEST: std::time::Duration = std::time::Duration::from_secs(120);
 
 pub fn get(url: &str) -> Result<String> {
-    fetch(url, LIMIT, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+    get_up_to(url, LIMIT)
+}
+/// The same for what may be longer.
+pub fn get_up_to(url: &str, limit: usize) -> Result<String> {
+    fetch(url, limit, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 /// The server has answered that there is no such thing.
 pub fn missing(e: &Error) -> bool {
@@ -35,7 +41,7 @@ fn status(code: u32) -> HRESULT {
     HRESULT(0x8019_0000u32 as i32 | code as i32)
 }
 
-/// Not more than about `limit` bytes. `so_far` hears how many there are.
+/// What is longer than `limit` bytes is an error: a part of it could be taken for the whole. `so_far` hears how many there are.
 pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     let r = request(url, concat!("Hyalo/", env!("CARGO_PKG_VERSION")), limit, so_far)?;
     if r.code != 200 {
@@ -70,6 +76,7 @@ fn request(url: &str, agent: &str, limit: usize, so_far: impl FnMut(usize)) -> R
 }
 
 fn send(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize), plain: bool) -> Result<Reply> {
+    let begun = std::time::Instant::now();
     // SAFETY: every handle is closed by `Handle`; the buffers passed live across each call and their sizes are given.
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
@@ -102,8 +109,19 @@ fn send(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize), pla
         loop {
             let mut n = 0;
             WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
-            if n == 0 || out.len() > limit {
+            if n == 0 {
                 break;
+            }
+            if out.len() + n as usize > limit {
+                // Of a website that is only looked at, the first part is enough.
+                if plain {
+                    break;
+                }
+                return Err(ERROR_FILE_TOO_LARGE.into());
+            }
+            // A server that hands over a few bytes now and then would hold us for ever.
+            if begun.elapsed() > LONGEST {
+                return Err(ERROR_TIMEOUT.into());
             }
             out.extend_from_slice(&b[..n as usize]);
             so_far(out.len());
