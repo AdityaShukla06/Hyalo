@@ -116,12 +116,20 @@ fn send(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize), pla
         let retry_after = WinHttpQueryHeaders(r.0, WINHTTP_QUERY_RETRY_AFTER, None, Some(text.as_mut_ptr() as _), &mut n, std::ptr::null_mut())
             .ok()
             .and_then(|_| String::from_utf16_lossy(&text[..(n as usize / 2).min(text.len())]).trim().parse::<u64>().ok());
+        let mut n = (text.len() * 2) as u32;
+        let promised = WinHttpQueryHeaders(r.0, WINHTTP_QUERY_CONTENT_LENGTH, None, Some(text.as_mut_ptr() as _), &mut n, std::ptr::null_mut())
+            .ok()
+            .and_then(|_| String::from_utf16_lossy(&text[..(n as usize / 2).min(text.len())]).trim().parse::<usize>().ok());
         let mut out = vec![];
         let mut b = [0u8; 16384];
         loop {
             let mut n = 0;
             WinHttpReadData(r.0, b.as_mut_ptr() as _, b.len() as u32, &mut n)?;
             if n == 0 {
+                // Windows says nothing when the line is cut; half a calendar must not replace a whole one.
+                if promised.is_some_and(|p| out.len() < p) {
+                    return Err(windows::Win32::Foundation::ERROR_HANDLE_EOF.into());
+                }
                 break;
             }
             if out.len() + n as usize > limit {
@@ -139,5 +147,56 @@ fn send(url: &str, agent: &str, limit: usize, mut so_far: impl FnMut(usize), pla
             so_far(out.len());
         }
         Ok(Reply { code: code as u16, retry_after, body: out })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::time::{Duration, Instant};
+
+    /// A server on this PC that does `f` with its first visitor.
+    fn server(f: impl FnOnce(TcpStream) + Send + 'static) -> String {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let _ = s.read(&mut [0; 2048]);
+                f(s)
+            }
+        });
+        format!("http://{at}/x")
+    }
+    fn ask(url: &str) -> (Result<Reply>, Duration) {
+        let t = Instant::now();
+        (send(url, "test", 100_000, |_| {}, true), t.elapsed())
+    }
+
+    #[test]
+    fn a_bad_server_costs_time_but_nothing_else() {
+        // Nobody there, nonsense, an answer cut off, and one that promises more than it sends.
+        assert!(ask("http://127.0.0.1:1/x").0.is_err());
+        assert!(ask(&server(|mut s| drop(s.write_all(b"\0\xff\xfe nonsense \r\n\r\n")))).0.is_err());
+        assert!(ask(&server(drop)).0.is_err());
+        assert!(ask(&server(|mut s| drop(s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\nshort")))).0.is_err());
+        // One without an end is read no further than the limit.
+        let (r, t) = ask(&server(|mut s| {
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+            while s.write_all(&[b'x'; 65536]).is_ok() {}
+        }));
+        assert!(r.unwrap().body.len() <= 100_000 && t < Duration::from_secs(5));
+        // Encryption is never given up for a fetch.
+        assert!(get("http://127.0.0.1:1/x").is_err_and(|e| e.code() == E_INVALIDARG));
+    }
+
+    #[test]
+    fn a_silent_server_is_left_after_a_while() {
+        let (r, t) = ask(&server(|s| {
+            std::thread::sleep(Duration::from_secs(40));
+            drop(s);
+        }));
+        assert!(r.is_err() && t < Duration::from_secs(25), "{t:?}");
     }
 }
