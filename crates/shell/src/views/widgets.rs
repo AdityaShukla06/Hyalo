@@ -484,7 +484,7 @@ fn app_windows(ui: &mut Ui, id: &str) {
         if on {
             ui.p.fill(r, 15.0, c.accent.alpha(0.18));
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
+        ui.spot(r, &st.window_name(w), 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
         preview(ui, w, r, true, player);
     }
 }

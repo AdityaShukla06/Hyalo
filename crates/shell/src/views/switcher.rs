@@ -68,7 +68,7 @@ pub fn draw(ui: &mut Ui) {
         if on {
             ui.out.ring = Some((r, 16.0));
         }
-        let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        let s = ui.spot(r, &st.window_name(win), 16.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
         s.glow = None;
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
@@ -100,7 +100,7 @@ fn cards(ui: &mut Ui, style: SwitchStyle, mut a: Rect) {
         let at = rect(card.x - card.w / 2.0, card.y - card.h / 2.0, card.w, card.h);
         if card.fade > 0.0 {
             let (x, y, w, h) = card.bounds();
-            let s = ui.spot(rect(x, y, w, h), &win.title, 12.0, Act::Window(hwnd));
+            let s = ui.spot(rect(x, y, w, h), &st.window_name(win), 12.0, Act::Window(hwnd));
             s.role = Role::Radio(card.index == st.selected);
             s.glow = None;
         }

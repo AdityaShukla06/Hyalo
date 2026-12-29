@@ -1068,6 +1068,14 @@ impl State {
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
+    /// What a screen reader says for a window: some have no title, and "option" alone says nothing.
+    pub fn window_name(&self, w: &os::wins::Win) -> String {
+        if w.title.trim().is_empty() {
+            self.owner.get(&w.hwnd).map(|id| self.app_name(id)).filter(|n| !n.is_empty()).unwrap_or_else(|| smooth_core::i18n::tr("Window without a title").into())
+        } else {
+            w.title.clone()
+        }
+    }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(a) = self.app(id) {
             return a.name.clone();
