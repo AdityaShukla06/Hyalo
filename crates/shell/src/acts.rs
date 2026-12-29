@@ -636,7 +636,7 @@ impl App {
         use smooth_core::taskbar::Click;
         let w = self.windows_of(id, monitor);
         let front = w.iter().position(|h| *h == self.st.active);
-        let away = front.is_some_and(|i| self.st.wins.iter().any(|x| x.hwnd == w[i] && x.minimized));
+        let away = front.is_some_and(|i| wins::minimized(w[i]));
         let choosing = self.panel() == Some(&What::Windows(id.to_string())) && !self.soft;
         match smooth_core::taskbar::click(w.len(), front, away, self.st.cfg.bar.previews, choosing) {
             Click::Launch => self.launch(id.to_string(), false, monitor),
