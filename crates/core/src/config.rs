@@ -1235,11 +1235,23 @@ impl Config {
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
-        if t.parse::<toml::Table>().is_err() {
+        let c = Config::parse(&t);
+        match t.parse::<toml::Table>() {
             // A slip made by hand would otherwise be lost for good with the next change.
-            let _ = std::fs::copy(path, path.with_extension("broken.toml"));
+            Err(_) => drop(std::fs::copy(path, path.with_extension("broken.toml"))),
+            // Written by a newer version, which may come back: what it knew and we do not would be lost the same way.
+            Ok(all) if c.is_strange(&all) => drop(std::fs::copy(path, path.with_extension("newer.toml"))),
+            Ok(_) => {}
         }
-        Config::parse(&t)
+        c
+    }
+    /// Are there sections or settings in the file that this version does not have?
+    fn is_strange(&self, all: &toml::Table) -> bool {
+        let Ok(own) = toml::Table::try_from(self) else { return false };
+        all.iter().any(|(k, v)| match (own.get(k), v) {
+            (Some(toml::Value::Table(o)), toml::Value::Table(t)) => k != "more" && t.keys().any(|x| !o.contains_key(x)),
+            (o, _) => o.is_none(),
+        })
     }
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
@@ -1250,6 +1262,20 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_of_a_newer_version_are_kept_beside() {
+        let d = std::env::temp_dir().join(format!("hyalo-newer-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (f, beside) = (d.join("config.toml"), d.join("config.newer.toml"));
+        Config::default().save(&f).unwrap();
+        Config::load(&f);
+        assert!(!beside.exists(), "nothing strange in our own");
+        let new = "[holograms]\non = true\n[look]\nplasma = 3\n";
+        std::fs::write(&f, new).unwrap();
+        assert_eq!(Config::load(&f), Config::parse(new));
+        assert_eq!(std::fs::read_to_string(&beside).unwrap(), new);
+        let _ = std::fs::remove_dir_all(&d);
+    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

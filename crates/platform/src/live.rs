@@ -140,6 +140,8 @@ struct Host {
     fit: Fit,
     matrix: Option<[f32; 20]>,
     fps: u32,
+    /// The graphics card went away. Everything here was made on it, so the shell starts us afresh.
+    gone: bool,
 }
 
 impl Host {
@@ -380,7 +382,7 @@ impl Host {
             }
             for s in self.surfaces.iter_mut().filter(|s| &s.screen.video == v) {
                 if s.play || slot.dirty || !s.out.shown() {
-                    let _ = slot.player.draw(&self.dev, &mut s.out, self.matrix.as_ref());
+                    self.gone |= slot.player.draw(&self.dev, &mut s.out, self.matrix.as_ref()).is_err() && self.dev.lost();
                 }
             }
             slot.drawn = Instant::now();
@@ -472,7 +474,7 @@ pub fn host() -> i32 {
         let inst = GetModuleHandleW(None).unwrap_or_default();
         CreateWindowExW(WS_EX_TOOLWINDOW, QUIET, w!("Hyalo live wallpaper host"), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None).ok()
     };
-    let mut h = Host { dev, layout: None, hook: None, surfaces: vec![], slots: HashMap::new(), fit: Fit::Fill, matrix: None, fps: 30 };
+    let mut h = Host { dev, layout: None, hook: None, surfaces: vec![], slots: HashMap::new(), fit: Fit::Fill, matrix: None, fps: 30, gone: false };
     h.find_layer();
     say(&Answer::Ready { hardware: h.dev.hardware, layout: h.layout.map_or("none", |l| l.name()).into() });
     let mut playing = false;
@@ -502,6 +504,10 @@ pub fn host() -> i32 {
             h.recover();
         }
         h.frame();
+        // A paused video hears of it with the next word from the shell.
+        if h.gone || h.dev.lost() {
+            return 4;
+        }
         // Wake with the compositor while a video plays, and while a player still has a first frame to show.
         playing = h.slots.values().any(|s| s.player.playing || (!s.ready && !s.failed) || s.dirty);
     }

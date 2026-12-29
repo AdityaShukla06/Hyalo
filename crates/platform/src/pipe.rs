@@ -154,26 +154,44 @@ fn listen(io: &mut Io) -> Listen {
     // SAFETY: the OVERLAPPED is boxed in `io` and outlives the operation.
     match unsafe { ConnectNamedPipe(io.h, Some(&mut *io.ov)) } {
         Ok(()) => Listen::Waiting,
-        Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() => {
+        // Or it came, wrote and went before we waited: what it wrote is still there to be read.
+        Err(e) if e.code() == ERROR_PIPE_CONNECTED.to_hresult() || e.code() == ERROR_NO_DATA.to_hresult() => {
             // SAFETY: our own event, so the loop wakes for it.
             let _ = unsafe { SetEvent(io.ev) };
             Listen::Here
         }
         Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => Listen::Waiting,
-        Err(_) => Listen::Failed,
+        Err(_) => {
+            // Never deaf for good: the loop makes a fresh instance, but not in a hurry.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            // SAFETY: as above.
+            let _ = unsafe { SetEvent(io.ev) };
+            Listen::Failed
+        }
+    }
+}
+
+/// An event both sides hold: closed when the last of them lets go, so nobody signals a handle that is something else by now.
+struct Stop(HANDLE);
+// SAFETY: an event handle may be signalled and waited for from any thread.
+unsafe impl Send for Stop {}
+// SAFETY: as above.
+unsafe impl Sync for Stop {}
+impl Drop for Stop {
+    fn drop(&mut self) {
+        // SAFETY: our own event, and nobody else holds it any more.
+        let _ = unsafe { CloseHandle(self.0) };
     }
 }
 
 /// The pipe while it is open; it closes, with every connection, when this is dropped.
 pub struct Serve {
-    stop: HANDLE,
+    stop: std::sync::Arc<Stop>,
 }
-// SAFETY: an event handle may be signalled from any thread.
-unsafe impl Send for Serve {}
 impl Drop for Serve {
     fn drop(&mut self) {
-        // SAFETY: the thread owns and closes its handles once it sees the event; the event itself is closed by it too.
-        let _ = unsafe { SetEvent(self.stop) };
+        // SAFETY: the event is open as long as we hold it; the thread closes its own handles once it sees it.
+        let _ = unsafe { SetEvent(self.stop.0) };
     }
 }
 
@@ -187,24 +205,32 @@ pub fn serve(name: &str, mut on: impl FnMut(Event) + Send + 'static) -> windows:
     let sd = Sd(psd);
     let name = HSTRING::from(name);
     let first = instance(&name, &sd, true)?;
-    // SAFETY: a manual-reset event; the thread closes it.
-    let stop = unsafe { CreateEventW(None, true, false, PCWSTR::null())? };
+    // SAFETY: a manual-reset event, closed by `Stop`.
+    let stop = std::sync::Arc::new(Stop(unsafe { CreateEventW(None, true, false, PCWSTR::null())? }));
     let mut wait = Io::new(first).ok_or_else(windows::core::Error::from_thread)?;
-    let stop_raw = stop.0 as isize;
+    let seen = stop.clone();
     let sd_raw = sd.0 .0 as isize;
     std::mem::forget(sd);
     crate::util::thread("tiles pipe", move || {
-        let stop = HANDLE(stop_raw as *mut c_void);
         let sd = Sd(PSECURITY_DESCRIPTOR(sd_raw as *mut c_void));
         let mut conns: Vec<(u64, Io)> = vec![];
         let mut next = 0u64;
         let mut listening = listen(&mut wait);
         loop {
-            let mut hs = vec![stop, wait.ev];
+            let mut hs = vec![seen.0, wait.ev];
             hs.extend(conns.iter().map(|c| c.1.ev));
             // SAFETY: every handle in the list is open for as long as the call.
             let r = unsafe { WaitForMultipleObjects(&hs, false, INFINITE) };
-            let i = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+            let mut i = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+            if i == 1 && conns.len() >= MAX {
+                // Full: whoever is done goes first, and may leave a place for the new one. Its event stays set.
+                // SAFETY: as above, without waiting.
+                let r = unsafe { WaitForMultipleObjects(&hs[2..], false, 0) };
+                let k = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+                if k < conns.len() {
+                    i = k + 2;
+                }
+            }
             if i == 0 || i >= hs.len() {
                 break;
             }
@@ -258,8 +284,6 @@ pub fn serve(name: &str, mut on: impl FnMut(Event) + Send + 'static) -> windows:
         }
         drop(wait);
         drop(sd);
-        // SAFETY: our own event, not used after this.
-        let _ = unsafe { CloseHandle(stop) };
     });
     Ok(Serve { stop })
 }
@@ -299,16 +323,19 @@ pub fn connect(name: &str, wait_ms: u32) -> Option<Client> {
         // SAFETY: the name lives for the call; the handle is owned by the Client made from it.
         unsafe { CreateFileW(&n, FILE_GENERIC_WRITE.0, FILE_SHARE_NONE, None, OPEN_EXISTING, flags, None) }
     };
-    let h = match open() {
-        Ok(h) => h,
-        Err(e) if e.code() == ERROR_PIPE_BUSY.to_hresult() && wait_ms > 0 => {
-            // SAFETY: plain call with a live name.
-            if !unsafe { WaitNamedPipeW(&n, wait_ms) }.as_bool() {
-                return None;
-            }
-            open().ok()?
+    let until = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms as u64);
+    let h = loop {
+        match open() {
+            Ok(h) => break h,
+            Err(e) if e.code() == ERROR_PIPE_BUSY.to_hresult() => {}
+            Err(_) => return None,
         }
-        Err(_) => return None,
+        // Somebody else may take the free place first, so again until the time is up. Zero would mean "the default".
+        let left = until.saturating_duration_since(std::time::Instant::now()).as_millis() as u32;
+        // SAFETY: plain call with a live name.
+        if left == 0 || !unsafe { WaitNamedPipeW(&n, left) }.as_bool() {
+            return None;
+        }
     };
     let c = Client(h);
     // Its owner must be the user we run as.
@@ -343,5 +370,39 @@ pub fn read_descriptor(name: &str) -> Option<String> {
         let t = s.to_string().ok();
         let _ = LocalFree(Some(HLOCAL(s.0 as *mut c_void)));
         t
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// Clients that write and leave at once, faster than the pipe can turn round: every line arrives, and it still
+    /// listens afterwards.
+    #[test]
+    fn hasty_clients_do_not_make_it_deaf() {
+        let name = format!(r"\\.\pipe\hyalo-test-hasty-{}", std::process::id());
+        let (tx, rx) = mpsc::channel();
+        let serve = serve(&name, move |e| {
+            if let Event::Data(_, b) = e {
+                let _ = tx.send(b.len());
+            }
+        })
+        .unwrap();
+        let sent: usize = std::thread::scope(|s| {
+            let n = &name;
+            (0..4).map(|_| s.spawn(move || (0..500).filter(|_| connect(n, 2000).is_some_and(|mut c| c.line("{}"))).count() * 3)).collect::<Vec<_>>().into_iter().map(|t| t.join().unwrap()).sum()
+        });
+        assert!(sent == 2000 * 3, "{sent} bytes went in");
+        let mut got = 0;
+        while got < sent {
+            got += rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("{got} of {sent} bytes arrived"));
+        }
+        assert!(connect(&name, 2000).is_some_and(|mut c| c.line("x")), "still listening");
+        drop(serve);
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(connect(&name, 0).is_none(), "gone");
     }
 }

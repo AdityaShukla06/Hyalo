@@ -142,6 +142,13 @@ impl Device {
         }
     }
 
+    /// The graphics card went away: its driver was updated or restarted, or the card was changed. Nothing made on it
+    /// works any more.
+    pub fn lost(&self) -> bool {
+        // SAFETY: a plain query on our own device.
+        unsafe { self.d3d.GetDeviceRemovedReason() }.is_err()
+    }
+
     /// Drop what only the colour step needs.
     pub fn plain_colours(&self) {
         self.colourer.borrow_mut().take();
