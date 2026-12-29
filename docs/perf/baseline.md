@@ -115,15 +115,18 @@ cloaked, the middle of three or four copies; the two others from `scripts/measur
 
 | Run | Private working set | Processor, share of one core | Target |
 |---|---|---|---|
-| Lite, fresh start / after twenty changes of mode | 21.4 / 24.5 MB | 0.3 % | 45 MB |
-| Balanced, fresh start / after twenty changes | 21.5 / 24.4 MB | 0.4 % | 60 MB |
-| Full, no video, fresh start / after twenty changes | 21.9 / 24.9 MB | 0.3 % | |
-| Full with a 1080p video | about 134 MB (sum with the 112 MB of prompt 13) | about 6.6 % while it plays | 220 MB |
-| Defaults, windows visible | 21.1 MB | 0 median, 3.0 % at most in a second | 60 MB |
-| Every new feature off | 19.1 and 20.9 MB (two runs) | 0 median | 21.6 MB + 1 (fork baseline) |
-| After opening and closing panels twenty times | 29.7 MB (+9.2) | 0.2 % | |
+| Lite, fresh start | 20.1 MB | 0.3 % | 45 MB |
+| Balanced, fresh start | 19.2 MB | 0.4 % | 60 MB |
+| Full, no video, fresh start | 19.3 MB | 0.3 % | |
+| Full with a 1080p video | about 131 MB (sum with the 112 MB of prompt 13) | about 6.6 % while it plays | 220 MB |
+| Defaults, windows visible | 19.2 MB | 0 median, 4.5 % at most in a second | 60 MB |
+| Every new feature off | 18.0 MB | 0 median | 21.6 MB + 1 (fork baseline) |
+| After opening and closing panels twenty times | about 26 MB (+7) | 0.2 % | |
 
-- The cloaked numbers are 1 to 4 MB above those of prompt 13 this morning. That is the state of the PC, not the program: the build of prompt 13, measured
-  beside this one, gave the same (fresh 21.6 and 21.5 MB, after the changes 24.1 and 24.4 MB, after the panels 29.5 and 29.7 MB).
+- These are with the segment heap of Windows 11 (see [log.md](log.md)). Just before it, the same build gave 21.4, 21.5 and 21.9 MB for the modes, 21.1 MB for
+  the defaults, 19.1 to 20.9 MB with everything off, and 29.7 MB after the panels. The build of prompt 13, measured beside that one, gave the same as it,
+  although it had given less in the morning: the state of the PC moves these numbers by 1 to 4 MB.
+- After twenty changes of mode, private bytes were 27.9 / 27.6 / 27.7 MB, 0.9 to 1.7 MB more than fresh. Windows trimmed idle programs during that part, so its working set
+  says nothing. The number after the panels is from the comparison of old and new heap (26.1 and 26.3 MB) for the same reason.
 - With `HYALO_TEST=1` about 7 MB less are used, so a run with it must not be compared with these.
-- Two hours of use: see [test-matrix.md](../test-matrix.md) and [soak.svg](soak.svg).
+- Long use: see [test-matrix.md](../test-matrix.md).
