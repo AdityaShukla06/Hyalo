@@ -71,6 +71,8 @@ pub const EDITING: Duration = Duration::from_secs(1800);
 /// Read the list, moving a plain one of an older version over first.
 pub fn load_stash(cfg: &smooth_core::config::Config) -> smooth_core::stash::Stash {
     let mut s = vault::load(&util::data_dir(), &smooth_platform::secret::Dpapi).stash();
+    // The file loses them with the next save.
+    s.forget_codes();
     s.limits = Limits::of(cfg.clip.count);
     let _ = s.expire(util::now(), cfg.clip.days);
     s

@@ -107,6 +107,8 @@ fn sealed_list(path: &Path, lock: &dyn Lock) -> Option<Stash> {
 
 /// Seal every picture and the list, read each back, and only then remove the plain files.
 fn migrate(dir: &Path, lock: &dyn Lock, mut s: Stash) -> Option<(Stash, usize)> {
+    // They are not written down again.
+    s.forget_codes();
     let mut plain: Vec<PathBuf> = vec![];
     for item in &mut s.items {
         let StashKind::Image(p) = &mut item.kind else { continue };

@@ -2,7 +2,7 @@
 use crate::color::Color;
 use crate::i18n::tr;
 use crate::search::fold;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use std::time::{Duration, Instant};
 
 /// The clipboard can report the same capture more than once. Use the stash's
@@ -142,6 +142,10 @@ impl StashItem {
             _ => 0,
         }
     }
+    /// Something that is worthless in a few minutes, and nobody's business.
+    fn passing(&self) -> bool {
+        matches!(self.kind, StashKind::Code { .. }) && !self.pinned
+    }
     fn is_image(&self) -> bool {
         matches!(self.kind, StashKind::Image(_))
     }
@@ -223,6 +227,7 @@ impl Limits {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stash {
+    #[serde(serialize_with = "lasting")]
     pub items: Vec<StashItem>,
     #[serde(default)]
     next: u64,
@@ -230,7 +235,18 @@ pub struct Stash {
     pub limits: Limits,
 }
 
+/// Login codes are never written down, unless somebody pinned one.
+fn lasting<S: Serializer>(items: &[StashItem], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(items.iter().filter(|i| !i.passing()))
+}
+
 impl Stash {
+    /// Older versions wrote login codes down. True if there were any.
+    pub fn forget_codes(&mut self) -> bool {
+        let n = self.items.len();
+        self.items.retain(|i| !i.passing());
+        self.items.len() < n
+    }
     /// How many are kept by default, not counting pinned ones: pictures, and everything else.
     pub const PICTURES: usize = 60;
     pub const OTHERS: usize = 150;
@@ -346,6 +362,19 @@ fn images(v: &[StashItem]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn login_codes_are_not_written_down() {
+        let code = |c: &str| StashKind::Code { code: c.into(), from: "Bank".into() };
+        let mut s = Stash::default();
+        s.push(StashKind::Text("a".into()), 1, None);
+        s.push(code("111222"), 2, None);
+        s.push(code("333444"), 3, None);
+        s.items[0].pinned = true;
+        let kept = serde_json::to_string(&s).unwrap();
+        assert!(!kept.contains("111222") && kept.contains("333444") && s.items.len() == 3, "{kept}");
+        assert_eq!(serde_json::from_str::<Stash>(&kept).unwrap().next, 3, "the next one gets a number of its own");
+        assert!(s.forget_codes() && !s.forget_codes() && s.items.len() == 2);
+    }
     #[test]
     fn a_number_is_never_given_twice() {
         let mut s: Stash = serde_json::from_str(r#"{"items":[{"id":7,"kind":{"Text":"a"}}]}"#).unwrap();
