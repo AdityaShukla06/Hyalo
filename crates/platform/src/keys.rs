@@ -341,6 +341,7 @@ pub fn busy() -> bool {
 
 /// Is the user pressing Ctrl+V right now?
 pub fn pasting_by_hand() -> bool {
+    // SAFETY: a plain question about the keyboard.
     [VK_CONTROL, VK_V].iter().all(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 

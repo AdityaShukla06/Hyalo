@@ -122,6 +122,7 @@ pub fn text_cursor(on: bool) {
 }
 
 fn call_message() -> u32 {
+    // SAFETY: registering a message name has no other effect.
     unsafe { RegisterWindowMessageW(w!("HyaloShellCall")) }
 }
 

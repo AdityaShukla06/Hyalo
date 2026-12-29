@@ -103,6 +103,7 @@ pub fn read(owner: isize) -> Option<Clip> {
 /// A window for a thread to read with. Windows lets everyone in who names the same window, or none at
 /// all, and whoever closes the clipboard first closes it for the others too.
 pub fn reader() -> isize {
+    // SAFETY: a message window of a class Windows has; it goes with its thread.
     unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.map_or(0, crate::util::id)
 }
 

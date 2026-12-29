@@ -355,6 +355,7 @@ fn owners() -> Vec<isize> {
 }
 /// Ask programs to add their icon again. Posted, so one that hangs cannot hold us up.
 fn call(owners: Vec<isize>) {
+    // SAFETY: registering a message name has no other effect.
     let created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     for w in owners {
         let _ = unsafe { PostMessageW(Some(hwnd(w)), created, WPARAM(0), LPARAM(0)) };

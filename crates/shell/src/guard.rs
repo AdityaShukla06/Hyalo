@@ -47,6 +47,7 @@ fn again(code: u32, lived: Duration, before: u32) -> Option<u32> {
 pub fn watch(pid: u32) {
     let before = crashes();
     // It may have ended before we could look. Then nobody knows how, but the taskbar is still to be put back.
+    // SAFETY: the handle is ours and closed after its last use.
     let end = unsafe {
         OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok().map(|p| {
             // Holds almost nothing in memory while it waits.

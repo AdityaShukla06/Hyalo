@@ -45,7 +45,9 @@ const BEST: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
 
 fn powrprof(name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
     static DLL: OnceLock<Option<isize>> = OnceLock::new();
+    // SAFETY: loaded from the system folder only and never let go.
     let h = (*DLL.get_or_init(|| unsafe { LoadLibraryExW(w!("powrprof.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok().map(|h| h.0 as isize) }))?;
+    // SAFETY: the library stays loaded; the callers know the shape of what they ask for.
     unsafe { GetProcAddress(HMODULE(h as _), name) }
 }
 /// The slider in Windows' power settings. `None` when the current plan has no modes.

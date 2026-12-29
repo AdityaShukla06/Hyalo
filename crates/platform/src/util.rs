@@ -341,6 +341,35 @@ pub fn threads() -> Vec<String> {
     out
 }
 
+/// An event that tells a thread to stop. Both sides hold it (`Arc`) and it is closed when the last lets go, so nobody
+/// signals a handle that is something else by now.
+pub struct Stop(windows::Win32::Foundation::HANDLE);
+// SAFETY: an event handle may be signalled and waited for from any thread.
+unsafe impl Send for Stop {}
+// SAFETY: as above.
+unsafe impl Sync for Stop {}
+impl Stop {
+    pub fn new() -> Result<std::sync::Arc<Stop>> {
+        // SAFETY: a plain manual-reset event, closed in Drop.
+        let e = unsafe { windows::Win32::System::Threading::CreateEventW(None, true, false, None)? };
+        Ok(std::sync::Arc::new(Stop(e)))
+    }
+    pub fn set(&self) {
+        // SAFETY: open as long as `self`.
+        let _ = unsafe { windows::Win32::System::Threading::SetEvent(self.0) };
+    }
+    /// To wait for, while this is held.
+    pub fn handle(&self) -> windows::Win32::Foundation::HANDLE {
+        self.0
+    }
+}
+impl Drop for Stop {
+    fn drop(&mut self) {
+        // SAFETY: our own event, and nobody else holds it any more.
+        let _ = unsafe { windows::Win32::Foundation::CloseHandle(self.0) };
+    }
+}
+
 pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     let r = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);

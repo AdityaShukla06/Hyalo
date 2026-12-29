@@ -9,7 +9,7 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::CoTaskMemFree;
-use windows::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects, INFINITE};
+use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects, INFINITE};
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::UI::Shell::{FOLDERID_Downloads, FOLDERID_Pictures, FOLDERID_Videos, SHGetKnownFolderPath, KNOWN_FOLDER_FLAG};
 
@@ -36,11 +36,10 @@ fn known(id: &GUID) -> Option<PathBuf> {
 }
 
 /// While it lives, the folder is watched. Dropping it ends the thread.
-pub struct Watch(isize);
+pub struct Watch(std::sync::Arc<crate::util::Stop>);
 impl Drop for Watch {
     fn drop(&mut self) {
-        // SAFETY: the event stays open until the thread has seen it; the thread closes it.
-        let _ = unsafe { SetEvent(HANDLE(self.0 as _)) };
+        self.0.set();
     }
 }
 
@@ -89,18 +88,13 @@ fn watch_dirs(name: &str, dirs: Vec<PathBuf>, tell: Tell, sizes: bool) -> Option
     if dirs.is_empty() {
         return None;
     }
-    // SAFETY: a plain event of our own.
-    let stop = unsafe { CreateEventW(None, true, false, None).ok()? };
-    let stop_raw = stop.0 as isize;
+    let stop = crate::util::Stop::new().ok()?;
+    let seen = stop.clone();
     crate::util::thread(name, move || {
-        let stop = HANDLE(stop_raw as _);
-        // SAFETY: the handles are ours and closed here.
-        unsafe {
-            run(&dirs, stop, &tell, sizes);
-            let _ = CloseHandle(stop);
-        }
+        // SAFETY: the event is open as long as `seen`.
+        unsafe { run(&dirs, seen.handle(), &tell, sizes) };
     });
-    Some(Watch(stop_raw))
+    Some(Watch(stop))
 }
 
 /// One folder being watched: its handle, its event, what Windows writes into, and the request in flight.

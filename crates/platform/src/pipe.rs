@@ -171,27 +171,13 @@ fn listen(io: &mut Io) -> Listen {
     }
 }
 
-/// An event both sides hold: closed when the last of them lets go, so nobody signals a handle that is something else by now.
-struct Stop(HANDLE);
-// SAFETY: an event handle may be signalled and waited for from any thread.
-unsafe impl Send for Stop {}
-// SAFETY: as above.
-unsafe impl Sync for Stop {}
-impl Drop for Stop {
-    fn drop(&mut self) {
-        // SAFETY: our own event, and nobody else holds it any more.
-        let _ = unsafe { CloseHandle(self.0) };
-    }
-}
-
 /// The pipe while it is open; it closes, with every connection, when this is dropped.
 pub struct Serve {
-    stop: std::sync::Arc<Stop>,
+    stop: std::sync::Arc<crate::util::Stop>,
 }
 impl Drop for Serve {
     fn drop(&mut self) {
-        // SAFETY: the event is open as long as we hold it; the thread closes its own handles once it sees it.
-        let _ = unsafe { SetEvent(self.stop.0) };
+        self.stop.set();
     }
 }
 
@@ -205,8 +191,7 @@ pub fn serve(name: &str, mut on: impl FnMut(Event) + Send + 'static) -> windows:
     let sd = Sd(psd);
     let name = HSTRING::from(name);
     let first = instance(&name, &sd, true)?;
-    // SAFETY: a manual-reset event, closed by `Stop`.
-    let stop = std::sync::Arc::new(Stop(unsafe { CreateEventW(None, true, false, PCWSTR::null())? }));
+    let stop = crate::util::Stop::new()?;
     let mut wait = Io::new(first).ok_or_else(windows::core::Error::from_thread)?;
     let seen = stop.clone();
     let sd_raw = sd.0 .0 as isize;
@@ -217,7 +202,7 @@ pub fn serve(name: &str, mut on: impl FnMut(Event) + Send + 'static) -> windows:
         let mut next = 0u64;
         let mut listening = listen(&mut wait);
         loop {
-            let mut hs = vec![seen.0, wait.ev];
+            let mut hs = vec![seen.handle(), wait.ev];
             hs.extend(conns.iter().map(|c| c.1.ev));
             // SAFETY: every handle in the list is open for as long as the call.
             let r = unsafe { WaitForMultipleObjects(&hs, false, INFINITE) };
