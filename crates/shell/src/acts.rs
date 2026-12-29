@@ -28,7 +28,17 @@ pub struct At {
 fn brings_nothing(a: &Act) -> bool {
     matches!(
         a,
-        Act::None | Act::Pin(_) | Act::Unpin(_) | Act::StartPin(..) | Act::ResetIcon(_) | Act::HideApp(_) | Act::CloseApp(_) | Act::EndTask(_) | Act::EndProcess(_) | Act::Set(_) | Act::RestartExplorer
+        Act::None
+            | Act::Pin(_)
+            | Act::Unpin(_)
+            | Act::StartPin(..)
+            | Act::ResetIcon(_)
+            | Act::HideApp(_)
+            | Act::CloseApp(_)
+            | Act::EndTask(_)
+            | Act::EndProcess(_)
+            | Act::Set(_)
+            | Act::RestartExplorer
     )
 }
 
