@@ -1147,6 +1147,7 @@ impl App {
                     self.later(t, 8000);
                 }
                 let _ = self.to.net.send(net::Cmd::Refresh);
+                self.refresh_power();
             }
             Ev::Visible(on) => {
                 self.screen_time();
@@ -2313,8 +2314,20 @@ impl App {
         util::monitor_at(x, y) == s.m.id && r.inset(-60.0, -60.0).contains(px, py.max(r.y))
     }
 
+    /// The charger was plugged in or out, battery saver started, or the PC woke up: Windows may have changed both.
+    fn refresh_power(&mut self) {
+        // Only where they have been asked for; opening quick settings asks anyway.
+        if self.st.mode.is_some() || !self.st.plans.is_empty() {
+            jobs::schemes(&self.link, jobs::Scheme::Ask);
+        }
+        let _ = self.to.light.send(power::Cmd::Refresh);
+    }
     fn power(&mut self) {
         let b = power::battery();
+        let source = |b: Option<power::Battery>| b.map(|b| (b.plugged, b.saver));
+        if source(b) != source(self.st.battery) {
+            self.refresh_power();
+        }
         if let (Some(now), true) = (b, self.st.cfg.notices.battery) {
             let n = &self.st.cfg.notices;
             let was = self.st.battery.map(|w| (w.percent, w.plugged));
