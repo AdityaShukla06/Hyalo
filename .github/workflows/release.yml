@@ -28,5 +28,7 @@ jobs:
       - run: cargo build --release --locked -p smooth-shell
       - name: It says what it should
         run: test "$(target/release/hyalo.exe --version | tr -d '\r')" = "Hyalo ${TAG#v}"
+      - name: It starts on a fresh Windows, without the Visual C++ runtime
+        run: "! grep -aqi vcruntime140 target/release/hyalo.exe"
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
       - run: gh release create "$TAG" target/release/hyalo.exe --verify-tag --title "Hyalo ${TAG#v}" --notes-file notes.md
