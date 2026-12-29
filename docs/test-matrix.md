@@ -1,0 +1,70 @@
+# Test matrix
+
+What was tried to break Hyalo for prompt 14, on 2026-12-29. Windows 11 build 26300, one screen of 1920×1080 at 100 %, see
+[machine.md](perf/machine.md). Everything ran as a trial copy (`--try`, own data folder) and mostly unseen.
+
+**passed**: tried in the running program. **logic only**: the deciding code has tests, the real thing was not tried.
+**not tested**: needs a second screen, a sign-out, a restart of Explorer, the real taskbar or wallpaper, or ears and hands.
+
+## Things that go wrong
+
+| What | Result | How, and what was found |
+|---|---|---|
+| Shell killed while the Windows taskbar is hidden | passed in prompt 09, not again | Taskbar back after 0.6 to 0.9 s. **With a video playing: not tested** |
+| Graphics device lost, wallpaper process | logic only | It now notices and ends, the shell starts it again, at most three times in ten minutes. Before, it went on drawing nothing |
+| Graphics device lost, shell | logic only | The shell paints with the software device and makes a new one when it is lost |
+| Sleep, wake, lock, unlock, other user, remote desktop | messages passed, real thing not tested | `scripts/events.py` says to a trial copy what Windows says, hundreds of times while it is used. No crash, slowest answer 370 ms |
+| Screens added, removed, turned, scaled | messages passed, real thing not tested | As above; which screen gets the bar, the island and the widgets is tested as logic |
+| 125, 150, 200 % scale | pictures only | Views painted at these scales; a real change of scale was not made |
+| Settings file: missing, empty, random bytes, zeros, cut, wrong types, silly numbers, 5 MB, a folder in its place, BOM, read-only | passed | `scripts/odd-starts.py`, 12 of 12 |
+| Settings file from a newer version | passed | Unknown settings are ignored; the file is first copied to `config.newer.toml` |
+| Disk full | not tested | Files are written beside the old one and swapped at the end, so the old one stays if writing fails. Read-only passed |
+| Clock or time zone changed | message passed, real change not tested | Found: the time could be wrong for up to a minute. Now it is right at once, and calendars are read again. Timers use a clock that only goes forward |
+| Midnight, summer time, other zones in calendars | logic only | Tests in `core` |
+| A program that does not respond, 60 windows, title of 5,000 characters, right to left, emoji, no title | passed | `scripts/crowd.py`: Hyalo always answered, 99 % within 14 ms, slowest 240 ms |
+| Every switch on and off 50 times | passed | 129 switches in 6 minutes, no crash; memory back to 46 MB at the first pause, handles and GDI objects do not climb |
+| No internet, a server that stays silent, sends nonsense or breaks off | passed | Local test servers. Found: an answer cut off halfway counted as whole. Now it is an error |
+| Slow internet | passed | An answer may take 2 minutes in all, then it is dropped; nothing on screen waits for it |
+| Phone server: wrong keys, odd names, huge requests, 100 connections | passed | Found: places were not always given back. Fixed |
+| Pipe of the tiles: hasty clients, broken lines, floods | passed | Found: it could go deaf for good. Fixed |
+| Connecting and disconnecting agents, three rounds | passed | On copies of real settings files: byte for byte as before, no file left |
+| Lyrics, weather and other pages from the internet with strange content | passed | 10 garbage tests in `core` |
+
+## Looks
+
+| What | Result | How |
+|---|---|---|
+| Four taskbar edges × five island places × resting, playing, open | passed, one screen, pictures | `scripts/looks.py`; nothing overlaps. Island and bar on the same side: the island goes to the top centre |
+| The same with two screens, hidden and shown | not tested | One screen here |
+| 16 surfaces × 6 views × dark and light | passed, pictures | 192 pictures |
+| 5 fonts at 100 and 200 % text | passed, pictures | Found: text size reached only the settings. Now everything grows |
+| High contrast with 200 % text | passed, pictures | |
+
+## Ways of using it
+
+| What | Result | How |
+|---|---|---|
+| Only the keyboard | logic only | Everything that can be clicked is in the order of Tab by construction. Nobody worked a day with it |
+| Screen reader: what it can read | passed | `scripts/reader.ps1` reads bar, panels and settings from outside: about 220 different elements. Found: windows without a title had no name. Fixed |
+| Screen reader: how it sounds | not tested | Needs Narrator and ears |
+| Reduced motion | logic only | Tests; to be looked at |
+
+## Two hours of use
+
+`scripts/soak.py` uses the app unseen: opens panels and settings, plays made-up songs, copies, tiles, notices, changes settings and modes.
+
+| Run | Actions | Crash | Memory after the start → at the end | Handles | Threads | GDI objects |
+|---|---|---|---|---|---|---|
+| Two hours, old heap | 11,700 | none | 44.0 → 49.9 MB, **5.8 MB more: failed** (limit 5) | 854 → 861 | 38 → 39 | 49 → 49 |
+| 25 minutes at ten times the pace, new heap | 10,800 | none | 34.7 → 37.7 MB, 3.0 MB more: passed | 866 → 874 | 44 → 47 | 49 → 49 |
+| Two hours, new heap | | not run yet | | | |
+
+The 5.8 MB were not a leak: the bytes in use stay flat, freed memory left holes the old heap could not give back ([log.md](perf/log.md)).
+Curves: [old heap](perf/soak-old-heap.svg).
+
+## Requests to the network
+
+A trial copy with weather, a GitHub name, a calendar and the followers widget (all made up or public) ran while its connections were
+watched from outside with `netstat`. The log of `HYALO_NET_LOG` and the outside view named the same four servers and no
+other: `api.open-meteo.com`, `github.com`, `api.github.com`, `www.gov.uk` (the calendar). Two hours with the defaults: no request at all.
+Not compared from outside: air quality, currency rates, website check, ping, lyrics, finding a town, the place name, YouTube.
