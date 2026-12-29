@@ -184,10 +184,10 @@ impl Machine {
                 } else if !self.down[VK_LWIN.0 as usize] && !self.down[VK_RWIN.0 as usize] {
                     self.win_async = false;
                     let active = std::mem::replace(&mut self.win, false);
-                    if active && !self.used && (on.win && on.has(0) || self.kept) {
+                    if active && !self.used && (self.kept || !self.with && on.win && on.has(0)) {
                         // Again, for those who hold Win back and give it to Windows only after the other key.
                         out.mask = true;
-                        if !self.kept && !self.with {
+                        if !self.kept {
                             out.key = Some(Key::Win);
                         }
                     }
@@ -619,7 +619,7 @@ mod tests {
             &[(SHIFT, true), (LWIN, true), (LWIN, false), (SHIFT, false)][..],
             &[(LWIN, true), (SHIFT, true), (SHIFT, false), (LWIN, false)][..],
         ] {
-            assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| v.key.is_none()));
+            assert!(run(&mut Machine::default(), &ALL, keys).iter().all(|v| !v.swallow && !v.mask && v.key.is_none()));
         }
         // Win+Shift+1 still launches a new window and masks Windows Start on release, in either modifier order.
         for keys in [
@@ -636,6 +636,20 @@ mod tests {
         m.step(ALT, true, &ALL, 0, false);
         m.agree(LWIN, Held { win: false, alt: false, shift: false, ctrl: false }, 0);
         assert_eq!(run(&mut m, &ALL, &[(LWIN, true), (LWIN, false)])[1].key, Some(Key::Win));
+    }
+    #[test]
+    fn ctrl_win_in_either_order_emits_no_mask_or_key() {
+        const CTRL: u16 = VK_LCONTROL.0;
+        for on in [ALL, On { win: false, ..ALL }] {
+            for keys in [
+                &[(LWIN, true), (CTRL, true), (CTRL, false), (LWIN, false)][..],
+                &[(LWIN, true), (CTRL, true), (LWIN, false), (CTRL, false)][..],
+                &[(CTRL, true), (LWIN, true), (LWIN, false), (CTRL, false)][..],
+                &[(CTRL, true), (LWIN, true), (CTRL, false), (LWIN, false)][..],
+            ] {
+                assert!(run(&mut Machine::default(), &on, keys).iter().all(|v| *v == Verdict::default()));
+            }
+        }
     }
     #[test]
     fn everything_off_changes_nothing() {
