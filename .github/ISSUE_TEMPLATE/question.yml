@@ -1,0 +1,10 @@
+name: A question
+description: Something you would like to know
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+      description: The known limits and the README answer many. If yours is about a fault, take the form for faults.
+    validations: { required: true }
