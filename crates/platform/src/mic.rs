@@ -1,4 +1,4 @@
-//! The microphone key (I25): mute the default microphone for every app, the same switch Windows shows in
+//! The microphone key: mute the default microphone for every app, the same switch Windows shows in
 //! its sound settings, and hear when anything else changes it or another microphone becomes the default.
 //!
 //! Only the endpoint's volume control is touched. No sound is ever opened, so nothing here can switch a

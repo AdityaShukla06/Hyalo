@@ -1,4 +1,4 @@
-//! Our entries in the hook settings of coding tools (D3), added and taken out again by editing the text itself.
+//! Our entries in the hook settings of coding tools, added and taken out again by editing the text itself.
 //!
 //! Nothing else in a file is touched: order, spacing, line ends and comments stay as they were. An entry is
 //! added where it belongs, in the file's own indentation; taking it out removes exactly what was added, so a file
@@ -71,7 +71,7 @@ pub fn toml_has_hooks(text: &str) -> bool {
     text.parse::<toml::Table>().is_ok_and(|t| t.contains_key("hooks"))
 }
 
-// --- JSON with places --------------------------------------------------------------------------------------
+// JSON with places.
 
 #[derive(Debug)]
 enum Node {
@@ -507,7 +507,7 @@ fn antigravity_handler(root: &Node) -> Option<Box<dyn Fn(&str) -> String + '_>> 
     None
 }
 
-// --- YAML, only as far as Hermes's `hooks:` block --------------------------------------------------------
+// YAML, only as far as Hermes's `hooks:` block.
 
 fn indent(l: &str) -> usize {
     l.len() - l.trim_start_matches(' ').len()

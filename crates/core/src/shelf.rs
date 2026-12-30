@@ -1,4 +1,4 @@
-//! Files, folders, links and texts kept on the island (P6, P7). Only paths are kept, never copies: a
+//! Files, folders, links and texts kept on the island. Only paths are kept, never copies: a
 //! file that was moved or deleted shows as missing.
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +17,7 @@ pub enum From {
     Dropped,
     Screenshot,
     Recording,
-    /// Sent from the phone (P8).
+    /// Sent from the phone.
     Phone,
 }
 

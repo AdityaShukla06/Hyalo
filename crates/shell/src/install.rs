@@ -13,7 +13,7 @@ use std::time::Duration;
 use windows::core::{w, Error, HSTRING};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-use windows::Win32::System::Registry::HKEY_CURRENT_USER;
+use windows::Win32::System::Registry::{RegCreateKeyW, RegOverridePredefKey, HKEY, HKEY_CURRENT_USER};
 use windows::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, DETACHED_PROCESS};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -55,9 +55,15 @@ fn shortcut() -> PathBuf {
     folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Hyalo.lnk")
 }
 
-/// Ask the running copy to leave, and wait until its file is free.
+/// Ask the running copy to leave, and wait until it is gone.
+fn quit() {
+    if let Some(pid) = call(Call::Quit) {
+        crate::guard::ended(pid, Duration::from_secs(10));
+    }
+}
+/// The same, until its file is free too.
 fn stop(file: &Path) -> Done {
-    call(Call::Quit);
+    quit();
     for _ in 0..60 {
         if !file.exists() || std::fs::OpenOptions::new().write(true).open(file).is_ok() {
             return Ok(());
@@ -65,6 +71,27 @@ fn stop(file: &Path) -> Done {
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(wrong(tr("Hyalo is still running")))
+}
+
+/// For checks: with `HYALO_TEST` and `HYALO_REG=Software\Some\Key`, everything written below HKEY_CURRENT_USER goes there.
+pub fn sandbox() {
+    let Some(key) = std::env::var_os("HYALO_REG").filter(|_| std::env::var_os("HYALO_TEST").is_some()) else { return };
+    let mut at = HKEY::default();
+    // SAFETY: the name outlives the call; the handle stays open for as long as the program runs.
+    let set = unsafe { RegCreateKeyW(HKEY_CURRENT_USER, &HSTRING::from(key.as_os_str()), &mut at).ok().and_then(|_| RegOverridePredefKey(HKEY_CURRENT_USER, Some(at)).ok()) };
+    if let Err(e) = set {
+        eprintln!("{e}");
+        std::process::exit(1);
+    }
+}
+
+/// Whether this is the installed copy.
+pub fn installed() -> bool {
+    exe() == home().join("hyalo.exe")
+}
+/// From the settings: another copy of this program does it, since this one has to end on the way.
+pub fn begin() -> std::io::Result<()> {
+    Command::new(exe()).arg("--install").creation_flags(CREATE_NEW_PROCESS_GROUP.0 | DETACHED_PROCESS.0).spawn().map(drop)
 }
 
 /// Copy this program to the user's programs, with a shortcut and an entry in Installed apps.
@@ -76,11 +103,7 @@ pub fn install() -> Done {
         stop(&to)?;
         std::fs::create_dir_all(home()).map_err(wrong)?;
         std::fs::copy(&from, &to).map_err(wrong)?;
-        // The small console program for live tiles goes along, if it is there.
-        let ctl = from.with_file_name("hyaloctl.exe");
-        if ctl.is_file() {
-            std::fs::copy(&ctl, home().join("hyaloctl.exe")).map_err(wrong)?;
-        }
+        crate::ctl::install(&home()).map_err(wrong)?;
     }
     let path = to.to_string_lossy();
     apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 11"))?;
@@ -92,13 +115,15 @@ pub fn install() -> Done {
         ("DisplayIcon", &path),
         ("InstallLocation", &home().to_string_lossy()),
         ("UninstallString", &format!("\"{path}\" --uninstall")),
+        ("QuietUninstallString", &format!("\"{path}\" --uninstall --quiet")),
     ] {
         util::reg_set_text(HKEY_CURRENT_USER, REMOVE, k, v)?;
     }
     for (k, v) in [("EstimatedSize", size), ("NoModify", 1), ("NoRepair", 1)] {
         util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, k, v)?;
     }
-    if from != to {
+    // A check does not start a copy that would take the taskbar.
+    if from != to && std::env::var_os("HYALO_TEST").is_none() {
         // From now on Windows starts the installed copy, not the downloaded one.
         if util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
             util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""))?;
@@ -112,6 +137,7 @@ pub fn install() -> Done {
 
 /// After an update: *Installed apps* in Windows should show the version that is there now.
 pub fn refresh() {
+    crate::ctl::refresh();
     let to = home().join("hyalo.exe");
     if exe() != to || util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").is_none() {
         return;
@@ -122,14 +148,13 @@ pub fn refresh() {
 }
 
 /// Undo all of it. Settings and lists are deleted only when the user says so.
-pub fn uninstall() -> Done {
+pub fn uninstall(quiet: bool, purge: bool) -> Done {
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };
-    if ask(tr("Remove Hyalo from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
+    if !quiet && ask(tr("Remove Hyalo from this computer?"), MB_YESNO | MB_ICONQUESTION) != IDYES {
         return Ok(());
     }
     let to = home().join("hyalo.exe");
-    call(Call::Quit);
-    std::thread::sleep(Duration::from_millis(1500));
+    quit();
     taskbar::restore();
     crate::live::restore_wallpaper();
     let _ = claude_undo();
@@ -144,18 +169,21 @@ pub fn uninstall() -> Done {
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
     let ours = std::env::var_os("HYALO_HOME").is_none() && util::data_dir().exists();
-    if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
+    crate::ctl::remove(&crate::ctl::kept());
+    if ours && if quiet { purge } else { ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES } {
         let _ = std::fs::remove_dir_all(util::data_dir());
     }
-    ask(tr("Hyalo has been removed."), MB_OK | MB_ICONINFORMATION);
+    if !quiet {
+        ask(tr("Hyalo has been removed."), MB_OK | MB_ICONINFORMATION);
+    }
+    crate::ctl::remove(&home());
     if exe() == to {
-        // A running program cannot delete itself, so a command does it a moment later:
-        // this one file, and its folder if nothing else is in it.
-        let line = format!("/C ping -n 4 127.0.0.1 >nul & del /q \"{}\" & del /q \"{}\" & rmdir \"{}\"", to.display(), home().join("hyaloctl.exe").display(), home().display());
+        // A running program cannot delete itself, so a command does it a moment later: this one file, and its folder if
+        // nothing else is in it. The guard of the copy that has just ended may use the file for a few seconds more.
+        let line = format!("/C (for /l %i in (1,1,30) do @if exist \"{0}\" (ping -n 2 127.0.0.1 >nul & del /q \"{0}\")) & rmdir \"{1}\"", to.display(), home().display());
         Command::new("cmd.exe").raw_arg(line).current_dir(std::env::temp_dir()).creation_flags(CREATE_NO_WINDOW.0).spawn().map_err(wrong)?;
     } else {
         let _ = std::fs::remove_file(&to);
-        let _ = std::fs::remove_file(home().join("hyaloctl.exe"));
         let _ = std::fs::remove_dir(home());
     }
     Ok(())

@@ -87,7 +87,7 @@ pub fn wait(lines: &[Line], t: f64, rate: f64) -> Option<f64> {
     next_at(lines, t).map(|n| ((n - t) / rate).max(0.0))
 }
 
-// --- Titles ---
+// Titles.
 
 /// Words in brackets that say how a song was published, not what it is.
 const NOISE: &[&str] = &[
@@ -266,7 +266,7 @@ fn fold(c: char) -> char {
     }
 }
 
-// --- What is asked and what is accepted ---
+// What is asked and what is accepted.
 
 /// What the player says about a song.
 #[derive(Clone, Debug, PartialEq)]
@@ -391,8 +391,6 @@ pub fn read_json(text: &str) -> Vec<Found> {
     }
 }
 
-// --- When to ask ---
-
 /// Wait this long after a song change before asking, so that skipping through songs asks nothing.
 pub const SETTLE_MS: u64 = 2000;
 /// "Not found" is believed this long.
@@ -479,8 +477,6 @@ impl Asker {
         self.missing.retain(|_, t| now.saturating_sub(*t) < MISSING_FOR_MS);
     }
 }
-
-// --- On disk ---
 
 /// The most the lyrics on disk may take.
 pub const DISK_LIMIT: u64 = 20 << 20;

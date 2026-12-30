@@ -155,7 +155,7 @@ pub enum Drawn {
     /// The mark of Start.
     Mark,
     /// Frames side by side in one strip, stepped through by the compositor every `ms`; at the first frame while
-    /// `run` is off (the GIF on the bar, T19).
+    /// `run` is off (the GIF on the bar).
     Flip {
         sheet: Rc<Bitmap>,
         frames: u32,
@@ -195,11 +195,11 @@ pub struct Out {
     pub marquee: Option<(Rect, String, TextStyle)>,
     /// Text fields: where the text starts, how wide it is, its size.
     pub edits: Vec<(Field, Rect, f32)>,
-    /// The pet (A4): where its first picture rests, which animal, and how far it may walk to the right.
+    /// The pet: where its first picture rests, which animal, and how far it may walk to the right.
     pub pet: Option<(Rect, smooth_core::config::PetKind, f32)>,
-    /// The place in a song (A14), moved by the compositor.
+    /// The place in a song, moved by the compositor.
     pub meter: Option<Meter>,
-    /// The soft picture of the cover behind a card (A13), with its corner radius.
+    /// The soft picture of the cover behind a card, with its corner radius.
     pub soft: Option<(Rect, f32)>,
     /// Lettering straight on the wallpaper: the compositor puts a soft shadow under it.
     pub shadow: bool,
@@ -207,7 +207,7 @@ pub struct Out {
     pub spectrum: Option<(Rect, Color, smooth_compose::parts::SpectrumStyle, usize, bool)>,
     /// A record turned by the compositor while music plays: where, and whether it turns.
     pub spin: Option<(Rect, bool)>,
-    /// How far live tiles have got, moved by the compositor (D5).
+    /// How far live tiles have got, moved by the compositor.
     pub gauges: Vec<GaugeWant>,
 }
 
@@ -231,7 +231,7 @@ pub struct Meter {
     pub look: smooth_compose::meter::Look,
     pub fill: Color,
     pub track: Color,
-    /// 0–1 at the moment it was declared.
+    /// 0 to 1 at the moment it was declared.
     pub at: f32,
     /// Seconds until the end at the current speed, while playing.
     pub left: Option<f32>,

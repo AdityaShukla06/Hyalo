@@ -180,7 +180,7 @@ static DOWN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 static SCENE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// The layout decision, as a fresh install has it: the island on its own, no stat pills on the bar.
-/// Live tiles and agents as they might be on a busy afternoon (D1, D5, D6).
+/// Live tiles and agents as they might be on a busy afternoon.
 fn tile_scene(st: &mut State, which: &str) {
     use smooth_core::tiles::{Event, Msg as M, Need, Progress, Said, Status};
     let now = crate::tiles::ms();
@@ -283,7 +283,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             return Some(vec![]);
         }
         "taskbar-song" => {
-            // The song and timer parts switched on (T13): they take the island's old place on the taskbar.
+            // The song and timer parts switched on: they take the island's old place on the taskbar.
             on_its_own(st);
             (st.cfg.bar.song, st.cfg.bar.timer) = (true, true);
             st.timer = Some(crate::state::Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1100), paused: None, focus: true });
@@ -338,7 +338,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Island(Island::Pill)
         }
-        // The code for the phone (P8): shown, on a public network, the first time, and busy.
+        // The code for the phone: shown, on a public network, the first time, and busy.
         "phone" | "phone-public" | "phone-first" | "phone-busy" => {
             on_its_own(st);
             let url = "HTTP://192.168.1.23:51234/K7QXR2MZ4WBTN6Y3HDJFLC5AVE/";
@@ -357,7 +357,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Phone
         }
-        // The file shelf on the open island (P6), and the clipboard tab beside it (P10).
+        // The file shelf on the open island, and the clipboard tab beside it.
         "island-files" | "island-files-empty" | "island-clips" => {
             use smooth_core::shelf::{From, Thing};
             on_its_own(st);
@@ -365,7 +365,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let win = std::path::PathBuf::from(std::env::var("WINDIR").unwrap_or_else(|_| "C:/Windows".into()));
             let at = |p: &str| win.join(p).to_string_lossy().into_owned();
             for (t, thing, from) in [
-                (9000, Thing::File(at("Web/Wallpaper/Windows/img0.jpg").replace('/', std::path::MAIN_SEPARATOR_STR)), From::Screenshot),
+                (9000, Thing::File(demo_picture(0, "Wallpaper\\Windows\\img0")), From::Screenshot),
                 (7200, Thing::File(at("notepad.exe")), From::Dropped),
                 (5000, Thing::File("D:/Gone/Quarterly report.pdf".into()), From::Dropped),
                 (3600, Thing::Link("https://www.rust-lang.org/learn".into()), From::Dropped),
@@ -421,7 +421,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             };
             What::Home
         }
-        // The music card: `music-<style>[-paused][-plain]`, each progress style and both backgrounds (A13, A14).
+        // The music card: `music-<style>[-paused][-plain]`, each progress style and both backgrounds.
         n if n.starts_with("music-") => {
             use smooth_core::config::{MusicBack, Progress as P};
             on_its_own(st);
@@ -480,7 +480,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     toast(st);
                     toast(st);
                 }
-                // The microphone key, and the call pill with its mute button (I24, I25).
+                // The microphone key, and the call pill with its mute button.
                 "mic" => {
                     st.mic = smooth_platform::mic::Mic { present: true, muted: true, name: "Microphone".into() };
                     tell(st, Kind::Mic, "off", tr("Microphone muted"), None, Said::Plain);
@@ -586,7 +586,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let id = "MSEdge";
             st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
             st.owner.insert(401, id.into());
-            st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights – The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
+            st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights - The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
             What::Windows(id.into())
         }
         "carried" => What::Carried(61),
@@ -608,7 +608,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             return Some(vec![]);
         }
         "taskbar-widgets" | "taskbar-widgets-2" | "taskbar-widgets-3" => {
-            // Three widgets on the bar (T19), with made-up sources.
+            // Three widgets on the bar, with made-up sources.
             use smooth_core::config::BarWidget as W;
             on_its_own(st);
             demo_tray(st);
@@ -677,7 +677,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
-        // The island card with four widgets.
         "island-widgets" => {
             on_its_own(st);
             st.cfg.island.last_tab = smooth_core::config::CardTab::Widgets;
@@ -798,7 +797,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
-/// Somebody has been copying for a while; the pictures are the ones Windows comes with.
+/// A picture for made-up data: from the folder in `HYALO_PICTURES`, when it is set, else one Windows comes with.
+fn demo_picture(i: usize, windows: &str) -> String {
+    let own = std::env::var("HYALO_PICTURES").ok().and_then(|d| {
+        let mut all: Vec<_> = std::fs::read_dir(d).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "jpg")).collect();
+        all.sort();
+        (!all.is_empty()).then(|| all[i % all.len()].to_string_lossy().into_owned())
+    });
+    own.unwrap_or_else(|| format!("C:\\Windows\\Web\\{windows}.jpg"))
+}
+
+/// Somebody has been copying for a while.
 fn copy(st: &mut State) {
     let utc = os::util::now();
     let mut put = |k, ago, p| {
@@ -818,7 +827,7 @@ fn copy(st: &mut State) {
     .into_iter()
     .enumerate()
     {
-        let path = format!("C:\\Windows\\Web\\{name}.jpg");
+        let path = demo_picture(i, name);
         if let Ok(Pixels { w, h, .. }) = os::image::load(&path, 4096) {
             let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
             put(StashKind::Image(path), at, Some(Picture { w, h, bytes, shot: i % 2 == 1 }));
@@ -941,7 +950,7 @@ fn new_version(newer: bool) -> Update {
         item("Notifications show the picture of whoever wrote."),
     ];
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
-    let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
+    let release = Release { version, notes, url: String::new(), size: 1, sum: String::new(), page: String::new() };
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
 }
 
@@ -1210,7 +1219,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         Island::Ai,
         Island::Disk,
     ];
-    cfg.weather.town = Some(Town { name: "Lucknow".into(), region: "Uttar Pradesh, India".into(), lat: 26.85, lon: 80.95 });
+    cfg.weather.town = Some(Town { name: "Lisbon".into(), region: "Portugal".into(), lat: 38.72, lon: -9.14 });
     cfg.feeds.github = "ada".into();
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, accent: None, text_scale: 1.0, contrast: false });

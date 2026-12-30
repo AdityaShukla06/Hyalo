@@ -1,4 +1,4 @@
-"""Starts Hyalo with settings and data that are empty, broken, from the future, enormous or read-only (prompt 14).
+"""Starts Hyalo with settings and data that are empty, broken, from the future, enormous or read-only.
 
     python scripts/odd-starts.py [--exe target/release/hyalo.exe]
 

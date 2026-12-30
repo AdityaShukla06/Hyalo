@@ -1,4 +1,4 @@
-//! What the shell does with live tiles and agents (prompt 12): the pipe follows the settings, lines change the
+//! What the shell does with live tiles and agents: the pipe follows the settings, lines change the
 //! board, the board tells what the island says, and one timer waits for the next thing that time changes.
 use crate::acts::At;
 use crate::app::{App, Tick};
@@ -102,7 +102,7 @@ impl App {
         self.tiles_changed();
     }
 
-    /// The island says what needs the user, and when an agent is done if that is wanted (D1, D2). Not while the
+    /// The island says what needs the user, and when an agent is done if that is wanted. Not while the
     /// user looks at that agent's window anyway, nor while it should be quiet.
     fn tile_news(&mut self, n: News) {
         let id = match &n {
@@ -184,7 +184,7 @@ impl App {
         wins::window_of(chain).or_else(|| (*front != 0 && wins::exists(*front)).then_some(*front))
     }
 
-    /// A click on a tile (D6): an agent's terminal or window comes forward; anything else, or nothing, opens the list.
+    /// A click on a tile: an agent's terminal or window comes forward; anything else, or nothing, opens the list.
     pub fn tile_open(&mut self, id: String, at: At) {
         self.st.untoast(|t| t.to == To::Tile(id.clone()));
         let t = self.st.tiles.board.get(&id).cloned();
@@ -223,7 +223,7 @@ impl App {
         }
     }
 
-    /// Connecting a coding tool: first the lines are shown, then written after a yes (D3).
+    /// Connecting a coding tool: first the lines are shown, then written after a yes.
     pub fn tool_connect(&mut self, t: Tool) {
         match crate::tiles::plan(t) {
             Ok(p) => self.st.tiles.asking = Some(p),

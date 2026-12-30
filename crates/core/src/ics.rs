@@ -601,18 +601,18 @@ mod tests {
             let t = format!("BEGIN:VEVENT\n{event}\nEND:VEVENT");
             let all = events(&t, day.add(-2), day.add(3), &|utc| utc + if utc < change { ahead.0 } else { ahead.1 } * 3600);
             let clock = |t| crate::date::clock(crate::date::minutes(t), true);
-            all.iter().map(|e| format!("{} – {}", clock(e.start), clock(e.end))).collect::<Vec<_>>()
+            all.iter().map(|e| format!("{} - {}", clock(e.start), clock(e.end))).collect::<Vec<_>>()
         };
         let spring = Date::new(2026, 3, 29);
         for end in ["DTEND:20260328T013000Z", "DURATION:PT1H"] {
             let r = ends(&format!("DTSTART:20260328T003000Z\n{end}\nRRULE:FREQ=DAILY;COUNT=3"), spring, spring.at(60), (1, 2));
-            assert_eq!(r, ["1:30 – 2:30", "1:30 – 3:30", "2:30 – 3:30"], "{end}");
+            assert_eq!(r, ["1:30 - 2:30", "1:30 - 3:30", "2:30 - 3:30"], "{end}");
         }
         let autumn = Date::new(2026, 10, 25);
         let r = ends("DTSTART:20261024T000000Z\nDTEND:20261024T030000Z\nRDATE:20261025T000000Z,20261026T000000Z", autumn, autumn.at(60), (2, 1));
-        assert_eq!(r, ["2:00 – 5:00", "2:00 – 4:00", "1:00 – 4:00"]);
+        assert_eq!(r, ["2:00 - 5:00", "2:00 - 4:00", "1:00 - 4:00"]);
         let r = ends("DTSTART:20260328T100000Z\nDURATION:P1D", spring, spring.at(60), (1, 2));
-        assert_eq!(r, ["11:00 – 11:00"], "a day later at the same time");
+        assert_eq!(r, ["11:00 - 11:00"], "a day later at the same time");
     }
     #[test]
     fn rules_that_name_months_and_days() {

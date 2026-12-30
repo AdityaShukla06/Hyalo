@@ -46,13 +46,13 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
-    /// The lyrics window (I20).
+    /// The lyrics window.
     Lyrics,
     /// A widget on the desktop, by the id of its copy.
     Desk(u32),
     /// The bar of arrange mode on the desktop: undo and done.
     Arrange,
-    /// The code for the phone, while the server for it runs (P8).
+    /// The code for the phone, while the server for it runs.
     Phone,
 }
 
@@ -110,9 +110,9 @@ pub enum Tab {
     Stash,
     Todo,
     Notes,
-    /// The file shelf (P6).
+    /// The file shelf.
     Files,
-    /// Live tiles and agent sessions (D6).
+    /// Live tiles and agent sessions.
     Agents,
 }
 
@@ -141,7 +141,7 @@ pub enum Field {
     Profile,
     /// What is written in a widget: a note, a sum, an option of a copy (`id * 16 + option`).
     Widget(u32),
-    /// The name of a new agent of one's own (D4).
+    /// The name of a new agent of one's own.
     OwnAgent,
 }
 
@@ -256,7 +256,7 @@ pub enum Act {
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
-    /// A live tile or agent was clicked: its window, its link or the list (D6).
+    /// A live tile or agent was clicked: its window, its link or the list.
     TileOpen(String),
     /// Open the link of a tile, which only a click may do.
     TileLink(String),
@@ -264,7 +264,7 @@ pub enum Act {
     /// Every tile that is over.
     TilesClear,
     TileTest,
-    /// Connecting a coding tool: show what changes, then yes or no; and disconnecting (D3).
+    /// Connecting a coding tool: show what changes, then yes or no; and disconnecting.
     ToolConnect(smooth_core::tiles::Tool),
     ToolConnecting(bool),
     ToolDisconnect(smooth_core::tiles::Tool),
@@ -330,7 +330,7 @@ pub enum Act {
     AddVideo,
     /// The pet was clicked.
     Pet,
-    /// Choose a program file for a rule of the island (G4).
+    /// Choose a program file for a rule of the island.
     RuleFromFile,
     /// Pick a program that never lights the privacy dot.
     DotIgnoreFromFile,
@@ -355,8 +355,10 @@ pub enum Act {
     Update,
     ColorPicker,
     Quit,
+    /// Copy the program to the user's programs and go on from there.
+    Install,
     RestartExplorer,
-    /// Mute or unmute the microphone (I25).
+    /// Mute or unmute the microphone.
     MicToggle,
     /// Open or close the lyrics window.
     LyricsWindow,
@@ -375,9 +377,9 @@ pub enum Act {
     TimerFor(i64, bool),
     /// Choose a picture or a folder for a photo widget.
     PhotoPick(u32, bool),
-    /// Open the island on its notifications, or close it (T13).
+    /// Open the island on its notifications, or close it.
     Bell,
-    /// The keyboard language so many places on (T17).
+    /// The keyboard language so many places on.
     NextLang(i32),
     /// This keyboard language for the window in front.
     Lang(isize),
@@ -393,7 +395,7 @@ pub enum Act {
     PhoneSend(String, bool),
 }
 
-/// What the phone panel shows (P8).
+/// What the phone panel shows.
 #[derive(Default)]
 pub struct PhoneView {
     /// The address in the QR code, and the code.
@@ -415,7 +417,6 @@ pub struct PhoneView {
 pub enum PhoneProblem {
     /// Switched off in the settings.
     Off,
-    /// No network.
     Offline,
     /// Windows calls this network public: its name.
     Public(String),
@@ -545,7 +546,7 @@ pub struct Shot {
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
-    /// Live tiles and agents (D1, D5).
+    /// Live tiles and agents.
     Tiles,
     Volume,
     Toast,
@@ -554,14 +555,14 @@ pub enum Pill {
     Shot,
     Code,
     Timer,
-    /// An app uses the microphone, and the call timer is on (I25).
+    /// An app uses the microphone, and the call timer is on.
     Call,
     Media,
     Next(usize),
     Idle,
 }
 
-/// Live tiles and agents (prompt 12).
+/// Live tiles and agents.
 #[derive(Default)]
 pub struct TilesView {
     pub board: smooth_core::tiles::Board,
@@ -588,7 +589,7 @@ pub struct Sung {
     pub lyrics: smooth_core::lyrics::Lyrics,
 }
 
-/// What the widgets on the bar know that is not kept elsewhere (T19).
+/// What the widgets on the bar know that is not kept elsewhere.
 #[derive(Default)]
 pub struct BarData {
     /// Bytes and items in the Recycle Bin.
@@ -685,19 +686,19 @@ pub struct State {
     pub players: Vec<os::media::Player>,
     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
     pub levels: Vec<f32>,
-    /// The soft picture behind the card (A13): for which cover (its address), in which theme, and its pixels.
+    /// The soft picture behind the card: for which cover (its address), in which theme, and its pixels.
     pub soft: Option<(usize, bool, Rc<Vec<u8>>)>,
     /// Lyrics of what plays, once known; `None` while asking or when there are none.
     pub sung: Option<Sung>,
     /// Songs (by key) for which there are no lyrics.
     pub unsung: Option<String>,
-    /// The default microphone (I25).
+    /// The default microphone.
     pub mic: os::mic::Mic,
     /// The question before lyrics go online is showing.
     pub lyrics_asking: bool,
     /// The lyrics window is open.
     pub lyrics_open: bool,
-    /// Apps that have played something since the start, for the music filter (I21).
+    /// Apps that have played something since the start, for the music filter.
     pub played: Vec<String>,
     pub sound: os::audio::Sound,
     pub mixer: bool,
@@ -717,23 +718,23 @@ pub struct State {
     pub notes_denied: bool,
     /// What the island says for a moment, and what waits its turn.
     pub notices: notices::Queue<Said>,
-    /// What the island said lately, also what came in quietly (P4).
+    /// What the island said lately, also what came in quietly.
     pub history: notices::History,
-    /// Downloads coming in (I15).
+    /// Downloads coming in.
     pub downloads: notices::Downloads,
     /// The threads of T3 Code, once they are known.
     pub agents: Option<Vec<Agent>>,
-    /// Live tiles and agents (prompt 12).
+    /// Live tiles and agents.
     pub tiles: TilesView,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub tray: Vec<os::tray::Icon>,
-    /// What Windows' own taskbar is set to show on each screen, for "as in Windows" (T5).
+    /// What Windows' own taskbar is set to show on each screen, for "as in Windows".
     pub windows_apps: AppsOn,
-    /// Tray icons that blink or showed a balloon, and the programs Windows shows on its own taskbar (T21).
+    /// Tray icons that blink or showed a balloon, and the programs Windows shows on its own taskbar.
     pub calls: smooth_core::taskbar::Calls,
     pub promoted: Vec<String>,
-    /// Keyboard languages, while the bar shows them (T17).
+    /// Keyboard languages, while the bar shows them.
     pub langs: Vec<os::lang::Layout>,
     pub barw: BarData,
 
@@ -743,7 +744,7 @@ pub struct State {
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
     pub stash: Stash,
-    /// Files kept on the island, and the numbers of those whose file is gone (P6).
+    /// Files kept on the island, and the numbers of those whose file is gone.
     pub shelf: smooth_core::shelf::Shelf,
     pub shelf_gone: HashSet<u32>,
     pub phone: PhoneView,
@@ -840,7 +841,7 @@ impl State {
     pub fn alone(&self) -> bool {
         self.cfg.island.alone
     }
-    /// The edge the bar takes on a screen: the chosen one, unless another screen touches that side (T3).
+    /// The edge the bar takes on a screen: the chosen one, unless another screen touches that side.
     pub fn bar_edge(&self, monitor: isize) -> smooth_core::config::Edge {
         let (left, right) = self.neighbours.get(&monitor).copied().unwrap_or_default();
         smooth_core::taskbar::edge_on(self.cfg.bar.edge, left, right)
@@ -1094,7 +1095,7 @@ impl State {
         let on = b.apps_on.resolve(self.windows_apps);
         b.all_screens && (on == AppsOn::Own || on == AppsOn::MainAndOwn && monitor != self.main)
     }
-    /// Which tray icons stand on the bar of a screen `w` wide, in their order, and which wait behind the arrow (T21).
+    /// Which tray icons stand on the bar of a screen `w` wide, in their order, and which wait behind the arrow.
     pub fn tray_split(&self, w: f32) -> (Vec<usize>, Vec<usize>) {
         let now = os::util::now_ms() as u64;
         let list: Vec<usize> = self.tray.iter().enumerate().filter(|(_, t)| t.available()).map(|(i, _)| i).collect();
@@ -1176,7 +1177,6 @@ impl State {
         let s = smooth_core::lyrics::Song { title: t.title.clone(), artist: t.artist.clone(), album: t.album.clone(), duration: t.duration, video: t.video, genres: t.genres.clone() };
         smooth_core::lyrics::worth_asking(&s).then(|| (smooth_core::lyrics::key(&s), s))
     }
-    /// Lyrics of the song that plays now.
     pub fn lyrics_now(&self) -> Option<&Sung> {
         let s = self.sung.as_ref()?;
         (self.song()?.0 == s.key).then_some(s)
@@ -1186,12 +1186,11 @@ impl State {
         let t = self.track.as_ref()?;
         Some(t.now() + smooth_core::lyrics::offset(self.cfg.music.lyrics_offset, &self.cfg.music.lyrics_offsets, &t.app))
     }
-    /// T3 Code, if it is installed.
     pub fn t3(&self) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
     }
     /// The tiles the resting island shows, most important first: live tiles while they are on, agents as the
-    /// settings say (D1).
+    /// settings say.
     pub fn island_tiles(&self) -> Vec<&smooth_core::tiles::Tile> {
         use smooth_core::tiles::State as S;
         let times = self.cfg.tiles.times();
@@ -1258,7 +1257,7 @@ mod tests {
         assert_eq!(windows(&st, "b", 2), [12], "better the one elsewhere than a second one");
         st.cfg.bar.apps_on = AppsOn::Own;
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));
-        // "As in Windows" takes Windows' own setting of its taskbars (T5).
+        // "As in Windows" takes Windows' own setting of its taskbars.
         st.cfg.bar.apps_on = AppsOn::Windows;
         st.windows_apps = AppsOn::from_windows(2);
         assert_eq!((shown(&st, 1), shown(&st, 2)), ("pin0 a1 b1".into(), "a1".into()));

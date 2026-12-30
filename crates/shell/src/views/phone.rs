@@ -1,4 +1,4 @@
-//! The panel with the code for the phone (P8): the QR code and its address, what is going on, and plain
+//! The panel with the code for the phone: the QR code and its address, what is going on, and plain
 //! words about how safe it is. It grows out of the island; closing it stops the server.
 use crate::state::*;
 use crate::ui::*;

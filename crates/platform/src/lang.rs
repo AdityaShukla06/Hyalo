@@ -1,4 +1,4 @@
-//! Keyboard languages (T17). Windows has no event for "the language of the window in front changed" that reaches a
+//! Keyboard languages. Windows has no event for "the language of the window in front changed" that reaches a
 //! program which is not the shell, so the shell looks when the window in front changes, when the shell hook says
 //! `HSHELL_LANGUAGE`, and shortly after the usual shortcuts (Win+Space, Alt+Shift, Ctrl+Shift). Nothing polls.
 use windows::core::PCWSTR;

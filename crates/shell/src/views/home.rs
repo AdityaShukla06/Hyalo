@@ -44,7 +44,7 @@ fn agenda_height(st: &State) -> f32 {
     }
 }
 
-/// The Agents tab is there while it is switched on and something can come into it (D6).
+/// The Agents tab is there while it is switched on and something can come into it.
 fn agents_tab(st: &State) -> bool {
     let c = &st.cfg;
     smooth_core::features::effective(c, "agents.tab") && (c.tiles.on || c.alerts.agents != smooth_core::config::Agents::Off)
@@ -93,7 +93,7 @@ pub fn rings_shown(st: &State) -> bool {
     st.alone() && card_tab(st) == Some(CardTab::Music)
 }
 const RINGS: f32 = 76.0;
-/// What the wheel does over the open card on its own (I7).
+/// What the wheel does over the open card on its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wheel {
     Tabs,
@@ -112,7 +112,7 @@ pub fn wheel_at(st: &State, y: f32) -> Wheel {
         Wheel::Scroll
     }
 }
-/// The open card's size against the usual one (A6): more room, the same text.
+/// The open card's size against the usual one: more room, the same text.
 fn open_size(st: &State) -> f32 {
     st.cfg.island.open_size.clamp(80.0, 140.0) / 100.0
 }
@@ -398,7 +398,7 @@ fn lists(ui: &mut Ui, on: Tab, mut list: Rect) {
     }
 }
 
-/// Height of the music card (A13, A14, I18).
+/// Height of the music card.
 pub const MEDIA_H: f32 = 160.0;
 
 fn media(ui: &mut Ui, r: Rect) {
@@ -487,7 +487,7 @@ fn media(ui: &mut Ui, r: Rect) {
         ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
     }
-    // The line being sung, under the bar (I18).
+    // The line being sung, under the bar.
     if let Some(i) = super::lyrics::current(st) {
         if let Some(l) = st.lyrics_now().and_then(|s| s.lyrics.lines.get(i)).filter(|l| !l.text.is_empty()) {
             ui.text(&l.text, rect(a.x, a.y + 19.0, a.w, 17.0), 12.0, 600, tint);
@@ -576,7 +576,7 @@ fn row_height(t: Tab) -> f32 {
         Tab::Agents => super::tiles::ROW,
     }
 }
-/// When a notification came: the clock time, or how long ago (P5). Repainted with the minute, and only when seen.
+/// When a notification came: the clock time, or how long ago. Repainted with the minute, and only when seen.
 pub fn when(st: &State, utc: i64) -> String {
     if st.cfg.notices.clock_times {
         let local = utc + (st.now - super::bar::utc(st));
@@ -653,7 +653,7 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::Notes => {
-            // What the island said, grouped by app (P4).
+            // What the island said, grouped by app.
             for i in st.history.grouped() {
                 let n = &st.history.items[i];
                 let mut r = a.cut_top(h);
@@ -692,7 +692,7 @@ pub fn body(ui: &mut Ui) {
 pub const SHELF: u64 = 1 << 48;
 pub const SHELF_ALL: u64 = SHELF | 0xffff_ffff;
 
-/// The file shelf: what was dropped on the island, to open, copy or drag somewhere else (P6).
+/// The file shelf: what was dropped on the island, to open, copy or drag somewhere else.
 fn shelf(ui: &mut Ui, mut a: Rect, h: f32) {
     use smooth_core::shelf::{From, Thing};
     let (st, c) = (ui.st, ui.c);

@@ -34,8 +34,8 @@ pub fn isle(st: &State, sh: &Shared, ctx: Ctx) -> Option<isle::Placed> {
 }
 
 /// The parts of the bar in their order. With the island on its own, the song and the timer can take its place on
-/// the taskbar (T13), when their switches are on and they have something to show. Minimal leaves Start and the
-/// apps (T12).
+/// the taskbar, when their switches are on and they have something to show. Minimal leaves Start and the
+/// apps.
 pub fn bar_order(st: &State) -> Vec<Island> {
     let b = &st.cfg.bar;
     let want = taskbar::Want { alone: st.alone(), minimal: b.minimal, song: b.song && st.track.is_some(), timer: b.timer && st.timer.is_some() };
@@ -109,7 +109,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     out
 }
 
-/// The glass behind the whole bar in the joined and attached styles, and its corner radius (T2). `parts` are the
+/// The glass behind the whole bar in the joined and attached styles, and its corner radius. `parts` are the
 /// places of the bar's parts, without the island on its own and without one that has grown into a panel.
 pub fn backing(st: &State, ctx: Ctx, parts: &[Rect]) -> Option<(Rect, f32)> {
     use smooth_core::config::BarStyle;
@@ -442,7 +442,7 @@ mod tests {
             can_seek: true,
             sources: 1,
         });
-        // With nothing but the cover and the bars, the stats still fit; with the title shown (I19) they make way.
+        // With nothing but the cover and the bars, the stats still fit; with the title shown they make way.
         assert_eq!(bar::resting_shown(&st, &sh).len(), 3);
         st.cfg.music.song_title = true;
         let beside = bar::resting_shown(&st, &sh);

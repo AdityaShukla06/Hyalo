@@ -1,4 +1,4 @@
-//! The file shelf on the island (P6, P7): what was dropped there, what Windows saved as a screenshot or a
+//! The file shelf on the island: what was dropped there, what Windows saved as a screenshot or a
 //! recording, and what came from the phone. Only paths are kept, sealed like the clipboard history.
 use crate::app::{file, App};
 use crate::jobs::Msg;
@@ -78,7 +78,7 @@ impl App {
         }
         self.dirty |= topic::VIEW;
     }
-    /// Windows saved a screenshot or a recording (P7).
+    /// Windows saved a screenshot or a recording.
     pub fn captured(&mut self, paths: Vec<String>) {
         if !self.shelf_on() || !self.st.cfg.shelf.shots {
             return;

@@ -71,7 +71,6 @@ const LIGHT: Tone = tone(false, 0xf6f6fa, 0xeeeef4, white(0.70), 0x16161a, 0.74)
 pub enum Tones {
     /// Follows the theme.
     Both,
-    /// Always dark.
     Dark,
     /// Always light.
     Light,

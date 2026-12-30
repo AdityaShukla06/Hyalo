@@ -1,4 +1,4 @@
-//! The interface of sending to the phone (P8, P9): the server starts when its panel opens and stops when it
+//! The interface of sending to the phone: the server starts when its panel opens and stops when it
 //! closes, or after five minutes without use. What arrives goes onto the shelf.
 use crate::app::{App, Tick};
 use crate::jobs::Msg;
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 /// Without a request for this long, the server stops by itself.
 const IDLE: Duration = Duration::from_secs(5 * 60);
-/// How many copied texts the phone page lists (P9), and how long each may be.
+/// How many copied texts the phone page lists, and how long each may be.
 const TEXTS: usize = 8;
 const TEXT_LEN: usize = 2000;
 

@@ -131,7 +131,7 @@ fn utc_of(st: &State) -> i64 {
     st.now - st.gadgets.offset
 }
 
-// W1 Day clock.
+// Day clock.
 
 fn day_clock(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     let st = ui.st;
@@ -193,7 +193,7 @@ fn day_clock(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     }
 }
 
-// W2 Today.
+// Today.
 
 fn today(ui: &mut Ui, r: Rect, k: Ink) {
     let st = ui.st;
@@ -268,7 +268,7 @@ fn week_row(ui: &mut Ui, r: Rect, d: Date, k: Ink) {
     }
 }
 
-// W3 Focus timer.
+// Focus timer.
 
 fn focus(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     let st = ui.st;
@@ -319,7 +319,7 @@ fn focus(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     }
 }
 
-// W4 Weather.
+// Weather.
 
 fn weather(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -389,7 +389,7 @@ fn weather(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W5 System stats.
+// System stats.
 
 fn stats(ui: &mut Ui, r: Rect, k: Ink) {
     let st = ui.st;
@@ -427,7 +427,7 @@ fn stats(ui: &mut Ui, r: Rect, k: Ink) {
     }
 }
 
-// W6 Clock.
+// Clock.
 
 fn clock(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     let st = ui.st;
@@ -479,7 +479,7 @@ fn clock(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     }
 }
 
-// W7 To-do.
+// To-do.
 
 fn todo(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -510,7 +510,7 @@ fn todo(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W8 Photo.
+// Photo.
 
 fn photo(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let round = 16.0 * ui.st.cfg.look.corners;
@@ -524,7 +524,7 @@ fn photo(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W9 Analogue clock.
+// Analogue clock.
 
 fn analogue(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -565,7 +565,7 @@ fn line(ui: &Ui, a: (f32, f32), b: (f32, f32), w: f32, col: Color) {
     ui.p.stroke_line(a, b, w, col);
 }
 
-// W10 Own text.
+// Own text.
 
 fn own_text(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let words = if c.get(opt::TEXT).trim().is_empty() {
@@ -611,7 +611,7 @@ fn own_text(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W11 Note.
+// Note.
 
 fn note_widget(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let f = crate::gadgets::field(c.id, opt::TEXT);
@@ -659,7 +659,7 @@ fn wrap(ui: &Ui, text: &str, size: f32, w: f32) -> Vec<String> {
     out
 }
 
-// W12 Countdown.
+// Countdown.
 
 fn countdown(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -692,7 +692,7 @@ fn countdown(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     ui.text(&format!("{name} · {} {}", to.d, capital(month(to.m))), a, (a.h * 0.4).clamp(11.0, 15.0), 600, k.text);
 }
 
-// W13 Calculator.
+// Calculator.
 
 fn calc(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let f = crate::gadgets::field(c.id, opt::TEXT);
@@ -719,7 +719,7 @@ fn calc(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W14 Currency.
+// Currency.
 
 fn currency(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     let st = ui.st;
@@ -760,7 +760,7 @@ fn currency(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     ui.text(&format!("{} {} {} · ECB via Frankfurter", tr("Rates of"), rates.date.d, capital(month(rates.date.m))), foot, 10.5, 400, k.faint);
 }
 
-// W15 Website check.
+// Website check.
 
 fn website(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -803,7 +803,7 @@ fn website(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W16 Ping.
+// Ping.
 
 fn ping(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     let st = ui.st;
@@ -839,7 +839,7 @@ fn ping(ui: &mut Ui, c: &Widget, r: Rect, k: Ink) {
     }
 }
 
-// W17 Play time, W18 Screen time.
+// Play time, Screen time.
 
 /// The apps of today that are games: those on the list of games, and Steam's.
 fn games_today(st: &State) -> Vec<(String, i64)> {
@@ -911,7 +911,7 @@ fn screen_time(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W19 Air quality.
+// Air quality.
 
 fn air(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -941,7 +941,7 @@ fn air(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W20 Sun and moon.
+// Sun and moon.
 
 fn sun_moon(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -983,7 +983,7 @@ fn sun_moon(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     }
 }
 
-// W21 Progress.
+// Progress.
 
 fn progress(ui: &mut Ui, r: Rect, k: Ink) {
     let st = ui.st;
@@ -1002,7 +1002,7 @@ fn progress(ui: &mut Ui, r: Rect, k: Ink) {
     }
 }
 
-// W22 Big cover, W23 Spinning record.
+// Big cover, Spinning record.
 
 fn cover(ui: &mut Ui, r: Rect, k: Ink, host: Host) {
     let st = ui.st;
@@ -1094,7 +1094,7 @@ pub fn record(p: &smooth_compose::Painter, st: &State, c: &smooth_core::color::P
     p.circle(cx, cy, rad * 0.035, smooth_core::color::rgb(0x111114));
 }
 
-// W24 Visualizer.
+// Visualizer.
 
 fn visualizer(ui: &mut Ui, c: &Widget, r: Rect, k: Ink, host: Host) {
     use smooth_compose::parts::SpectrumStyle as S;
@@ -1148,7 +1148,7 @@ pub fn spectrum_still(p: &smooth_compose::Painter, area: Rect, col: Color, style
     }
 }
 
-// W25 Screens.
+// Screens.
 
 fn screens(ui: &mut Ui, r: Rect, k: Ink) {
     let st = ui.st;

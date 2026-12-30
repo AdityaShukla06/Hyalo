@@ -2,7 +2,7 @@
 # Run once with Hyalo closed and once with a test copy running (same HYALO_HOME, so the same pipe).
 import ctypes, os, subprocess, sys, time
 
-ROOT = r"D:\project\WindowsCustomize\HYALO"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CTL = ROOT + r"\target\fast\hyaloctl.exe"
 PY = sys.executable
 ok = True

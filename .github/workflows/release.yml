@@ -23,12 +23,15 @@ jobs:
           grep -qx "version = \"$v\"" Cargo.toml
           awk -v v="$v" '/^## /{on = ($2 == v)} on && !/^## /' CHANGELOG.md > notes.md
           grep -q '[^[:space:]]' notes.md
+          printf '\n### Download\n\n`hyalo.exe` is the whole program. The files are not signed, so Windows may say "Windows protected your PC". [What that means and how to check the file](https://github.com/%s/blob/%s/docs/signing.md).\n' "$GITHUB_REPOSITORY" "$TAG" >> notes.md
       - run: rustup update stable --no-self-update && rustup default stable
       - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p smooth-shell
+      - name: Build and pack
+        shell: pwsh
+        run: ./scripts/package.ps1
       - name: It says what it should
-        run: test "$(target/release/hyalo.exe --version | tr -d '\r')" = "Hyalo ${TAG#v}"
+        run: test "$(dist/hyalo.exe --version | tr -d '\r')" = "Hyalo ${TAG#v}"
       - name: It starts on a fresh Windows, without the Visual C++ runtime
-        run: "! grep -aqi vcruntime140 target/release/hyalo.exe"
+        run: "! grep -aqi vcruntime140 dist/hyalo.exe dist/extras/hyaloctl.exe"
       # Running copies look for a file of this name, and compare it with the sum GitHub keeps.
-      - run: gh release create "$TAG" target/release/hyalo.exe --verify-tag --title "Hyalo ${TAG#v}" --notes-file notes.md
+      - run: gh release create "$TAG" dist/hyalo.exe dist/extras/* --verify-tag --title "Hyalo ${TAG#v}" --notes-file notes.md

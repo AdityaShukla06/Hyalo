@@ -1,4 +1,4 @@
-//! Live tiles (D1 to D6): scripts, builds and coding agents say how they are doing, and the island shows it.
+//! Live tiles: scripts, builds and coding agents say how they are doing, and the island shows it.
 //!
 //! Everything that comes in is data. It is shown as plain text, without control or invisible characters, cut to
 //! its length, and nothing is ever run or opened because a message says so. A tile may carry an `https://` link,
@@ -109,7 +109,7 @@ impl Event {
 /// What an agent says through a hook or a line of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
-    /// `claude`, `codex`, `antigravity`, `hermes`, or the name of an own agent (D4).
+    /// `claude`, `codex`, `antigravity`, `hermes`, or the name of an own agent.
     pub tool: String,
     pub session: String,
     pub event: Event,
@@ -173,7 +173,7 @@ pub enum Bad {
     Field,
 }
 
-// --- Text from outside -------------------------------------------------------------------------------------
+// Text from outside.
 
 /// Plain text to show: no control or invisible characters, one line, spaces in one, at most `max` characters
 /// with an ellipsis where it was cut.
@@ -203,7 +203,7 @@ pub fn clean(s: &str, max: usize) -> String {
     out
 }
 
-/// A name for a tile: letters, digits and `._:@/-`, 1–64 of them.
+/// A name for a tile: letters, digits and `._:@/-`, 1 to 64 of them.
 fn id_of(s: &str) -> Option<String> {
     let ok = !s.is_empty() && s.len() <= MAX_ID && s.chars().all(|c| c.is_ascii_alphanumeric() || "._:@/-".contains(c));
     ok.then(|| s.to_string())
@@ -221,8 +221,6 @@ pub fn link_ok(s: &str) -> bool {
 pub fn folder_name(path: &str) -> String {
     clean(path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or(""), 40)
 }
-
-// --- Lines -------------------------------------------------------------------------------------------------
 
 /// Cuts what arrives on a connection into lines. A line longer than [`MAX_LINE`] is dropped whole, up to its end.
 #[derive(Default)]
@@ -286,7 +284,7 @@ impl Gate {
     }
 }
 
-// --- Messages ----------------------------------------------------------------------------------------------
+// Messages.
 
 fn text(o: &Map<String, Value>, k: &str, max: usize) -> Result<Option<String>, Bad> {
     match o.get(k) {
@@ -358,7 +356,7 @@ pub fn parse(line: &str) -> Result<Msg, Bad> {
     })
 }
 
-/// The name of an agent: lower case letters, digits and `-_`, 1–24, so it can be matched against the list.
+/// The name of an agent: lower case letters, digits and `-_`, 1 to 24, so it can be matched against the list.
 pub fn agent_name(s: &str) -> Option<String> {
     let s = s.trim().to_ascii_lowercase();
     let ok = (1..=24).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -449,7 +447,7 @@ impl Msg {
     }
 }
 
-// --- Tools with hooks (D3) ---------------------------------------------------------------------------------
+// Tools with hooks.
 
 /// The coding tools that can be connected with a button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -597,7 +595,7 @@ pub fn hook(tool: Tool, payload: &str, ppid: u32) -> Option<Said> {
     Some(Said { tool: tool.key().into(), session: session_of(&session), event, project: folder_name(&folder), doing, said, ppid })
 }
 
-// --- The board ---------------------------------------------------------------------------------------------
+// The board.
 
 /// The tool key of the threads of T3 Code, which are read from its database rather than told.
 pub const T3: &str = "t3";
@@ -639,7 +637,6 @@ pub struct Tile {
     pub started: u64,
     /// The last news of it.
     pub changed: u64,
-    /// When it ended.
     pub ended: Option<u64>,
     /// When the user saw that it failed.
     pub seen: Option<u64>,
@@ -686,9 +683,9 @@ impl Default for Times {
 /// What the island tells about, besides showing it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
-    /// It waits for the user (D1).
+    /// It waits for the user.
     Asks(String),
-    /// An agent's turn is over (D2), well or not.
+    /// An agent's turn is over, well or not.
     Finished(String, Status),
 }
 
@@ -1056,8 +1053,6 @@ pub fn verdict(code: i64, ms: u64) -> String {
         c => format!("failed (exit code {c}) in {}", elapsed(ms)),
     }
 }
-
-// --- PATH --------------------------------------------------------------------------------------------------
 
 fn same_dir(a: &str, b: &str) -> bool {
     let n = |s: &str| s.trim().trim_matches('"').trim_end_matches(['\\', '/']).to_lowercase();

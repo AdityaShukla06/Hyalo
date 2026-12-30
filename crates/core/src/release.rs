@@ -4,8 +4,8 @@ use serde_json::Value;
 use std::fmt;
 
 /// Whether this build looks for new versions at all. While it is off, GitHub is never asked and the settings
-/// for updates are hidden. Turn it on only once releases with a `hyalo.exe` are published in `REPO`.
-pub const UPDATES: bool = false;
+/// for updates are hidden. A fork that publishes no releases of its own should switch it off.
+pub const UPDATES: bool = true;
 /// Where releases come from.
 pub const REPO: &str = "AdityaShukla06/Hyalo";
 /// The file of a release that is the program.
@@ -44,9 +44,8 @@ pub enum Note {
 pub struct Release {
     pub version: Version,
     pub notes: Vec<Note>,
-    /// Where the program can be fetched, and the same for somebody who has signed in.
+    /// Where the program can be fetched.
     pub url: String,
-    pub api: String,
     pub size: u64,
     /// SHA-256 in small hexadecimal letters.
     pub sum: String,
@@ -54,7 +53,8 @@ pub struct Release {
 }
 
 /// The answer of `/repos/…/releases/latest`. A release that lacks anything needed to check the file is none.
-pub fn read(json: &str) -> Option<Release> {
+/// `site` is `https://github.com`; only checks have another one.
+pub fn read(json: &str, site: &str) -> Option<Release> {
     let v: Value = serde_json::from_str(json).ok()?;
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
     if ["draft", "prerelease"].iter().any(|k| v.get(k).and_then(Value::as_bool).unwrap_or(false)) {
@@ -64,16 +64,14 @@ pub fn read(json: &str) -> Option<Release> {
     let digest = text(file, "digest").to_lowercase();
     let r = Release {
         version: Version::parse(&text(&v, "tag_name"))?,
-        notes: notes(&text(&v, "body")),
+        // How to download it is for the page on GitHub, not for those who have it.
+        notes: notes(text(&v, "body").split("### Download").next().unwrap_or_default()),
         url: text(file, "browser_download_url"),
-        api: text(file, "url"),
         size: file.get("size")?.as_u64()?,
         sum: digest.strip_prefix("sha256:")?.into(),
         page: text(&v, "html_url"),
     };
-    let ours = r.url.starts_with(&format!("https://github.com/{REPO}/releases/download/"))
-        && r.api.starts_with(&format!("https://api.github.com/repos/{REPO}/releases/assets/"))
-        && r.page.starts_with(&format!("https://github.com/{REPO}/releases/"));
+    let ours = r.url.starts_with(&format!("{site}/{REPO}/releases/download/")) && r.page.starts_with(&format!("{site}/{REPO}/releases/"));
     let whole = r.sum.len() == 64 && r.sum.bytes().all(|b| b.is_ascii_hexdigit()) && (1..=LARGEST).contains(&r.size);
     (ours && whole).then_some(r)
 }
@@ -159,7 +157,7 @@ mod tests {
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
             "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/AdityaShukla06/Hyalo/releases/tag/v0.3.0",
-            "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n",
+            "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n\r\n### Download\r\n\r\nNot signed.\r\n",
             "assets": [{
                 "name": "hyalo.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
                 "url": "https://api.github.com/repos/AdityaShukla06/Hyalo/releases/assets/1",
@@ -167,7 +165,7 @@ mod tests {
             }],
         });
         change(&mut v);
-        read(&v.to_string())
+        read(&v.to_string(), "https://github.com")
     }
 
     #[test]
@@ -197,7 +195,7 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/AdityaShukla06/Hyalo-shell/releases/download/v0.3.0/hyalo.exe".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/AdityaShukla06/Hyalo/releases/download/v0.3.0/hyalo.exe".into()), None);
-        assert_eq!(read(r#"{"message": "Not Found"}"#), None);
+        assert_eq!(read(r#"{"message": "Not Found"}"#, "https://github.com"), None);
     }
     /// Pointing at the original project would offer to replace this program with Smooth.
     #[test]

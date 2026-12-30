@@ -75,7 +75,7 @@ pub struct Where {
     pub notch: bool,
     pub gap: f32,
     pub corner: f32,
-    /// 0 – 100.
+    /// 0 to 100.
     pub height: f32,
 }
 impl Where {
@@ -224,13 +224,13 @@ pub struct Scene {
     pub maximised: bool,
     /// The rule for the app in front on this screen.
     pub rule: Option<Rule>,
-    /// Hidden until the pointer rests on the edge (I5).
+    /// Hidden until the pointer rests on the edge.
     pub autohide: bool,
     /// Music or a video plays, and the island is to stay in sight for it.
     pub playing: bool,
 }
 
-/// The one place that decides between full screen, rules for one app, maximised windows (G3) and I5.
+/// The one place that decides between full screen, rules for one app, maximised windows and hiding until pointed at.
 pub fn show(s: Scene, over_max: OverMax) -> Show {
     if s.full_screen {
         return if s.news { Show::Full } else { Show::Gone };
@@ -311,7 +311,7 @@ pub fn resting_stats(chosen: &[Stat], playing: bool, room: f32, width: impl Fn(S
     out
 }
 
-/// The tab the open island starts on (G5). `on`: the tabs that are on and built, in order.
+/// The tab the open island starts on. `on`: the tabs that are on and built, in order.
 pub fn first_tab(mode: FirstTab, last: CardTab, on: &[CardTab], has_music: bool) -> Option<CardTab> {
     let has = |t: CardTab| on.contains(&t);
     match mode {
@@ -322,7 +322,7 @@ pub fn first_tab(mode: FirstTab, last: CardTab, on: &[CardTab], has_music: bool)
     }
 }
 
-/// The screens with an island (I4), by id. `screens`: id, device name and whether it is the main one.
+/// The screens with an island, by id. `screens`: id, device name and whether it is the main one.
 /// A chosen screen that is unplugged hands the island to the main one until it is back.
 pub fn screens(mode: Screens, chosen: &str, all: &[(isize, &str, bool)]) -> Vec<isize> {
     let main = || all.iter().find(|s| s.2).or(all.first()).map(|s| s.0).into_iter().collect();
@@ -379,7 +379,7 @@ pub fn migrate(c: &mut Config) {
         c.bar.timer = false;
     }
     if from < 2 {
-        // Prompt 09: the clock island became the bell, the clock, quick settings and the language, each on its own.
+        // The clock island became the bell, the clock, quick settings and the language, each on its own.
         crate::taskbar::split_status(&mut c.bar.order);
     }
 }

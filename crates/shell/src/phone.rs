@@ -1,4 +1,4 @@
-//! The small web server for sending files to the phone and back (P8, P9). It runs only while its panel is
+//! The small web server for sending files to the phone and back. It runs only while its panel is
 //! open or a transfer is still going, listens only on the address of a private network, and answers only
 //! requests that carry the key of this session and come from the page itself. The rules are in
 //! `smooth_core::phone`; here are the sockets, the files and the threads.
@@ -68,7 +68,7 @@ pub enum Event {
 #[derive(Default)]
 pub struct Shared {
     pub files: Vec<Offer>,
-    /// The last copied texts, when the phone may see them (P9).
+    /// The last copied texts, when the phone may see them.
     pub texts: Vec<String>,
     /// Phones that may use the code; the first is the one that used it first.
     pub phones: Vec<String>,
@@ -748,7 +748,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// What someone on the same Wi-Fi could try (prompt 14): guesses at the key, broken and endless requests, names
+    /// What someone on the same Wi-Fi could try: guesses at the key, broken and endless requests, names
     /// that want out of the folder, and more connections than there are places.
     #[test]
     fn it_cannot_be_broken_from_outside() {

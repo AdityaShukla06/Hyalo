@@ -1,4 +1,4 @@
-//! The taskbar of prompt 09, without Windows: which parts it has and in which order, which leave first when it is
+//! The taskbar, without Windows: which parts it has and in which order, which leave first when it is
 //! too narrow, the glass behind the whole bar in the joined and attached styles, and which apps a screen shows.
 use crate::config::{AppsOn, BarStyle, Edge, Island};
 use crate::layout::fit_apps;
@@ -8,7 +8,7 @@ use crate::{rect, Rect};
 /// clock, quick settings, the language and the tray icons on the left, then the widgets, the pill when it lives in
 /// the bar, Start with the apps, and the AI limits.
 pub const ORDER: &[Island] = &[Island::Bell, Island::Status, Island::Quick, Island::Lang, Island::Tray, Island::Widgets, Island::Pill, Island::Apps, Island::Ai];
-/// At most this many widgets on the bar (T19).
+/// At most this many widgets on the bar.
 pub const WIDGETS: usize = 3;
 
 /// Where each part goes when it is switched on: after the nearest one before it here that is already there.
@@ -43,7 +43,7 @@ pub fn put(order: &mut Vec<Island>, i: Island) {
     order.insert(at, i);
 }
 
-/// Files from before prompt 09 had one island for the clock and quick settings: give them the new parts once.
+/// Files from older versions had one island for the clock and quick settings: give them the new parts once.
 pub fn split_status(order: &mut Vec<Island>) {
     if order.contains(&Island::Status) {
         for i in [Island::Bell, Island::Quick, Island::Lang] {
@@ -60,9 +60,9 @@ pub fn split_status(order: &mut Vec<Island>) {
 pub struct Want {
     /// The island is on its own, so the pill is not part of the bar; it only marks the middle.
     pub alone: bool,
-    /// Only Start and the apps (T12).
+    /// Only Start and the apps.
     pub minimal: bool,
-    /// The song and the timer on the bar, when they have something to show (T13). Only while the island is alone.
+    /// The song and the timer on the bar, when they have something to show. Only while the island is alone.
     pub song: bool,
     pub timer: bool,
 }
@@ -219,7 +219,7 @@ pub fn why_not(c: &crate::config::Config, id: &str) -> Option<&'static str> {
 }
 
 /// The most the frames of the GIF widget may take in memory: 4 MB, and as much again for the strip the compositor
-/// shows (T19).
+/// shows.
 pub const GIF_BUDGET: usize = 4 << 20;
 /// The frames stand side by side in one strip, at most this many pixels long.
 pub const GIF_ROW: u32 = 8192;
@@ -246,7 +246,7 @@ pub fn gif_plan(w: u32, h: u32, frames: usize, height: u32, budget: usize) -> Gi
     GifPlan { w: tw, h: th, step, kept: frames.div_ceil(step) }
 }
 
-/// Days in a row with contributions up to today; today without any yet does not break the row (T19).
+/// Days in a row with contributions up to today; today without any yet does not break the row.
 pub fn streak(days: &[(crate::date::Date, u8, u32)], today: crate::date::Date) -> u32 {
     let count = |d: crate::date::Date| days.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
     let mut d = if count(today) > 0 { today } else { today.add(-1) };
@@ -269,7 +269,7 @@ pub fn short_count(n: u64) -> String {
     }
 }
 
-/// A tray icon as the bar sees it (T21).
+/// A tray icon as the bar sees it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TrayIcon {
     pub key: String,
@@ -308,7 +308,7 @@ pub fn tray_split(icons: &[TrayIcon], pins: &[String], mode: crate::config::Tray
 }
 
 /// Tray icons that call for attention: one that changes its picture again and again, or shows a balloon, comes out
-/// of the arrow for a while (T21). Times in milliseconds.
+/// of the arrow for a while. Times in milliseconds.
 #[derive(Clone, Debug, Default)]
 pub struct Calls {
     /// When each icon last changed its picture, the last few times.
@@ -348,7 +348,7 @@ impl Calls {
     }
 }
 
-/// What a click on an app button does (T14).
+/// What a click on an app button does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Click {
     /// No window: start it.
@@ -391,7 +391,7 @@ pub fn lang_short(tags: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The layout `step` places after the current one, round the list (T17: a click goes one on, the wheel either way).
+/// The layout `step` places after the current one, round the list (a click goes one on, the wheel either way).
 pub fn next_lang(hkls: &[isize], now: isize, step: i32) -> Option<isize> {
     if hkls.len() < 2 {
         return None;

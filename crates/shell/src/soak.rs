@@ -63,8 +63,8 @@ const NOT: [&str; 4] = ["general.autostart", "weather.auto", "wallpaper.video", 
 fn odd(n: u64) -> String {
     match n % 9 {
         0 => "مرحبا بالعالم: ملف مهم جدا (النسخة 2).docx".into(),
-        1 => "שלום עולם – mixed left עם ימין 123".into(),
-        2 => "👩‍👩‍👧‍👦🏳️‍🌈🇮🇳 emoji 👍🏽 家族".into(),
+        1 => "שלום עולם - mixed left עם ימין 123".into(),
+        2 => "\u{1f469}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}\u{1f1ee}\u{1f1f3} emoji \u{1f44d}\u{1f3fd} 家族".into(),
         3 => "W".repeat(5000),
         4 => "नमस्ते दुनिया क्षत्रिय ज्ञान ".repeat(40),
         5 => "\u{202e}gnp.exe\u{202c} \u{200b}\u{feff}\u{0301}\u{0301}\u{0301}".into(),

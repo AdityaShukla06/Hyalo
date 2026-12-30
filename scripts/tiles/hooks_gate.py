@@ -1,7 +1,7 @@
 # Connect and disconnect on COPIES of the real settings files. Prints hashes and results, never contents.
 import hashlib, json, os, shutil, subprocess, sys
 
-ROOT = r"D:\project\WindowsCustomize\HYALO"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 EXE = ROOT + r"\target\fast\hyalo.exe"
 HOME = ROOT + r"\target\tools-copies"
 REAL = os.environ["USERPROFILE"]

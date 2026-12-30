@@ -308,7 +308,7 @@ impl List<'_, '_, '_> {
 pub(super) fn extra(st: &State, f: &Feature) -> Extra<'static> {
     let mut x = Extra { lit: st.mark == Some(f.id), ..Default::default() };
     if f.id == "island.hide_popups" {
-        // Looked for on Windows 11 build 26300: no window of its own to hide (I10).
+        // Looked for on Windows 11 build 26300: no window of its own to hide.
         x.why_not = Some(tr("This version of Windows draws them inside its own shell. They cannot be hidden without changing Windows, so they show along with the island.").into());
     } else if f.planned {
         x.tags.push(tr("Coming"));
@@ -332,6 +332,9 @@ pub(super) fn extra(st: &State, f: &Feature) -> Extra<'static> {
     }
     if f.id == "general.software" {
         x.why_not = Some(tr("The shell always draws this way.").into());
+    }
+    if f.id == "general.install" && crate::install::installed() {
+        x.why_not = Some(tr("Hyalo is installed already.").into());
     }
     if f.id == "general.updates" && !UPDATES {
         x.why_not = Some(tr("Switched off in this build.").into());
@@ -569,7 +572,7 @@ fn rules(l: &mut List, f: &'static Feature, x: &Extra) {
 }
 
 /// A row for each coding tool: how it stands, and a button to connect or disconnect it. Connecting first shows
-/// the exact lines and the file they go into (D3).
+/// the exact lines and the file they go into.
 fn connect(l: &mut List, f: &'static Feature, x: &Extra) {
     use crate::tiles::Conn;
     use smooth_core::tiles::Tool;
@@ -841,7 +844,7 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
             if st.tiles.in_path {
                 l.button(title, tr("hyaloctl works in every new terminal."), tr("Remove from PATH"), Act::PathRemove, &x);
             } else if st.tiles.path_asking {
-                let dir = crate::tiles::ctl().and_then(|c| c.parent().map(|d| d.display().to_string())).unwrap_or_default();
+                let dir = crate::ctl::place().and_then(|c| c.parent().map(|d| d.display().to_string())).unwrap_or_default();
                 let sub = format!("{} {dir} {}", tr("Adds"), tr("to your own PATH, nobody else's. Terminals that are open now do not see it; new ones do. Uninstalling Hyalo takes it out again."));
                 l.buttons(tr("Add hyaloctl to your PATH?"), &sub, &[(tr("Add"), Act::PathAnswer(true)), (tr("Cancel"), Act::PathAnswer(false))], &x);
             } else {
@@ -894,7 +897,7 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
         "general.updates" => {
             l.card(&format!("{} {}", tr("Version"), Version::own()), tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."), 0.0, 0.0, &Extra::default());
         }
-        // Lyrics go online, so they are asked for once (I18).
+        // Lyrics go online, so they are asked for once.
         "island.lyrics" if st.lyrics_asking => l.buttons(
             tr("Look up lyrics online?"),
             tr("For each song, its title, artist, album and length are sent to LRCLIB (lrclib.net). Nothing else is sent. You can switch it off at any time."),
@@ -921,6 +924,7 @@ fn custom(l: &mut List, f: &'static Feature) -> bool {
                 l.button(&st.app_name(p), tr("Played something"), tr("Pick"), Act::Set(Rc::new(move |c| c.music.apps.push(k.clone()))), &x);
             }
         }
+        "general.install" => l.button(title, desc, tr("Install"), Act::Install, &x),
         "about.quit" => l.button(title, desc, tr("Quit"), Act::Quit, &x),
         "widgets.gallery" => {
             l.note(tr(f.desc));
@@ -1488,7 +1492,6 @@ fn wheel(l: &mut List, now: &str, f: Field, set: impl Fn(String) -> Act) {
     l.ui.button(rect(right.x, right.y + 108.0, 150.0, 30.0), None, tr("Automatic"), Kind::Normal, set(String::new()));
 }
 
-/// The options of the other kinds of widget.
 fn more_options(l: &mut List, c: &smooth_core::widgets::Widget) {
     use crate::gadgets::field;
     use smooth_core::widgets::{opt, Kind as Wk, Widget};

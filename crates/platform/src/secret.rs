@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(super::Dpapi.open(&bad), None, "a changed file is refused");
     }
 
-    /// The gate of prompt 11: an old list is moved over without loss, and no file holds a known copied text.
+    /// An old list is moved over without loss, and no file holds a known copied text.
     #[test]
     fn an_old_list_moves_to_sealed_files() {
         let d = std::env::temp_dir().join(format!("hyalo-dpapi-{}", std::process::id()));

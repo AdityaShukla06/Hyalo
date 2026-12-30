@@ -84,15 +84,15 @@ pub enum Msg {
     Screens(Vec<os::power::Screen>),
     /// A Bluetooth device came or went.
     Bluetooth(os::net::BluetoothChange),
-    /// What the server for the phone has to say (P8).
+    /// What the server for the phone has to say.
     Phone(crate::phone::Event),
-    /// Screenshots or recordings Windows saved, by their full paths (P7).
+    /// Screenshots or recordings Windows saved, by their full paths.
     Captured(Vec<String>),
     /// The things on the shelf whose files are gone.
     ShelfGone(Vec<u32>),
     /// Names in the Downloads folder came, grew, were renamed or went.
     Downloads(Vec<smooth_core::notices::Change>),
-    /// Windows changed the brightness of the laptop panel, 0–1.
+    /// Windows changed the brightness of the laptop panel, 0 to 1.
     Light(f32),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
@@ -125,7 +125,7 @@ pub enum Msg {
     Github(u64, Vec<(Date, u8, u32)>),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
-    /// How much of the new version is here, 0–1.
+    /// How much of the new version is here, 0 to 1.
     Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
@@ -133,7 +133,7 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// From the pipe of the live tiles.
     Tile(crate::tiles::Ev),
-    /// How the coding tools stand (D3).
+    /// How the coding tools stand.
     Tools(Vec<crate::tiles::ToolState>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
@@ -157,7 +157,7 @@ pub enum Msg {
     ClipIgnore(String),
     /// Something a widget asked for.
     Gadget(crate::gadgets::Got),
-    /// Followers on GitHub (T19).
+    /// Followers on GitHub.
     Followers(Option<u64>),
     /// Subscribers and views on YouTube, or `None` when asking failed.
     Youtube(Option<(Option<u64>, u64)>),
@@ -550,7 +550,7 @@ pub fn youtube(link: &Link, channel: &str, key: String) {
         link.send(Msg::Youtube(got));
     });
 }
-/// Decode the GIF widget's picture into frames `height` pixels high, within the memory limit (T19).
+/// Decode the GIF widget's picture into frames `height` pixels high, within the memory limit.
 pub fn gif(link: &Link, path: String, height: u32) {
     let link = link.clone();
     thread("gif", move || {

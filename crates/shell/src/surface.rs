@@ -33,7 +33,7 @@ pub struct Cx<'a> {
 
 const TILE: f32 = 480.0;
 
-/// How far live tiles have got (D5), kept by key: a new value springs from where the last one is, in the
+/// How far live tiles have got, kept by key: a new value springs from where the last one is, in the
 /// compositor. A gauge whose key is no longer declared goes.
 #[derive(Default)]
 struct Gauges(HashMap<String, (crate::ui::GaugeWant, smooth_compose::meter::Gauge)>);
@@ -728,7 +728,7 @@ impl Page {
                         let (gx, gy) = self.ground(cx, r.w, r.h);
                         holder.SetCenterPoint(Vector3 { X: gx, Y: gy, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            // How much it grows is the user's (T18), 100 – 200 %.
+                            // How much it grows is the user's, 100 to 200 %.
                             cx.lens.attach(&holder.cast()?, 92.0 * k, cx.st.cfg.bar.grow / 100.0, cx.st.bar_edge(cx.ctx.monitor).upright())?;
                         }
                     }
@@ -1045,7 +1045,7 @@ pub struct Surface {
     old: Vec<(Page, Instant)>,
     /// Where it is or is heading, in units of the interface.
     pub rect: Rect,
-    /// Where it rose out of the bar like a drop, and how large its blob was (T10).
+    /// Where it rose out of the bar like a drop, and how large its blob was.
     pub drop: Option<(smooth_compose::glass::Join, f32)>,
 }
 

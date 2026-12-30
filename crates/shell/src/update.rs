@@ -36,22 +36,28 @@ fn new(exe: &Path) -> PathBuf {
 fn old(exe: &Path) -> PathBuf {
     exe.with_extension("old.exe")
 }
-/// Once nobody needs them any more.
 /// Whether an update left a copy next to the program.
 pub fn leftovers() -> bool {
     [new(&exe()), old(&exe())].iter().any(|f| f.exists())
 }
+/// Once nobody needs them any more.
 pub fn clean() {
     for f in [new(&exe()), old(&exe())] {
         let _ = std::fs::remove_file(f);
     }
 }
 
-/// GitHub shows a private repository only to those who have signed in, and `gh` has, if it is there.
-/// Hyalo itself never sees a password or a token.
-fn gh(args: &[&str]) -> Option<Vec<u8>> {
-    let out = Command::new("gh").arg("api").args(args).stdin(Stdio::null()).stderr(Stdio::null()).creation_flags(CREATE_NO_WINDOW.0).output().ok()?;
-    out.status.success().then_some(out.stdout)
+/// `scripts/update_gate.py` builds copies that ask a server on this PC. It is decided when the program is built, so no
+/// variable can point a released copy anywhere else.
+const TEST_SERVER: Option<&str> = option_env!("HYALO_TEST_SERVER");
+/// Such a copy looks at once and takes what it finds, as if somebody had clicked.
+pub const TEST: bool = TEST_SERVER.is_some();
+
+fn ask(url: &str, limit: usize, part: impl FnMut(usize)) -> windows::core::Result<Vec<u8>> {
+    match TEST_SERVER {
+        Some(s) => web::fetch_here(url, s, limit, part),
+        None => web::fetch(url, limit, part),
+    }
 }
 
 pub fn look(link: &Link) {
@@ -62,13 +68,12 @@ pub fn look(link: &Link) {
     }
     let link = link.clone();
     thread("update", move || {
-        let path = format!("repos/{REPO}/releases/latest");
-        let text = match web::get(&format!("https://api.github.com/{path}")) {
-            Err(e) if web::missing(&e) => Ok(gh(&[&path]).map(|b| String::from_utf8_lossy(&b).into_owned())),
-            r => r.map(Some),
-        };
+        let site = TEST_SERVER.unwrap_or("https://github.com");
+        let api = TEST_SERVER.unwrap_or("https://api.github.com");
+        let text = ask(&format!("{api}/repos/{REPO}/releases/latest"), 1 << 20, |_| {});
         link.send(Msg::Release(match text {
-            Ok(t) => t.and_then(|t| release::read(&t)).map_or(Answer::Nothing, Answer::Newest),
+            Ok(b) => release::read(&String::from_utf8_lossy(&b), site).map_or(Answer::Nothing, Answer::Newest),
+            Err(e) if web::missing(&e) => Answer::Nothing,
             Err(_) => Answer::Silence,
         }));
     });
@@ -95,13 +100,7 @@ fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
             link.send(Msg::Fetched(p as f32 / 100.0));
         }
     };
-    let b = match web::fetch(&r.url, LARGEST as usize, part) {
-        Err(e) if web::missing(&e) => {
-            let path = r.api.strip_prefix("https://api.github.com/").unwrap_or(&r.api);
-            gh(&["-H", "Accept: application/octet-stream", path]).ok_or(e.message())?
-        }
-        b => b.map_err(|e| e.message())?,
-    };
+    let b = ask(&r.url, LARGEST as usize, part).map_err(|e| e.message())?;
     if b.len() as u64 != r.size || sha256(&b) != r.sum {
         return Err(tr("What arrived is not what was published").into());
     }
@@ -234,7 +233,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("hyalo.exe");
         std::fs::write(&exe, "the old one").unwrap();
-        let r = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), api: String::new(), size: 0, sum: String::new(), page: String::new() };
+        let r = Release { version: release::Version(9, 9, 9), notes: vec![], url: String::new(), size: 0, sum: String::new(), page: String::new() };
         assert!(replace(&exe, b"not a program", &r, false).is_err());
         assert_eq!(std::fs::read_to_string(&exe).unwrap(), "the old one");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);

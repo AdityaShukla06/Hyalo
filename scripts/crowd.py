@@ -15,7 +15,7 @@ u.SendMessageTimeoutW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM, w.UINT, w.
 u.SendMessageTimeoutW.restype = c.c_ssize_t
 EACH = c.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
 
-TITLES = ["W" * 5000, "مرحبا بالعالم: ملف مهم جدا (2).docx", "שלום עולם mixed ימין 123", "👩‍👩‍👧‍👦🏳️‍🌈🇮🇳 emoji 👍🏽 家族", "नमस्ते दुनिया " * 60,
+TITLES = ["W" * 5000, "مرحبا بالعالم: ملف مهم جدا (2).docx", "שלום עולם mixed ימין 123", "\U0001f469\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466\U0001f3f3\ufe0f\u200d\U0001f308\U0001f1ee\U0001f1f3 emoji \U0001f44d\U0001f3fd 家族", "नमस्ते दुनिया " * 60,
           "\u202egnp.exe\u202c \u200b\ufeff\u0301\u0301", " ", "tab\tline\nbreak", "plain"]
 
 

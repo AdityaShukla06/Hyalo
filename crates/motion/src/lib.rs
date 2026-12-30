@@ -224,7 +224,7 @@ impl Motion {
             self.time(560.0)
         }
     }
-    /// A panel rising out of the bar like a drop (T10): lively, so that it settles after letting go.
+    /// A panel rising out of the bar like a drop: lively, so that it settles after letting go.
     pub fn drop(&self) -> Option<Spring> {
         self.spring(17.0, 0.62)
     }

@@ -288,7 +288,7 @@ pub fn place(args: &[String]) {
     unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
 }
 
-/// Which open apps Windows' own taskbars show on each screen (T5): `MMTaskbarMode` under Explorer\Advanced.
+/// Which open apps Windows' own taskbars show on each screen: `MMTaskbarMode` under Explorer\Advanced.
 pub fn apps_mode() -> smooth_core::config::AppsOn {
     let mode = crate::util::reg_u32(windows::Win32::System::Registry::HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "MMTaskbarMode");
     smooth_core::config::AppsOn::from_windows(mode.unwrap_or(0))

@@ -1,4 +1,4 @@
-//! What the phone server (P8) asks of Windows: the address of the private network this PC is on, random
+//! What the phone server asks of Windows: the address of the private network this PC is on, random
 //! keys, free space, the mark a browser puts on downloads, and which ports this process listens on.
 use std::net::Ipv4Addr;
 use std::path::Path;

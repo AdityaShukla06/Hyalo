@@ -17,7 +17,6 @@ const AROUND: f32 = 18.0;
 /// The row of buttons above it.
 const TOP: f32 = 40.0;
 
-/// Whether page `p` shows the preview.
 pub fn shows(st: &State, p: Page) -> bool {
     matches!(p, Page::Accessibility | Page::Look | Page::Island) && smooth_core::features::effective(&st.cfg, "general.preview")
 }

@@ -12,19 +12,19 @@ use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// Start and a menu rising out of the bar, looked at while they move, then interrupted twenty times (T10).
+    /// Start and a menu rising out of the bar, looked at while they move, then interrupted twenty times.
     Drop,
     /// Alt+Tab in every style over plain windows of a helper process: time to the first picture, frames, memory, and
-    /// the next window chosen twenty times while the pictures still travel (T20).
+    /// the next window chosen twenty times while the pictures still travel.
     Switcher,
     /// A window put away from the bar pouring into it, with Windows' own animation off for that window: time to the
-    /// first movement, pictures, frames, and twenty pours cut short by the next (T11).
+    /// first movement, pictures, frames, and twenty pours cut short by the next.
     Pour,
     /// Live tiles through the pipe as any client sends them: one, four, the open list, then 10,000 random lines
-    /// while the interface's timers are timed for lateness (D5).
+    /// while the interface's timers are timed for lateness.
     Tiles,
     /// An agent told about by its hooks from outside (`hyaloctl hook claude`): waits for it to ask, looks at the
-    /// notice, finds its window and brings it forward, then waits for its turn to end (D1, D2, D6).
+    /// notice, finds its window and brings it forward, then waits for its turn to end.
     Agents,
     /// The app used by itself for as long as `HYALO_SOAK` says, unseen; see `soak.rs`.
     Soak,
@@ -119,7 +119,6 @@ impl App {
         }
     }
 
-    /// Every visual on every screen.
     fn visuals(&self) -> usize {
         self.screens.iter().map(|s| s.visuals()).sum()
     }

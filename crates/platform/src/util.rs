@@ -272,7 +272,7 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
         r.0 as isize > 32
     }
 }
-/// Start something on a screen (T5): Windows puts its first window there when the program lets it.
+/// Start something on a screen: Windows puts its first window there when the program lets it.
 pub fn run_on(target: &str, args: &str, admin: bool, monitor: isize) -> bool {
     if monitor == 0 {
         return run(target, args, admin);

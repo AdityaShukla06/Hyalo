@@ -112,7 +112,7 @@ mod tests {
             ("in\u{200F}visible\u{200B}.png", "invisible.png"),
             ("\u{FEFF}bom.txt", "bom.txt"),
             (".htaccess", "htaccess"),
-            ("Zdjęcie 😀.heic", "Zdjęcie 😀.heic"),
+            ("Zdjęcie \u{1f600}.heic", "Zdjęcie \u{1f600}.heic"),
         ] {
             assert_eq!(clean(raw), want, "{raw:?}");
         }
@@ -127,7 +127,7 @@ mod tests {
         assert!(clean(&wide).chars().count() <= LONGEST && clean(&wide).ends_with(".jpg"));
         let ending = format!("x.{}", "e".repeat(300));
         assert!(clean(&ending).chars().count() <= LONGEST);
-        assert!(clean(&"😀".repeat(1000)).chars().count() <= LONGEST);
+        assert!(clean(&"\u{1f600}".repeat(1000)).chars().count() <= LONGEST);
     }
     #[test]
     fn nothing_is_overwritten() {

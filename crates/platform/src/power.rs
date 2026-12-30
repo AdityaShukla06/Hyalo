@@ -108,7 +108,7 @@ pub fn set_plan(id: u128) -> bool {
     unsafe { PowerSetActiveScheme(None, Some(&GUID::from_u128(id))).is_ok() }
 }
 
-/// One screen whose brightness can be changed, 0–1.
+/// One screen whose brightness can be changed, 0 to 1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Screen {
     pub monitor: isize,
@@ -331,7 +331,7 @@ fn level(m: isize, own: Option<isize>, set: Option<f32>) -> Option<f32> {
 }
 
 /// Windows tells of every change of the laptop panel's brightness, by key, by the slider of Windows or by any
-/// program: the WMI event `WmiMonitorBrightnessEvent`, 0–1. Screens on a cable have no such event. The thread waits
+/// program: the WMI event `WmiMonitorBrightnessEvent`, 0 to 1. Screens on a cable have no such event. The thread waits
 /// for the sender to be dropped and lives only that long; nothing is asked again and again.
 pub fn watch_brightness(post: Post<f32>) -> Sender<()> {
     let (tx, rx) = channel::<()>();

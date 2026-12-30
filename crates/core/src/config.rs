@@ -16,7 +16,7 @@ macro_rules! choice {
 }
 
 choice!(
-    /// The edge of the screen the bar sits on (T3).
+    /// The edge of the screen the bar sits on.
     Edge { Bottom, Top, Left, Right }
 );
 impl Edge {
@@ -30,19 +30,19 @@ impl Edge {
     }
 }
 choice!(
-    /// The bars beside the cover (A8).
+    /// The bars beside the cover.
     Visualizer { Bars, Pixels, Off }
 );
 choice!(
-    /// How the place in the song is drawn (A14).
+    /// How the place in the song is drawn.
     Progress { Wave, Pixels, Comet, Shape, Simple, Hearts }
 );
 choice!(
-    /// Behind the music card (A13): the cover's colours, softly blurred, or the plain surface.
+    /// Behind the music card: the cover's colours, softly blurred, or the plain surface.
     MusicBack { Cover, Plain }
 );
 choice!(
-    /// Which apps the music card follows (I21).
+    /// Which apps the music card follows.
     MusicFrom { All, Only, Except }
 );
 choice!(
@@ -51,24 +51,24 @@ choice!(
     AppsOn { Everywhere, MainAndOwn, Own, Windows }
 );
 choice!(
-    /// How the bar looks (T2): islands floating apart, one floating bar, or a bar attached to the edge.
+    /// How the bar looks: islands floating apart, one floating bar, or a bar attached to the edge.
     BarStyle { Islands, Joined, Attached }
 );
 choice!(
-    /// What the bar does while a window is maximised or reaches it (T7, T24): turn nearly solid, stay as it is, or hide.
+    /// What the bar does while a window is maximised or reaches it: turn nearly solid, stay as it is, or hide.
     Covered { Solid, Stay, Hide }
 );
 choice!(
-    /// How fast the bar shows and hides (T8). `Off` jumps.
+    /// How fast the bar shows and hides. `Off` jumps.
     BarSpeed { Normal, Slow, Fast, Off }
 );
 choice!(
-    /// Which notification-area icons the bar shows (T21): the chosen ones with the rest behind an arrow, all of
+    /// Which notification-area icons the bar shows: the chosen ones with the rest behind an arrow, all of
     /// them, or the ones Windows itself shows on its taskbar.
     TrayShows { Chosen, All, Windows }
 );
 choice!(
-    /// A small widget on the bar (T19).
+    /// A small widget on the bar.
     BarWidget { Song, Ai, Github, Batteries, Gif, Followers, Views, Mic, Storage, Bin }
 );
 choice!(
@@ -153,7 +153,7 @@ choice!(
     Reveal { All, Sender, Nothing }
 );
 choice!(
-    /// The animal on the resting island (A4).
+    /// The animal on the resting island.
     PetKind { Hedgehog, Bird, Cat }
 );
 choice!(
@@ -228,17 +228,17 @@ pub enum Island {
     ScreenTime,
     Wallpaper,
     Tray,
-    /// The song on the taskbar (T13), while the island is on its own and the switch is on. Never in the order.
+    /// The song on the taskbar, while the island is on its own and the switch is on. Never in the order.
     Song,
-    /// The running timer on the taskbar (T13), the same way.
+    /// The running timer on the taskbar, the same way.
     Timer,
-    /// Network, volume and battery; a click opens quick settings (T13).
+    /// Network, volume and battery; a click opens quick settings.
     Quick,
-    /// The notifications bell with how many there are (T13).
+    /// The notifications bell with how many there are.
     Bell,
-    /// The keyboard language, only with two or more (T17).
+    /// The keyboard language, only with two or more.
     Lang,
-    /// Up to three small widgets (T19).
+    /// Up to three small widgets.
     Widgets,
 }
 
@@ -297,35 +297,35 @@ pub struct Config {
     pub more: BTreeMap<String, toml::Value>,
 }
 
-/// What the island tells for a moment, and what it follows while it goes on (prompt 06).
+/// What the island tells for a moment, and what it follows while it goes on.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Notices {
     pub brightness: bool,
-    /// Charging, unplugged, and the two limits below (I12).
+    /// Charging, unplugged, and the two limits below.
     pub battery: bool,
     /// Percent: the first word that the battery runs low, and the second.
     pub low: u32,
     pub very_low: u32,
-    /// Windows' estimate of the time left, when it has one (I22).
+    /// Windows' estimate of the time left, when it has one.
     pub battery_time: bool,
     pub bluetooth: bool,
     pub locks: bool,
-    /// "Copied", without what (P11).
+    /// "Copied", without what.
     pub copied: bool,
     pub downloads: bool,
-    /// Hide the volume and brightness pop-ups of Windows (I10).
+    /// Hide the volume and brightness pop-ups of Windows.
     pub hide_popups: bool,
     pub reveal: Reveal,
     /// By app id, where it differs from `reveal`.
     pub reveal_by_app: BTreeMap<String, Reveal>,
-    /// The list of what the island said stays over a restart (P4).
+    /// The list of what the island said stays over a restart.
     pub keep_history: bool,
-    /// Clock times instead of "22 min ago" (P5).
+    /// Clock times instead of "22 min ago".
     pub clock_times: bool,
-    /// A dot in the island while a program uses the microphone, the camera or captures the screen (I16).
+    /// A dot in the island while a program uses the microphone, the camera or captures the screen.
     pub dot: bool,
-    /// Programs that never light it: file names such as `zoom.exe`, or app ids (I17).
+    /// Programs that never light it: file names such as `zoom.exe`, or app ids.
     pub dot_ignore: Vec<String>,
 }
 impl Default for Notices {
@@ -366,25 +366,25 @@ impl Notices {
     }
 }
 
-/// The music card, its lyrics and which apps it follows (prompt 07).
+/// The music card, its lyrics and which apps it follows.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Music {
     pub visualizer: Visualizer,
     pub progress: Progress,
     pub back: MusicBack,
-    /// Title, and artist if there is room, in the resting island (I19).
+    /// Title, and artist if there is room, in the resting island.
     pub song_title: bool,
     pub from: MusicFrom,
     /// Player ids meant by `from`.
     pub apps: Vec<String>,
-    /// Synced lyrics from LRCLIB (I18). Off until switched on, and asked about once.
+    /// Synced lyrics from LRCLIB. Off until switched on, and asked about once.
     pub lyrics: bool,
     /// The user read what is sent and said yes.
     pub lyrics_agreed: bool,
     /// The line being sung also on the resting island.
     pub lyrics_resting: bool,
-    /// Behind the lyrics window (I20): the blurred cover, or the island's surface.
+    /// Behind the lyrics window: the blurred cover, or the island's surface.
     pub lyrics_back: MusicBack,
     /// The lyrics window stays above other windows.
     pub lyrics_pinned: bool,
@@ -413,7 +413,7 @@ impl Default for Music {
     }
 }
 
-/// The microphone key and what the island says about it (I25).
+/// The microphone key and what the island says about it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mic {
@@ -430,7 +430,7 @@ impl Default for Mic {
     }
 }
 
-/// The island on its own (prompt 05). With `alone` off it is the pill in the middle of the bar, as before.
+/// The island on its own. With `alone` off it is the pill in the middle of the bar, as before.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IslandCfg {
@@ -438,25 +438,25 @@ pub struct IslandCfg {
     pub alone: bool,
     pub position: Spot,
     pub shape: Shape,
-    /// Distance from the edge, in units of the interface (A2).
+    /// Distance from the edge, in units of the interface.
     pub gap: f32,
-    /// Distance from the corner for left and right (I2).
+    /// Distance from the corner for left and right.
     pub corner_gap: f32,
-    /// Height on a side, 0 – 100 % (I3).
+    /// Height on a side, 0 to 100 %.
     pub side_height: f32,
     pub screen: Screens,
     /// The device name of the chosen screen.
     pub chosen: String,
-    /// Nothing on the screen until the pointer rests on the edge (I5).
+    /// Nothing on the screen until the pointer rests on the edge.
     pub autohide: bool,
     /// While music or a video plays, the resting island stays in sight, also over a maximised window.
     pub show_playing: bool,
     /// Resting the pointer opens the island; otherwise only a click does.
     pub open_hover: bool,
-    /// Milliseconds the pointer rests on the island before it opens (I6).
+    /// Milliseconds the pointer rests on the island before it opens.
     pub open_delay: f32,
     pub reverse_wheel: bool,
-    /// Size of the open island, 80 – 140 % (A6).
+    /// Size of the open island, 80 to 140 %.
     pub open_size: f32,
     pub resting: Resting,
     /// Which animal, when it rests with the pet.
@@ -549,7 +549,6 @@ impl Default for Live {
     }
 }
 impl Live {
-    /// The video for one screen, empty for none.
     pub fn video_for(&self, screen: &str) -> &str {
         if !self.same {
             if let Some(v) = self.screens.iter().filter_map(|l| l.split_once('=')).find(|(k, v)| *k == screen && !v.is_empty()).map(|(_, v)| v) {
@@ -594,7 +593,7 @@ pub struct General {
     /// Only read, from older files: `scale` took its place.
     #[serde(skip_serializing)]
     pub size: Size,
-    /// The size of everything, 0.7 – 1.6.
+    /// The size of everything, 0.7 to 1.6.
     pub scale: f32,
     pub replace_taskbar: bool,
     pub win_key: bool,
@@ -632,13 +631,13 @@ pub struct Look {
     pub surface_bar: String,
     /// The panels' own surface; empty is the same as the island's.
     pub surface_panels: String,
-    /// 0.3 (least) – 0.95 (nearly solid). Each surface keeps text readable even at the least.
+    /// 0.3 (least) to 0.95 (nearly solid). Each surface keeps text readable even at the least.
     pub tint: f32,
-    /// How strongly live glass blurs, 1 (Windows' own blur) – 3.
+    /// How strongly live glass blurs, 1 (Windows' own blur) to 3.
     pub blur: f32,
-    /// How colourful blurred glass is, 0.5 – 1.5.
+    /// How colourful blurred glass is, 0.5 to 1.5.
     pub saturation: f32,
-    /// How bright the rim is, 0 – 2.
+    /// How bright the rim is, 0 to 2.
     pub rim: f32,
     /// Corners from square (0) to fully round (1), for islands, cards, drawers and the bar.
     pub corners: f32,
@@ -674,27 +673,27 @@ pub struct Bar {
     /// Only read, from older files: `autohide` and `covered` took its place.
     #[serde(skip_serializing)]
     pub hide: Option<Hide>,
-    /// Hides when not in use; touching the edge brings it back (T6).
+    /// Hides when not in use; touching the edge brings it back.
     pub autohide: bool,
-    /// What it does while a window is maximised or reaches it (T7, T24).
+    /// What it does while a window is maximised or reaches it.
     pub covered: Covered,
     pub style: BarStyle,
     pub speed: BarSpeed,
-    /// Only Start and the apps; the other parts keep their switches (T12).
+    /// Only Start and the apps; the other parts keep their switches.
     pub minimal: bool,
-    /// Only hide the Windows taskbar and show none of ours (T22). Needs the island on its own.
+    /// Only hide the Windows taskbar and show none of ours. Needs the island on its own.
     pub windows_only: bool,
-    /// Hide while the island is upright on a side (T23).
+    /// Hide while the island is upright on a side.
     pub side_hides: bool,
-    /// The battery's charge as a number beside its icon (T9).
+    /// The battery's charge as a number beside its icon.
     pub battery_percent: bool,
-    /// Live pictures of an app's windows while pointing at it (T14).
+    /// Live pictures of an app's windows while pointing at it.
     pub previews: bool,
-    /// The keyboard language, with two or more (T17).
+    /// The keyboard language, with two or more.
     pub language: bool,
-    /// How much an icon grows under the pointer, 100 – 200 % (T18).
+    /// How much an icon grows under the pointer, 100 to 200 %.
     pub grow: f32,
-    /// Up to three, in their order (T19).
+    /// Up to three, in their order.
     pub widgets: Vec<BarWidget>,
     /// The GIF widget's picture.
     pub gif: String,
@@ -711,9 +710,9 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
-    /// Start, menus and hidden icons rise out of the bar like a drop (T10).
+    /// Start, menus and hidden icons rise out of the bar like a drop.
     pub drop: bool,
-    /// A window put away from the bar pours into its button (T11). Only while Windows itself does not animate it.
+    /// A window put away from the bar pours into its button. Only while Windows itself does not animate it.
     pub pour: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
@@ -725,7 +724,7 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned: `guid:…`, or what `tray_key` says.
     pub tray_pins: Vec<String>,
-    /// The song and the timer as parts of the bar (T13). Off while the island is on its own; the island shows them.
+    /// The song and the timer as parts of the bar. Off while the island is on its own; the island shows them.
     pub song: bool,
     pub timer: bool,
 }
@@ -884,7 +883,7 @@ impl Look {
         };
         get(if own.is_empty() { &self.surface } else { own })
     }
-    /// The tint setting as 0 (least) – 1 (most).
+    /// The tint setting as 0 (least) to 1 (most).
     pub fn tint01(&self) -> f32 {
         ((self.tint - 0.3) / 0.65).clamp(0.0, 1.0)
     }
@@ -985,7 +984,7 @@ impl Default for Games {
         Self { step_aside: true, exes: vec![] }
     }
 }
-/// What the clipboard history keeps (P10). Whether it keeps anything at all is `feeds.clipboard`.
+/// What the clipboard history keeps. Whether it keeps anything at all is `feeds.clipboard`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClipCfg {
@@ -1012,7 +1011,7 @@ impl ClipCfg {
     }
 }
 
-/// Files kept on the island (P6, P7).
+/// Files kept on the island.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShelfCfg {
@@ -1028,19 +1027,19 @@ impl Default for ShelfCfg {
     }
 }
 
-/// Live tiles and agents (prompt 12).
+/// Live tiles and agents.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TilesCfg {
-    /// Scripts and builds may show tiles (D5): the pipe is open.
+    /// Scripts and builds may show tiles: the pipe is open.
     pub on: bool,
-    /// The Agents tab of the open island (D6).
+    /// The Agents tab of the open island.
     pub tab: bool,
-    /// A notice when an agent finishes its turn (D2).
+    /// A notice when an agent finishes its turn.
     pub finished: bool,
     /// Prompts, commands and files an agent names are shown, and kept while it runs.
     pub say: bool,
-    /// Agents of one's own that are heard, by name (D4).
+    /// Agents of one's own that are heard, by name.
     pub own: Vec<String>,
     /// How long a finished tile stays.
     pub done_seconds: u32,
@@ -1061,7 +1060,7 @@ impl TilesCfg {
     }
 }
 
-/// Sending files to the phone and back over the own network (P8, P9).
+/// Sending files to the phone and back over the own network.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PhoneCfg {
@@ -1091,7 +1090,7 @@ impl Default for Ai {
     }
 }
 impl Ai {
-    /// What to show for a limit of which this share, 0–1, is used.
+    /// What to show for a limit of which this share, 0 to 1, is used.
     pub fn shown(&self, used: f32) -> f32 {
         match self.count {
             Count::Left => 1.0 - used,

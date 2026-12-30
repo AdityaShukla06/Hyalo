@@ -13,7 +13,7 @@ use windows::Win32::NetworkManagement::WiFi::*;
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Wifi {
     pub ssid: String,
-    /// 0–100.
+    /// 0 to 100.
     pub signal: u32,
     pub secure: bool,
     pub known: bool,
@@ -33,7 +33,7 @@ pub struct Net {
     /// Name of the connection; the network's name on Wi-Fi.
     pub name: String,
     pub wireless: bool,
-    /// 0–4.
+    /// 0 to 4.
     pub bars: u8,
     /// `None`: this computer has no such radio.
     pub wifi: Option<bool>,

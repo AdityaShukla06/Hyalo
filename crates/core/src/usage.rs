@@ -52,7 +52,7 @@ impl Window {
         let over = self.resets_at > 0 && now >= self.resets_at;
         Window { used: if over { 0.0 } else { self.used }, ..self.clone() }
     }
-    /// How much of its time has gone by, 0–1.
+    /// How much of its time has gone by, 0 to 1.
     pub fn gone(&self, now: i64) -> Option<f32> {
         let left = self.resets_at - now;
         (self.length > 0 && left > 0 && left <= self.length).then_some(1.0 - left as f32 / self.length as f32)

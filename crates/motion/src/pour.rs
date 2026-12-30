@@ -1,4 +1,4 @@
-//! A window pouring into its button on the bar (T11), worked out as paths the compositor plays by itself.
+//! A window pouring into its button on the bar, worked out as paths the compositor plays by itself.
 //!
 //! The window is cut into strips across the way to the bar. First a funnel forms in place, then the whole window
 //! slides down it at one speed, so the strips stay joined: each strip's width and middle depend only on how far it

@@ -1,7 +1,7 @@
 # Runs the examples of docs/tiles.md against a running test copy of Hyalo (same HYALO_HOME, so the same pipe).
 import json, os, shutil, subprocess, sys, tempfile, time
 
-ROOT = r"D:\project\WindowsCustomize\HYALO"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BIN = ROOT + r"\target\fast"
 env = dict(os.environ, PATH=BIN + os.pathsep + os.environ["PATH"], HYALO_HOME=ROOT + r"\target\tiles-home")
 ok = True

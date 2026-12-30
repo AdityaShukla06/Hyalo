@@ -1,4 +1,4 @@
-//! The pipe of the live tiles (D5). Only the current Windows user can open it, never from another computer, and
+//! The pipe of the live tiles. Only the current Windows user can open it, never from another computer, and
 //! there is no network port. One thread waits for every connection at once and sleeps while nothing comes.
 //!
 //! Its security descriptor is set explicitly ([`descriptor`]): owned by the user, network logons denied, the

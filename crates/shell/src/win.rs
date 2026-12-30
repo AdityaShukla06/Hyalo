@@ -85,7 +85,7 @@ thread_local! {
 pub const WAKE: u32 = WM_APP + 1;
 /// Callback of the reserved strips.
 pub const STRIP: u32 = WM_APP + 2;
-/// The shell's word that the Recycle Bin changed (T19).
+/// The shell's word that the Recycle Bin changed.
 pub const BIN: u32 = WM_APP + 3;
 
 pub fn push(e: Ev) {
@@ -461,7 +461,7 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         Ok((id(show), id(input)))
     }
 }
-/// Leave a window out of screenshots, recordings and screen sharing, or put it back in (I23). It is still seen here.
+/// Leave a window out of screenshots, recordings and screen sharing, or put it back in. It is still seen here.
 pub fn hide_from_capture(h: isize, on: bool) {
     // SAFETY: an attribute of a window of our own.
     let _ = unsafe { SetWindowDisplayAffinity(hwnd(h), if on { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE }) };

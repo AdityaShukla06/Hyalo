@@ -1,4 +1,4 @@
-//! The pet on the resting island (A4): what it does, and when. The compositor plays the whole script from
+//! The pet on the resting island: what it does, and when. The compositor plays the whole script from
 //! keyframes, so the program does nothing while it runs.
 
 /// One picture of the pet. A walk is two steps; each picture exists facing right and facing left.
@@ -54,7 +54,6 @@ const ROUND: f32 = 50.0;
 const ROUNDS: usize = 4;
 /// How long a walk across takes.
 const WALK: f32 = 2.0;
-/// How long a step is.
 const STEP: f32 = 0.25;
 /// How long the eyes stay shut in a blink.
 const BLINK: f32 = 0.15;

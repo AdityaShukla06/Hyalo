@@ -15,7 +15,7 @@ impl Dice {
 }
 
 fn damage(seed: &str, d: &mut Dice) -> String {
-    const BITS: &[&str] = &["€", "ż", "😀", "\u{0}", "\u{301}", "-", "9999999999999999999", "\"", ":", ";", "=", ",", "\n", "", " ", "0", "{", "[", "(", "^", "e", "."];
+    const BITS: &[&str] = &["€", "ż", "\u{1f600}", "\u{0}", "\u{301}", "-", "9999999999999999999", "\"", ":", ";", "=", ",", "\n", "", " ", "0", "{", "[", "(", "^", "e", "."];
     let mut c: Vec<char> = seed.chars().collect();
     for _ in 0..1 + d.roll(4) {
         let at = d.roll(c.len() + 1);
@@ -76,7 +76,7 @@ fn releases() {
         &[
             r##"{"tag_name":"v0.3.0","html_url":"https://github.com/AdityaShukla06/Hyalo/releases/tag/v0.3.0","body":"Hi\n## New\n- **a** [b](c) `d`\n  e","assets":[{"name":"hyalo.exe","size":3000000,"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","url":"https://api.github.com/repos/AdityaShukla06/Hyalo/releases/assets/1","browser_download_url":"https://github.com/AdityaShukla06/Hyalo/releases/download/v0.3.0/hyalo.exe"}]}"##,
         ],
-        |t| drop(release::read(t)),
+        |t| drop(release::read(t, "https://github.com")),
     );
 }
 
@@ -138,11 +138,11 @@ fn toml_of(c: &config::Config) -> String {
 fn text_fields() {
     use edit::{Move, TextBox};
     let mut d = Dice(7);
-    let mut t = TextBox::new("zażółć 😀 gęślą\u{301} jaźń");
+    let mut t = TextBox::new("zażółć \u{1f600} gęślą\u{301} jaźń");
     for _ in 0..20_000 {
         let m = [Move::Left, Move::Right, Move::WordLeft, Move::WordRight, Move::Start, Move::End][d.roll(6)];
         match d.roll(6) {
-            0 => t.insert(["a", "", "😀\u{301}", "x y\nz", "ż"][d.roll(5)]),
+            0 => t.insert(["a", "", "\u{1f600}\u{301}", "x y\nz", "ż"][d.roll(5)]),
             1 => t.delete(m),
             2 => t.place(d.roll(60), d.roll(2) == 0),
             3 => t.select_all(),

@@ -43,7 +43,7 @@ pub struct Prefs {
 
 impl Prefs {
     fn new(gfx: &Rc<Gfx>, st: &State, motion: Motion, page: Page) -> Result<Prefs> {
-        let hwnd = win::page_window(&format!("{} – {}", smooth_core::APP, tr("Settings")), views::settings::W, views::settings::H)?;
+        let hwnd = win::page_window(&format!("{}: {}", smooth_core::APP, tr("Settings")), views::settings::W, views::settings::H)?;
         Self::inside(gfx, st, motion, page, hwnd).inspect_err(|_| win::destroy(hwnd))
     }
     fn inside(gfx: &Rc<Gfx>, st: &State, motion: Motion, page: Page, hwnd: isize) -> Result<Prefs> {

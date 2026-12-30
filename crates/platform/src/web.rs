@@ -50,6 +50,18 @@ pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u
     Ok(r.body)
 }
 
+/// The same from a server on this PC, without encryption, for checks of the updater. Any other address is refused.
+pub fn fetch_here(url: &str, server: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    if !server.starts_with("http://127.0.0.1:") || !url.starts_with(&format!("{server}/")) {
+        return Err(E_INVALIDARG.into());
+    }
+    let r = send(url, "Hyalo test", limit, so_far, true)?;
+    if r.code != 200 {
+        return Err(Error::new(status(r.code as u32), format!("HTTP {}", r.code)));
+    }
+    Ok(r.body)
+}
+
 /// What a server answered, whatever it was.
 pub struct Reply {
     pub code: u16,

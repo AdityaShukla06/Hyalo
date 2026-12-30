@@ -1,5 +1,5 @@
 //! The small web server that lets a phone on the same Wi-Fi fetch files from the shelf and send files
-//! back (P8, P9), without Windows: reading requests within strict limits, the key in the address, which
+//! back, without Windows: reading requests within strict limits, the key in the address, which
 //! requests are allowed at all, byte ranges, and a ZIP file that is made while it is sent.
 //!
 //! Every request that is not exactly right gets the same short "not found", so that nothing can be

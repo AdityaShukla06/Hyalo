@@ -1,4 +1,4 @@
-//! The lyrics window (I20): every line, the one being sung strong and the others quiet, scrolled to it with a spring.
+//! The lyrics window: every line, the one being sung strong and the others quiet, scrolled to it with a spring.
 //! A click on a line goes there, if the player lets itself be moved.
 use crate::state::*;
 use crate::ui::{g, Ui};

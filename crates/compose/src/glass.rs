@@ -124,7 +124,7 @@ pub struct Glass {
     top_tint: Cell<Color>,
     /// Only the content shows: no backdrop, tint, rim or shadow.
     bare: Cell<bool>,
-    /// The neck that joins a panel to the bar while it rises out of it (T10), built on the first drop.
+    /// The neck that joins a panel to the bar while it rises out of it, built on the first drop.
     neck: RefCell<Option<Neck>>,
     /// How strong the neck is: 1 joined, 0 let go. Runs on a spring like the five numbers.
     strength: RefCell<Animated>,
@@ -143,7 +143,7 @@ pub enum Side {
     Right,
 }
 
-/// Where a panel is joined to the bar while it rises out of it, in pixels of the overlay (T10).
+/// Where a panel is joined to the bar while it rises out of it, in pixels of the overlay.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Join {
     pub side: Side,
@@ -754,7 +754,7 @@ impl Glass {
         }
         Ok(())
     }
-    /// Rise out of the bar like a drop (T10): a blob `blob` pixels across on the bar, a neck that stretches and
+    /// Rise out of the bar like a drop: a blob `blob` pixels across on the bar, a neck that stretches and
     /// lets go, then the panel settles where `move_to` last sent it. The content shows once the shape is there,
     /// though the panel can be used at once. `fresh`: from nothing; otherwise it was on its way out and turns
     /// round where it is, and the caller sends the shape back with `move_to`.

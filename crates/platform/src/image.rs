@@ -268,7 +268,7 @@ pub fn trim(p: Pixels) -> Pixels {
 }
 
 /// The frames of an animated GIF, put together as a viewer shows them, at the size `plan` decides from the
-/// picture's size and its number of frames (T19). Frames the plan leaves out are still put together, since each
+/// picture's size and its number of frames. Frames the plan leaves out are still put together, since each
 /// one draws on the one before.
 pub struct Animation {
     pub frames: Vec<Pixels>,

@@ -18,12 +18,12 @@ pub struct Disk {
     pub label: String,
     pub free: u64,
     pub total: u64,
-    /// How much of the time the drive it is on was at work, 0–1.
+    /// How much of the time the drive it is on was at work, 0 to 1.
     pub busy: f32,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Stats {
-    /// 0–1.
+    /// 0 to 1.
     pub cpu: f32,
     pub mem_used: u64,
     pub mem_total: u64,

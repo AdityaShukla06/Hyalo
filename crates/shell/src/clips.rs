@@ -180,8 +180,6 @@ impl App {
         }
     }
 
-    // The list.
-
     /// Look up what the list shows, and stay with what was selected.
     pub fn list_clips(&mut self) {
         let st = &mut self.st;

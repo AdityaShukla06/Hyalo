@@ -143,7 +143,6 @@ pub struct Spec {
     pub every: Every,
     pub online: bool,
     pub places: Places,
-    pub parity: &'static str,
 }
 
 const SQUARE: [(f32, f32); 3] = [(164.0, 164.0), (344.0, 164.0), (344.0, 344.0)];
@@ -162,7 +161,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: DESK,
-        parity: "W1",
     },
     Spec {
         kind: Kind::Today,
@@ -174,7 +172,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W2",
     },
     Spec {
         kind: Kind::Focus,
@@ -186,7 +183,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W3",
     },
     Spec {
         kind: Kind::Weather,
@@ -198,7 +194,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: true,
         places: BOTH,
-        parity: "W4",
     },
     Spec {
         kind: Kind::Stats,
@@ -210,7 +205,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W5",
     },
     Spec {
         kind: Kind::Clock,
@@ -222,7 +216,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W6",
     },
     Spec {
         kind: Kind::Todo,
@@ -234,7 +227,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W7",
     },
     Spec {
         kind: Kind::Photo,
@@ -246,7 +238,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W8",
     },
     Spec {
         kind: Kind::Analogue,
@@ -258,7 +249,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W9",
     },
     Spec {
         kind: Kind::Text,
@@ -270,20 +260,8 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W10",
     },
-    Spec {
-        kind: Kind::Note,
-        id: "widgets.note",
-        title: "Note",
-        desc: "Click and write. Saved as you type.",
-        sizes: SQUARE,
-        topics: 0,
-        every: Every::Event,
-        online: false,
-        places: BOTH,
-        parity: "W11",
-    },
+    Spec { kind: Kind::Note, id: "widgets.note", title: "Note", desc: "Click and write. Saved as you type.", sizes: SQUARE, topics: 0, every: Every::Event, online: false, places: BOTH },
     Spec {
         kind: Kind::Countdown,
         id: "widgets.countdown",
@@ -294,7 +272,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W12",
     },
     Spec {
         kind: Kind::Calc,
@@ -306,7 +283,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W13",
     },
     Spec {
         kind: Kind::Currency,
@@ -318,7 +294,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: true,
         places: BOTH,
-        parity: "W14",
     },
     Spec {
         kind: Kind::Website,
@@ -330,7 +305,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: true,
         places: BOTH,
-        parity: "W15",
     },
     Spec {
         kind: Kind::Ping,
@@ -342,7 +316,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: true,
         places: BOTH,
-        parity: "W16",
     },
     Spec {
         kind: Kind::PlayTime,
@@ -354,7 +327,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W17",
     },
     Spec {
         kind: Kind::ScreenTime,
@@ -366,7 +338,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W18",
     },
     Spec {
         kind: Kind::Air,
@@ -378,7 +349,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: true,
         places: BOTH,
-        parity: "W19",
     },
     Spec {
         kind: Kind::SunMoon,
@@ -390,7 +360,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W20",
     },
     Spec {
         kind: Kind::Progress,
@@ -402,7 +371,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Minute,
         online: false,
         places: BOTH,
-        parity: "W21",
     },
     Spec {
         kind: Kind::Cover,
@@ -414,7 +382,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W22",
     },
     Spec {
         kind: Kind::Record,
@@ -426,7 +393,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W23",
     },
     Spec {
         kind: Kind::Visualizer,
@@ -438,7 +404,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: DESK,
-        parity: "W24",
     },
     Spec {
         kind: Kind::Screens,
@@ -450,7 +415,6 @@ pub static SPECS: &[Spec] = &[
         every: Every::Event,
         online: false,
         places: BOTH,
-        parity: "W25",
     },
 ];
 
@@ -550,7 +514,7 @@ pub mod opt {
     pub const STYLE: &str = "style";
     /// `#rrggbb`, or empty for the text colour of the surface.
     pub const COLOUR: &str = "colour";
-    /// Day clock: size between the steps, 0.6–1.6.
+    /// Day clock: size between the steps, 0.6 to 1.6.
     pub const SCALE: &str = "scale";
     /// Clock: the Windows id of the second time zone, and the name of its city.
     pub const ZONE: &str = "zone";
@@ -863,7 +827,7 @@ pub fn left(to: crate::date::Date, now: i64) -> Left {
     }
 }
 
-/// How much of the day, the week, the month and the year has gone by, 0–1.
+/// How much of the day, the week, the month and the year has gone by, 0 to 1.
 pub fn progress(now: i64, monday: bool) -> [f32; 4] {
     use crate::date::{Date, DAY};
     let d = Date::of(now);
@@ -881,7 +845,6 @@ pub fn progress(now: i64, monday: bool) -> [f32; 4] {
     .map(|v| v.clamp(0.0, 1.0) as f32)
 }
 
-/// The ISO week number of a date.
 pub fn week_number(d: crate::date::Date) -> u32 {
     use crate::date::Date;
     // The Thursday of the same week decides the year.
@@ -895,7 +858,7 @@ pub fn week_number(d: crate::date::Date) -> u32 {
 pub struct PingStats {
     pub delay: Option<f32>,
     pub jitter: Option<f32>,
-    /// 0–1.
+    /// 0 to 1.
     pub loss: f32,
 }
 pub fn ping_stats(samples: &[Option<f32>]) -> PingStats {
@@ -954,11 +917,10 @@ mod tests {
     use crate::date::Date;
 
     #[test]
-    fn every_kind_is_in_the_table_once_with_its_parity_row() {
-        for (n, k) in Kind::ALL.iter().enumerate() {
+    fn every_kind_is_in_the_table_once() {
+        for k in Kind::ALL {
             assert_eq!(SPECS.iter().filter(|s| s.kind == *k).count(), 1, "{k:?}");
             assert_eq!(Kind::from_key(k.key()), Some(*k));
-            assert_eq!(spec(*k).parity, format!("W{}", n + 1));
         }
         assert_eq!(SPECS.len(), 25);
         for s in SPECS {

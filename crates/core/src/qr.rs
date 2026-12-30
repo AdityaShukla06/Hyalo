@@ -1,6 +1,6 @@
-//! QR codes for the address of the phone page (P8): versions 1 to 6, error correction level M,
+//! QR codes for the address of the phone page: versions 1 to 6, error correction level M,
 //! alphanumeric or byte mode. Small enough to write here instead of adding a crate.
-//! The steps follow ISO/IEC 18004: data bits, Reed–Solomon blocks, placement, the best of eight masks.
+//! The steps follow ISO/IEC 18004: data bits, Reed-Solomon blocks, placement, the best of eight masks.
 
 /// A square of modules, `true` for dark, without the quiet zone.
 #[derive(Clone, Debug, PartialEq)]
@@ -103,7 +103,7 @@ fn mul(mut a: u8, mut b: u8) -> u8 {
     r
 }
 
-/// The Reed–Solomon error correction codewords of `data`.
+/// The Reed-Solomon error correction codewords of `data`.
 pub fn reed_solomon(data: &[u8], n: usize) -> Vec<u8> {
     // The generator: the product of (x - 2^i) for i < n, highest power first, leading 1 left out.
     let mut gen = vec![0u8; n];

@@ -43,7 +43,7 @@ pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
 /// Tell when a lock key is let go. Only looks, so it may run when nothing is taken over.
 pub static LOCKS: AtomicBool = AtomicBool::new(false);
-/// Tell when a shortcut for the keyboard language went by (T17). Only looks.
+/// Tell when a shortcut for the keyboard language went by. Only looks.
 pub static LANGUAGE: AtomicBool = AtomicBool::new(false);
 /// Shortcuts left to Windows although their group is on, because they were cleared or moved: in the
 /// order of `smooth_core::shortcuts::HOOKED`.

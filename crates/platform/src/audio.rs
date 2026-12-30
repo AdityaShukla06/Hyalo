@@ -329,7 +329,7 @@ fn capture(me: u32, count: usize, post: &Post<Vec<f32>>) -> Result<()> {
     }
 }
 
-/// Loudness of `count` bands, 0–1, from the last `N` samples; their edges are spread evenly in pitch from
+/// Loudness of `count` bands, 0 to 1, from the last `N` samples; their edges are spread evenly in pitch from
 /// 50 Hz to 10 kHz.
 fn bands(ring: &[f32], at: usize, rate: f32, count: usize) -> Vec<f32> {
     let mut re: Vec<f32> = (0..N).map(|i| ring[(at + i) % N] * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / N as f32).cos())).collect();
@@ -398,6 +398,6 @@ mod tests {
         assert_eq!(b.len(), 24);
         let top = (0..24).max_by(|x, y| b[*x].total_cmp(&b[*y])).unwrap();
         let (lo, hi) = (50.0 * 200f32.powf(top as f32 / 24.0), 50.0 * 200f32.powf((top + 1) as f32 / 24.0));
-        assert!(lo <= 1000.0 * 1.12 && hi >= 1000.0 / 1.12, "band {top} spans {lo}–{hi} Hz");
+        assert!(lo <= 1000.0 * 1.12 && hi >= 1000.0 / 1.12, "band {top} spans {lo}-{hi} Hz");
     }
 }

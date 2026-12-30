@@ -1,4 +1,4 @@
-//! The Recycle Bin (T19): how much is in it, emptying it once the user said yes, and word when it changes.
+//! The Recycle Bin: how much is in it, emptying it once the user said yes, and word when it changes.
 use crate::util::hwnd;
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::*;

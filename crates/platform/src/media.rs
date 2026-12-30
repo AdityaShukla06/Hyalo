@@ -75,7 +75,7 @@ pub enum Cmd {
     Other,
     Players,
     Preview(u64, Button),
-    /// Which apps may be followed (I21).
+    /// Which apps may be followed.
     Filter(smooth_core::config::MusicFrom, Vec<String>),
     /// End the thread.
     Stop,
@@ -224,7 +224,7 @@ fn manager(rx: &Receiver<Cmd>, filter: &mut Filter) -> Option<Manager> {
     }
     None
 }
-/// Which apps may be followed (I21).
+/// Which apps may be followed.
 type Filter = (smooth_core::config::MusicFrom, Vec<String>);
 
 const TICKS: f64 = 1e7;
@@ -375,7 +375,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
             }
             if news.sessions || matches!(wish, Some(Cmd::Other | Cmd::Filter(..))) || watch.is_none() {
                 let wanted = picked.as_ref().and_then(|p| all.iter().find(|s| name(s) == *p).cloned()).or_else(|| m.GetCurrentSession().ok());
-                // If the wanted app is not allowed, the next allowed one, or nothing (I21).
+                // If the wanted app is not allowed, the next allowed one, or nothing.
                 let names: Vec<String> = all.iter().map(name).collect();
                 let refs: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
                 let at = wanted.as_ref().and_then(|w| all.iter().position(|s| s == w));

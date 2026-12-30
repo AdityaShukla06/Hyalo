@@ -1,6 +1,7 @@
-//! Live tiles and agents (prompt 12): the pipe while it is wanted, what comes through it, and the buttons that
+//! Live tiles and agents: the pipe while it is wanted, what comes through it, and the buttons that
 //! connect coding tools. The rules are in `smooth_core::tiles` and `smooth_core::hookfile`; here are the
 //! threads, the files and the PATH.
+use crate::ctl;
 use crate::jobs::{Link, Msg};
 use smooth_core::hookfile::{self, Made};
 use smooth_core::i18n::tr;
@@ -96,13 +97,7 @@ fn below_shell(chain: Vec<u32>) -> Vec<u32> {
     chain.into_iter().take_while(|p| !shell(p)).collect()
 }
 
-/// Where `hyaloctl.exe` is: beside this program.
-pub fn ctl() -> Option<PathBuf> {
-    let p = std::env::current_exe().ok()?.with_file_name("hyaloctl.exe");
-    p.is_file().then_some(p)
-}
-
-// --- The coding tools (D3) ---------------------------------------------------------------------------------
+// The coding tools.
 
 /// The home of a user's tool settings. `HYALO_TOOLS_HOME` points tests at copies, never at the real files.
 fn user_home() -> PathBuf {
@@ -281,7 +276,7 @@ pub fn plan(t: Tool) -> Result<Plan, String> {
     if t == Tool::Codex && codex_toml_hooks() {
         return Err(tr("Codex keeps its hooks in config.toml on this PC. A second place would make Codex warn at every start, so nothing was changed.").into());
     }
-    let ctl = ctl().ok_or_else(|| tr("hyaloctl.exe is missing next to Hyalo.").to_string())?;
+    let ctl = ctl::ready().ok_or_else(|| tr("hyaloctl.exe is missing next to Hyalo.").to_string())?;
     let cmd = hookfile::command(&util::short_path(&ctl), t);
     let file = file_of(t);
     let before = match std::fs::read_to_string(&file) {
@@ -361,16 +356,15 @@ pub fn tool_name(t: Tool) -> &'static str {
     t.name()
 }
 
-// --- PATH ---------------------------------------------------------------------------------------------------
-
 fn ctl_dir() -> Option<String> {
-    Some(ctl()?.parent()?.to_string_lossy().into_owned())
+    Some(ctl::place()?.parent()?.to_string_lossy().into_owned())
 }
 /// Is hyaloctl's folder in the user's own PATH?
 pub fn in_path() -> bool {
     ctl_dir().is_some_and(|d| tiles::path_with(&util::user_path().unwrap_or_default(), &d).is_none())
 }
 pub fn add_to_path() -> Result<(), String> {
+    ctl::ready();
     let d = ctl_dir().ok_or_else(|| tr("hyaloctl.exe is missing next to Hyalo.").to_string())?;
     match tiles::path_with(&util::user_path().unwrap_or_default(), &d) {
         Some(p) => util::set_user_path(&p).map_err(|e| e.message()),
@@ -379,19 +373,20 @@ pub fn add_to_path() -> Result<(), String> {
 }
 /// Also when Hyalo is uninstalled.
 pub fn remove_from_path() -> Result<(), String> {
-    let Some(d) = ctl_dir() else { return Ok(()) };
-    match util::user_path().and_then(|p| tiles::path_without(&p, &d)) {
-        Some(p) => util::set_user_path(&p).map_err(|e| e.message()),
-        None => Ok(()),
+    // Added before Hyalo was installed, it is the folder of the data; after that, the one of the program.
+    let dirs = ctl_dir().into_iter().chain([ctl::kept().to_string_lossy().into_owned()]);
+    for d in dirs {
+        if let Some(p) = util::user_path().and_then(|p| tiles::path_without(&p, &d)) {
+            util::set_user_path(&p).map_err(|e| e.message())?;
+        }
     }
+    Ok(())
 }
-
-// --- Own agents (D4) ------------------------------------------------------------------------------------------
 
 /// Lines to paste for an agent of one's own: PowerShell, Python and Node, each a small function that tells
 /// Hyalo how it is doing, through hyaloctl.
 pub fn snippets(name: &str) -> [(&'static str, String); 3] {
-    let ctl = ctl().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|| "hyaloctl".into());
+    let ctl = ctl::place().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|| "hyaloctl".into());
     [
         (
             "PowerShell",
@@ -492,7 +487,7 @@ mod tests {
             all(&home, &mut m);
             m
         };
-        // `ctl()` wants the client beside this program.
+        // The client has to be beside this program.
         let ctl = std::env::current_exe().unwrap().with_file_name("hyaloctl.exe");
         let made = !ctl.exists() && std::fs::write(&ctl, b"").is_ok();
         let before = look();

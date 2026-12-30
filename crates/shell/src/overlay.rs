@@ -175,7 +175,7 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
-    /// The glass behind the whole bar in the joined and attached styles (T2); the parts on it are bare.
+    /// The glass behind the whole bar in the joined and attached styles; the parts on it are bare.
     backing: Option<(smooth_compose::glass::Glass, Carrier)>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
@@ -197,7 +197,7 @@ pub struct Overlay {
     alone: bool,
     /// The island is on its own on this screen: it comes and goes by `isle`, not with the bar.
     own: bool,
-    /// Whether the bar is on this screen. A screen can have only the island on its own (I4).
+    /// Whether the bar is on this screen. A screen can have only the island on its own.
     pub bar_here: bool,
     pub isle: Show,
     /// The edge the island on its own belongs to.
@@ -207,7 +207,7 @@ pub struct Overlay {
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
-    /// When the bar last came back on this screen: a drop waits until it rests there (T10).
+    /// When the bar last came back on this screen: a drop waits until it rests there.
     back_at: Option<Instant>,
 }
 
@@ -619,7 +619,7 @@ impl Overlay {
                 _ => layout::above(st, cx.ctx, p.from, s, 10.0),
             }
         };
-        // Start, menus and what else opens from a part of the bar rise out of it like a drop (T10).
+        // Start, menus and what else opens from a part of the bar rise out of it like a drop.
         let k = self.scale;
         let bar_parts: Vec<(Island, Rect)> = places.iter().filter(|(i, _)| !(*i == Island::Pill && self.own) && self.side.shows(*i)).copied().collect();
         // A bar still on its way back is not there to rise out of.
@@ -734,7 +734,7 @@ impl Overlay {
         done
     }
 
-    /// The glass behind the whole bar (T2): around the parts at rest, or from one side of the screen to the other.
+    /// The glass behind the whole bar: around the parts at rest, or from one side of the screen to the other.
     fn back(&mut self, st: &State, motion: Motion, places: &[(Island, Rect)], grown: Option<Island>) -> Result<()> {
         let parts: Vec<Rect> = places.iter().filter(|(i, _)| !(*i == Island::Pill && self.own) && Some(*i) != grown).map(|p| p.1).collect();
         let edge = self.edge(st);
@@ -1025,7 +1025,7 @@ impl Overlay {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
     }
-    /// Pour the window `h` into the button at `button` on this screen's bar (T11). Returns how many strips it took,
+    /// Pour the window `h` into the button at `button` on this screen's bar. Returns how many strips it took,
     /// 0 when it could not start.
     pub fn pour(&mut self, st: &State, h: isize, button: Rect) -> usize {
         let Some((seen, inset)) = smooth_platform::wins::seen_place(h) else { return 0 };

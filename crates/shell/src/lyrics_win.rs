@@ -1,4 +1,4 @@
-//! The lyrics window (I20): an ordinary window that can stay open, be resized and be kept on top. It is made
+//! The lyrics window: an ordinary window that can stay open, be resized and be kept on top. It is made
 //! when asked for and gone when closed; while it is closed nothing of it exists.
 use crate::acts::At;
 use crate::app::App;
@@ -42,7 +42,7 @@ pub struct LyricsWin {
 
 impl LyricsWin {
     fn new(gfx: &Rc<Gfx>, st: &State, motion: Motion) -> Result<LyricsWin> {
-        let hwnd = win::page_window(&format!("{} – {}", smooth_core::APP, tr("Lyrics")), views::lyrics::W, views::lyrics::H)?;
+        let hwnd = win::page_window(&format!("{}: {}", smooth_core::APP, tr("Lyrics")), views::lyrics::W, views::lyrics::H)?;
         Self::inside(gfx, st, motion, hwnd).inspect_err(|_| win::destroy(hwnd))
     }
     fn inside(gfx: &Rc<Gfx>, st: &State, motion: Motion, hwnd: isize) -> Result<LyricsWin> {

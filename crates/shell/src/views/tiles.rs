@@ -1,4 +1,4 @@
-//! Live tiles and agents in the island (D1, D5, D6). Every state has a shape and a word of its own, so that
+//! Live tiles and agents in the island. Every state has a shape and a word of its own, so that
 //! colour is never the only sign: a ring for work going on, a check for done, a cross for failed, a question
 //! mark for "needs you", a square for stopped.
 use crate::state::*;
@@ -27,7 +27,6 @@ fn step(doing: &str) -> &'static str {
     }
 }
 
-/// The state in words.
 pub fn state_word(t: &Tile) -> &'static str {
     match (t.state, &t.agent) {
         (S::Asks, Some(a)) if a.need == Some(Need::Permission) => tr("Needs your permission"),
@@ -112,7 +111,6 @@ pub fn mark(ui: &mut Ui, t: &Tile, r: Rect, key: &str, now: u64) {
     }
 }
 
-/// How tall a row of the Agents tab is.
 pub const ROW: f32 = 60.0;
 
 /// One row of the Agents tab: its sign, name, what it is doing, how long, and a bar of how far it is.

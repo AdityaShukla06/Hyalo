@@ -63,7 +63,7 @@ pub fn moon_age(utc: i64) -> f64 {
     let jd = utc as f64 / 86_400.0 + J1970;
     ((jd - 2_451_550.26) / MONTH).rem_euclid(1.0)
 }
-/// How much of it is lit, 0–1.
+/// How much of it is lit, 0 to 1.
 pub fn moon_lit(age: f64) -> f64 {
     (1.0 - (2.0 * PI * age).cos()) / 2.0
 }

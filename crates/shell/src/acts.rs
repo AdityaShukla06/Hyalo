@@ -56,11 +56,11 @@ impl App {
         if let Some(l) = crate::views::home::list_of(t) {
             self.st.tab = l;
         }
-        // Remembered, also after a restart (G5).
+        // Remembered, also after a restart.
         self.set(|c| c.island.last_tab = t);
         self.dirty |= topic::VIEW;
     }
-    /// The bell on the bar and Win+N: the island on its notifications, or closed when it shows them already (T13).
+    /// The bell on the bar and Win+N: the island on its notifications, or closed when it shows them already.
     pub fn bell(&mut self, at: At) {
         use smooth_core::config::CardTab;
         let alone = self.st.alone();
@@ -78,7 +78,7 @@ impl App {
         self.st.tab = Tab::Notes;
         self.dirty |= topic::VIEW;
     }
-    /// The keyboard language `step` places on, for the window in front (T17).
+    /// The keyboard language `step` places on, for the window in front.
     pub fn next_lang(&mut self, step: i32) {
         let hkls: Vec<isize> = self.st.langs.iter().map(|l| l.hkl).collect();
         let now = self.st.langs.iter().find(|l| l.on).map_or(0, |l| l.hkl);
@@ -605,6 +605,11 @@ impl App {
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
+            Act::Install => {
+                if let Err(e) = crate::install::begin() {
+                    self.say(tr("That did not work"), &e.to_string());
+                }
+            }
             Act::Bell => self.bell(at),
             Act::GifPause => {
                 self.st.barw.gif_paused ^= true;
@@ -694,7 +699,7 @@ impl App {
             }
         }
     }
-    /// A window put away from the bar pours into its button (T11), when that is on and Windows does not animate it
+    /// A window put away from the bar pours into its button, when that is on and Windows does not animate it
     /// itself. The pour starts before the window goes, so nothing is seen in between.
     pub fn pour(&mut self, h: isize, monitor: isize, button: Rect) -> usize {
         if !smooth_core::features::effective(&self.st.cfg, "bar.pour") || self.motion.reduced || wins::minimise_animated() {
@@ -718,7 +723,7 @@ impl App {
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
     }
-    /// Start an app on the screen it was asked from (T5), as far as the app lets Windows place it.
+    /// Start an app on the screen it was asked from, as far as the app lets Windows place it.
     fn launch(&mut self, id: String, admin: bool, monitor: isize) {
         self.expect();
         self.close(false);

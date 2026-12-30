@@ -24,10 +24,10 @@ pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 pub const REST_MAX: f32 = 470.0;
 /// One item of the upright island on a side.
 const UPRIGHT_ITEM: f32 = 40.0;
-/// How high the GIF on the bar is, in units of the interface (T19).
+/// How high the GIF on the bar is, in units of the interface.
 pub const GIF_H: f32 = 30.0;
 
-/// How thick a part is on a bar at the left or right (T3).
+/// How thick a part is on a bar at the left or right.
 pub const UP: f32 = 44.0;
 /// Space above the first and below the last line of a part in a column. With the gap after the last line it
 /// matches the space a part has at both ends in a row, so the apps fit as `taskbar::fit` counts them.
@@ -342,7 +342,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 }
             }
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
+            Pill::Media => (st.track.as_ref().map(|t| format!("{} - {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -353,7 +353,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::Song => Some((st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home))),
+        Island::Song => Some((st.track.as_ref().map(|t| format!("{} - {}", t.title, t.artist))?, Act::Toggle(What::Home))),
         Island::Timer => Some((tr("Timer").into(), Act::Toggle(What::Home))),
         Island::Quick => Some((tr("Quick settings").into(), Act::Toggle(What::Quick(Quick::Main)))),
         Island::Bell => Some((format!("{}, {}", tr("Notifications"), st.unread()), Act::Bell)),
@@ -410,14 +410,14 @@ fn gauge(f: &mut Flow, v: f32, glyph: char) {
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
     match s {
-        Sky::Clear if day => "☀️",
-        Sky::Clear => "🌙",
-        Sky::Partly if day => "⛅",
-        Sky::Partly | Sky::Cloudy => "☁️",
-        Sky::Fog => "🌫️",
-        Sky::Rain => "🌧️",
-        Sky::Snow => "🌨️",
-        Sky::Storm => "⛈️",
+        Sky::Clear if day => "\u{2600}\u{fe0f}",
+        Sky::Clear => "\u{1f319}",
+        Sky::Partly if day => "\u{26c5}",
+        Sky::Partly | Sky::Cloudy => "\u{2601}\u{fe0f}",
+        Sky::Fog => "\u{1f32b}\u{fe0f}",
+        Sky::Rain => "\u{1f327}\u{fe0f}",
+        Sky::Snow => "\u{1f328}\u{fe0f}",
+        Sky::Storm => "\u{26c8}\u{fe0f}",
     }
 }
 pub fn degrees(st: &State, t: f32) -> String {
@@ -453,7 +453,7 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-/// The tray icons on the bar, and an arrow to the rest (T21).
+/// The tray icons on the bar, and an arrow to the rest.
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let edge = st.bar_edge(ctx.monitor);
     let (bar, rest) = st.tray_split(smooth_core::taskbar::run(edge, (ctx.w, ctx.h)));
@@ -482,7 +482,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     f.gap(5.0);
 }
 
-/// Up to three small widgets (T19), side by side, each of them a button of its own.
+/// Up to three small widgets, side by side, each of them a button of its own.
 fn widgets(f: &mut Flow, st: &State) {
     use smooth_core::config::BarWidget as W;
     let start = f.n;
@@ -544,7 +544,7 @@ fn w_song(f: &mut Flow, st: &State) {
     let lyric = super::lyrics::current(st).and_then(|i| st.lyrics_now()?.lyrics.lines.get(i).map(|l| l.text.clone())).filter(|l| !l.is_empty());
     let second = lyric.clone().unwrap_or_else(|| t.artist.clone());
     let text_w = f.sh.measure(&t.title, 12.0, 600, None).0.max(f.sh.measure(&second, 11.0, 400, None).0).ceil().clamp(60.0, 140.0);
-    let name = format!("{} – {}", t.title, t.artist);
+    let name = format!("{} - {}", t.title, t.artist);
     if f.upright() {
         button(f, &name, if t.playing { tr("Playing").into() } else { tr("Paused").into() }, Act::Toggle(What::Home), Act::Open(What::Menu(Menu::Bar)), |f| {
             f.add(24.0, |ui, r| {
@@ -702,7 +702,7 @@ fn w_batteries(f: &mut Flow, st: &State) {
             f.gap(3.0);
             match d.battery {
                 Some(v) => f.sized(&format!("{v}%"), "88%", 12.0, 600, if v <= 15 { c.bad } else { c.text }),
-                None => f.text("–", 12.0, 400, c.faint),
+                None => f.text("-", 12.0, 400, c.faint),
             }
         }
     });
@@ -762,7 +762,7 @@ fn w_views(f: &mut Flow, st: &State) {
     let c = f.c;
     let (text, detail) = match st.barw.youtube {
         Some((_, v)) => (smooth_core::taskbar::short_count(v), format!("YouTube {v}")),
-        None if st.cfg.bar.youtube.is_empty() || st.cfg.bar.youtube_key.is_empty() => ("–".into(), tr("Add your YouTube channel and your own API key in the settings").into()),
+        None if st.cfg.bar.youtube.is_empty() || st.cfg.bar.youtube_key.is_empty() => ("-".into(), tr("Add your YouTube channel and your own API key in the settings").into()),
         None if st.barw.youtube_failed => ("!".into(), tr("YouTube did not answer: check the channel and the key").into()),
         None => ("…".into(), tr("Not known yet").into()),
     };
@@ -1200,7 +1200,7 @@ fn pill(f: &mut Flow, st: &State) {
                 }
             });
             f.gap(10.0);
-            // The title, and below it the line being sung or the artist (I18, I19).
+            // The title, and below it the line being sung or the artist.
             if let Some(shown) = media_words(st, f.sh) {
                 let lyric = resting_lyric(st);
                 f.add(shown, |ui, r| {
@@ -1242,7 +1242,7 @@ fn pill(f: &mut Flow, st: &State) {
             }
         }
         Pill::Call => {
-            // How long an app has used the microphone, with a mute button (I25).
+            // How long an app has used the microphone, with a mute button.
             let Some((app, since)) = st.call() else { return };
             f.gap(14.0);
             f.icon(if st.mic.muted { g::MIC_OFF } else { g::MIC }, 15.0, c.warn);
@@ -1458,7 +1458,7 @@ fn notice(f: &mut Flow, st: &State) {
     f.gap(16.0);
 }
 
-/// A stat as its ring (0 – 1), its short number, its glyph and its name.
+/// A stat as its ring (0 to 1), its short number, its glyph and its name.
 pub fn stat(st: &State, s: Stat) -> (f32, String, char, &'static str) {
     let v = &st.stats;
     match s {
@@ -1573,7 +1573,7 @@ fn resting(f: &mut Flow, st: &State) {
         f.gap(10.0);
         mark(f, apps);
     }
-    // Who uses the microphone, the camera or the screen: each its own colour and shape (I16).
+    // Who uses the microphone, the camera or the screen: each its own colour and shape.
     for (what, apps, color, square) in lit.into_iter().filter(|d| !(d.2 == 0 && st.mic.muted && st.cfg.mic.key)) {
         f.gap(10.0);
         let col = match color {
@@ -1596,13 +1596,13 @@ fn resting(f: &mut Flow, st: &State) {
     let _ = from;
 }
 
-/// Whether the bars beside the cover are on (A8).
+/// Whether the bars beside the cover are on.
 pub fn visualizer(st: &State) -> bool {
     st.cfg.music.visualizer != smooth_core::config::Visualizer::Off
 }
 
 /// How wide the words beside the cover are in the resting island, or `None` when it shows none: on its own it shows
-/// the title only when asked to (I19) or when it sings along (I18); in the bar it always does.
+/// the title only when asked to or when it sings along; in the bar it always does.
 pub fn media_words(st: &State, sh: &Shared) -> Option<f32> {
     let t = st.track.as_ref()?;
     let lyric = resting_lyric(st);
@@ -1626,7 +1626,7 @@ pub fn resting_lyric(st: &State) -> Option<&str> {
     st.lyrics_now()?.lyrics.lines.get(i).map(|l| l.text.as_str()).filter(|t| !t.is_empty())
 }
 
-/// While the microphone is muted by its key and an app wants it, a small crossed-out microphone stays (I25).
+/// While the microphone is muted by its key and an app wants it, a small crossed-out microphone stays.
 pub fn mic_mark(st: &State) -> Option<Vec<String>> {
     if !(st.cfg.mic.key && st.mic.muted) || st.in_use.microphone.is_empty() {
         return None;
@@ -1644,7 +1644,7 @@ fn mark(f: &mut Flow, apps: Vec<String>) {
 }
 
 /// The lit dots: what is used, by whom and since when, its colour (0 microphone, 1 camera, 2 screen) and whether it
-/// is a square. Programs the user trusts never light one (I17).
+/// is a square. Programs the user trusts never light one.
 pub fn dots(st: &State) -> Vec<(&'static str, Vec<String>, u8, bool)> {
     let n = &st.cfg.notices;
     if !n.dot {

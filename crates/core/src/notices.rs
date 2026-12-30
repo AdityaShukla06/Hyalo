@@ -39,7 +39,7 @@ pub enum Kind {
     Download,
     /// Another song started.
     Song,
-    /// The microphone was muted or unmuted by its key or from elsewhere (I25).
+    /// The microphone was muted or unmuted by its key or from elsewhere.
     Mic,
 }
 
@@ -67,7 +67,7 @@ impl Kind {
             Kind::Song => Priority::Low,
         }
     }
-    /// How long it shows, before C4 doubles it. Messages use the user's own length (P2).
+    /// How long it shows, before "keep notices longer" doubles it. Messages use the user's own length.
     pub fn length(self, message_ms: i64) -> i64 {
         match self {
             Kind::Alarm => 30_000,
@@ -141,9 +141,9 @@ impl<T> Notice<T> {
 pub struct Rules {
     /// Do not disturb, or a focus session.
     pub quiet: bool,
-    /// C4: everything stays twice as long.
+    /// Everything stays twice as long.
     pub longer: bool,
-    /// P2: how long a message shows.
+    /// How long a message shows.
     pub message_ms: i64,
     /// Messages from one chat this close together are one notice with a count.
     pub join_ms: i64,
@@ -324,8 +324,6 @@ impl<T> Queue<T> {
     }
 }
 
-// What the island said (P4).
-
 /// One line of the list of what the island said. Messages of one chat close together are one line with a count.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -389,8 +387,6 @@ impl History {
         apps.iter().flat_map(|a| self.items.iter().enumerate().filter(move |(_, h)| h.app == *a).map(|(i, _)| i)).collect()
     }
 }
-
-// Downloads (I15).
 
 /// The endings browsers and download tools give a file while it is still coming in.
 const UNFINISHED: [&str; 9] = [".crdownload", ".part", ".partial", ".download", ".opdownload", ".tmp", ".!ut", ".!qb", ".aria2"];
@@ -507,8 +503,6 @@ pub fn downloads_line(sizes: &[(u64, Option<u64>)]) -> (String, Option<f32>) {
     (plural(n, "download", "downloads"), share)
 }
 
-// The battery (I12, I22).
-
 /// What changed about the battery that is worth a word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Power {
@@ -556,14 +550,12 @@ pub fn size(bytes: u64) -> String {
     }
 }
 
-// Lock keys (I14).
-
 /// Whether a lock key is on, from what `GetKeyState` says about it after the key was pressed: the lowest bit.
 pub fn lock_on(key_state: i16) -> bool {
     key_state & 1 == 1
 }
 
-// Relative times (P5).
+// Relative times.
 
 /// "now", "22 min ago", "3 h ago", "2 days ago", from how many seconds ago.
 pub fn ago(seconds: i64) -> String {

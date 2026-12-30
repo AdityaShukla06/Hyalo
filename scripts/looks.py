@@ -1,4 +1,4 @@
-"""Draws every view in every surface, font, text size, theme, edge and island position (prompt 14).
+"""Draws every view in every surface, font, text size, theme, edge and island position.
 
     python scripts/looks.py [--exe target/release/hyalo.exe]
 

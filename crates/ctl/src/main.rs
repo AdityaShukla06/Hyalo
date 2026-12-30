@@ -270,9 +270,8 @@ fn run(args: &[String]) -> ExitCode {
             c => (Status::Failed, Some(format!("Exit code {c}"))),
         };
         if c.line(&Msg::Done { id, status, detail }.line()) {
-            let mark = if code == 0 { "✓" } else { "✗" };
             let mut e = std::io::stderr();
-            let _ = writeln!(e, "hyaloctl: {mark} {}", tiles::verdict(code, ms));
+            let _ = writeln!(e, "hyaloctl: {}", tiles::verdict(code, ms));
         }
     }
     drop(guard);

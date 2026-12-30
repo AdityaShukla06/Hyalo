@@ -1,4 +1,4 @@
-//! The three animals of the resting island (A4), drawn by us from circles and soft shapes. Each picture is
+//! The three animals of the resting island, drawn by us from circles and soft shapes. Each picture is
 //! `SIZE` units; the compositor shows them one at a time (see `smooth_core::pet`).
 use crate::ui::Ui;
 use smooth_compose::{Align, Painter};

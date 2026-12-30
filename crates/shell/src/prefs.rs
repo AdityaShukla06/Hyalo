@@ -209,7 +209,7 @@ impl App {
         self.st.profiles = smooth_core::store::read(&file("profiles.toml")).map(|t| profiles::Profiles::from_text(&t)).unwrap_or_default();
     }
 
-    /// A slider of the registry moved to `v`, 0–1.
+    /// A slider of the registry moved to `v`, 0 to 1.
     pub fn slide_feature(&mut self, id: &'static str, v: f32) {
         let Some(f) = reg::find(id) else { return };
         let Kind::Slider { min, max, step, .. } = f.kind else { return };

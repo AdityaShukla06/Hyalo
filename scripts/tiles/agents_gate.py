@@ -1,7 +1,7 @@
 # Drives `hyaloctl hook claude` the way Claude Code does (JSON on stdin), while the `agents` drill watches.
 import json, os, subprocess, sys, time
 
-ROOT = r"D:\project\WindowsCustomize\HYALO"
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CTL = ROOT + r"\target\fast\hyaloctl.exe"
 env = dict(os.environ, HYALO_HOME=ROOT + r"\target\tiles-home", HYALO_TOOLS_HOME=ROOT + r"\target\tools-home", HYALO_TEST="1")
 drill = subprocess.Popen([ROOT + r"\target\fast\hyalo.exe", "--try", "--drill", "agents"], env=env)

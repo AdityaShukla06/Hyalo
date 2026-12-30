@@ -21,7 +21,7 @@ pub struct Usage {
     /// Processor time in milliseconds since the last look, and how long ago that was, in milliseconds.
     pub cpu_ms: f64,
     pub over_ms: f64,
-    /// The busiest engine of the graphics card, 0–100, as Task Manager counts it.
+    /// The busiest engine of the graphics card, 0 to 100, as Task Manager counts it.
     pub gpu: f32,
 }
 impl Usage {

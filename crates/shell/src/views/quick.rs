@@ -34,7 +34,7 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
-    // Dragged between the bar and the list behind the arrow (T21).
+    // Dragged between the bar and the list behind the arrow.
     s.drag = Some(format!("tray:{key}"));
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
 }

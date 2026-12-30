@@ -192,7 +192,7 @@ impl Wave {
     pub fn bars(&self) -> usize {
         self.names.len()
     }
-    /// Loudness of each bar, 0–1; it is reached in `time`. Levels are spread over the bars when their numbers differ.
+    /// Loudness of each bar, 0 to 1; it is reached in `time`. Levels are spread over the bars when their numbers differ.
     pub fn set(&self, levels: &[f32], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;
         let n = self.names.len();
@@ -519,7 +519,7 @@ impl Spectrum {
     pub fn bands(&self) -> usize {
         self.names.len()
     }
-    /// Loudness of each band, 0–1, reached in `time`; levels are spread over the bands when their numbers differ.
+    /// Loudness of each band, 0 to 1, reached in `time`; levels are spread over the bands when their numbers differ.
     pub fn set(&self, levels: &[f32], time: Duration) -> Result<()> {
         let c = self.props.Compositor()?;
         let n = self.names.len();

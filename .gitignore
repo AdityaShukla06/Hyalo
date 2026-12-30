@@ -1,3 +1,5 @@
 /target/
 *.pdb
 /out/
+/dist/*
+!/dist/README.md

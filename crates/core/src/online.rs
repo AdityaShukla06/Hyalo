@@ -61,6 +61,13 @@ pub const CALLS: &[Call] = &[
         setting: "bar.youtube",
         on: |c| !c.bar.youtube.is_empty() && !c.bar.youtube_key.is_empty() && c.bar.widgets.iter().any(|w| matches!(w, BarWidget::Followers | BarWidget::Views)),
     },
+    Call {
+        host: "api.github.com",
+        what: "New versions",
+        how: "Every six hours. Sends nothing but the request. A new version is fetched from github.com only when you click.",
+        setting: "general.updates",
+        on: |c| crate::release::UPDATES && c.general.updates,
+    },
     Call { host: "", what: "Your calendars", how: "Each address you added, every half hour. Sends only the address.", setting: "feeds.calendars", on: |c| !c.feeds.calendars.is_empty() },
     Call {
         host: "",
@@ -86,9 +93,6 @@ pub const CALLS: &[Call] = &[
     },
 ];
 
-/// Look for new versions: the code is there, but switched off (`release::UPDATES`).
-pub const UPDATES: &str = "api.github.com";
-
 /// What may be written into a log of requests: who was asked, never what for.
 pub fn host(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |r| r.1);
@@ -113,16 +117,16 @@ mod tests {
             assert!(features::find(c.setting).is_some(), "{}", c.setting);
         }
         // The other way round: what is marked "uses internet" is explained here.
-        let through = ["bar.island.github", "bar.youtube_key", "widgets.weather", "general.updates"];
+        let through = ["bar.island.github", "bar.youtube_key", "widgets.weather"];
         for f in features::ALL.iter().filter(|f| f.online && !through.contains(&f.id)) {
             assert!(CALLS.iter().any(|c| c.setting == f.id), "{} goes online and is not in the list", f.id);
         }
     }
     #[test]
-    fn a_fresh_start_asks_nobody() {
+    fn a_fresh_start_asks_only_for_new_versions() {
         let c = Config::default();
         let on: Vec<_> = CALLS.iter().filter(|x| (x.on)(&c)).map(|x| x.what).collect();
-        assert_eq!(on, Vec::<&str>::new());
+        assert_eq!(on, ["New versions"]);
     }
     /// The files that fetch, with every address in them.
     #[test]
@@ -139,7 +143,7 @@ mod tests {
             for at in text.match_indices("\"https://").map(|m| m.0) {
                 let url = text[at + 1..].split('"').next().unwrap();
                 let h = host(url);
-                assert!(h.is_empty() || h.contains('{') || h == UPDATES || CALLS.iter().any(|c| c.host == h), "{h} is asked and not in the list");
+                assert!(h.is_empty() || h.contains('{') || CALLS.iter().any(|c| c.host == h), "{h} is asked and not in the list");
             }
         }
     }

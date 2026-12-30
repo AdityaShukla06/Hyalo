@@ -50,7 +50,7 @@ impl Icon {
     }
 }
 
-/// The programs whose icons Windows itself shows on its taskbar (T21, "as in Windows"). Windows 11 keeps one key per
+/// The programs whose icons Windows itself shows on its taskbar ("as in Windows"). Windows 11 keeps one key per
 /// icon under `Control Panel\NotifyIconSettings`, with the program and whether it is promoted. File names, lower case.
 pub fn promoted() -> Vec<String> {
     use windows::Win32::System::Registry::HKEY_CURRENT_USER;

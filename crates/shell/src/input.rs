@@ -47,7 +47,7 @@ pub enum Grab {
     Tile(usize),
     /// A window hanging on the pointer by its picture.
     Window,
-    /// A tray icon, by its key, on its way between the bar and the arrow (T21).
+    /// A tray icon, by its key, on its way between the bar and the arrow.
     Tray(String),
 }
 
@@ -243,7 +243,7 @@ impl App {
     }
 
     /// A tray icon was let go: on the bar's tray icons it stands there, at the place it was dropped; anywhere else it
-    /// goes behind the arrow (T21). Moving one makes the choice the user's own from then on.
+    /// goes behind the arrow. Moving one makes the choice the user's own from then on.
     fn drop_tray(&mut self, n: usize, key: &str, x: f32, y: f32) {
         use smooth_core::config::TrayShows;
         let on_bar = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Tray), _)));
@@ -706,7 +706,7 @@ impl App {
         }
     }
 
-    /// An app button follows the pointer along the bar, down it on the left or right (T3).
+    /// An app button follows the pointer along the bar, down it on the left or right.
     fn drag_app(&mut self, n: usize, x: f32, y: f32) {
         let Grab::App(id, _) = &self.grab else { return };
         let id = id.clone();
@@ -821,10 +821,10 @@ impl App {
         let (x, y) = self.screens[n].point(x, y);
         let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
         let isle = slot == Slot::Bar(Island::Pill) && self.screens[n].own_isle().is_some();
-        // Over the island on its own the wheel can be turned round (I7).
+        // Over the island on its own the wheel can be turned round.
         let delta = if isle && self.st.cfg.island.reverse_wheel { -delta } else { delta };
         let card = self.screens[n].surface(slot).filter(|s| isle && s.what == What::Home).map(|s| crate::views::home::wheel_at(&self.st, y - s.rect.y));
-        // Over the song on the bar, the wheel is the volume too (T19).
+        // Over the song on the bar, the wheel is the volume too.
         let song = slot == Slot::Bar(Island::Widgets)
             && self.screens[n]
                 .hit(&self.st, x, y)
@@ -879,7 +879,7 @@ impl App {
         }
         self.volume_shown();
     }
-    /// A lock key was let go: say how it is now, as Windows has it (I14).
+    /// A lock key was let go: say how it is now, as Windows has it.
     fn lock_key(&mut self, vk: u16) {
         if !self.st.cfg.notices.locks {
             return;

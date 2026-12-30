@@ -27,7 +27,7 @@ pub enum Look {
     Pixels,
     /// A glowing head with a short tail.
     Comet,
-    /// Bars like a waveform, from these heights (0–1).
+    /// Bars like a waveform, from these heights (0 to 1).
     Shape(Vec<f32>),
     Simple,
     /// A row of hearts that fills one by one; the glyph of a full and of an empty heart.
@@ -191,7 +191,7 @@ impl Progress {
         Ok(Progress { visual, props, _layers: layers, quiet, wave, squash, glow })
     }
 
-    /// Show the place `at` (0–1). While playing it moves on by itself and reaches the end in `left` seconds.
+    /// Show the place `at` (0 to 1). While playing it moves on by itself and reaches the end in `left` seconds.
     /// Paused, or with reduced motion, everything lies flat and quiet.
     pub fn run(&self, at: f32, left: Option<f32>, playing: bool, reduced: bool) -> Result<()> {
         let c = self.props.Compositor()?;
@@ -342,7 +342,7 @@ pub fn still(p: &mut crate::Painter, r: Rect, look: &Look, at: f32, fill: Color,
     }
 }
 
-/// How far a piece of work has got (live tiles, D5): a bar or a ring. The length springs to each new value in the
+/// How far a piece of work has got (live tiles): a bar or a ring. The length springs to each new value in the
 /// compositor; while nobody knows how far it is, a short piece goes slowly round or back and forth, started once
 /// and run by the compositor alone. Sizes are physical pixels.
 pub struct Gauge {
@@ -412,7 +412,7 @@ impl Gauge {
         Ok(Gauge { visual, fill: s, bar: Some(g), arc: None, r, line, at: Default::default() })
     }
 
-    /// Show `at` (0–1), or that it is not known. Known values spring there from wherever the last one is.
+    /// Show `at` (0 to 1), or that it is not known. Known values spring there from wherever the last one is.
     pub fn set(&self, at: Option<f32>, spring: Option<smooth_motion::Spring>, reduced: bool) -> Result<()> {
         let was = self.at.replace(Some(at));
         if was == Some(at) {

@@ -3,6 +3,7 @@ mod acts;
 mod app;
 mod clips;
 mod cost;
+mod ctl;
 mod desk;
 mod drill;
 mod drop;
@@ -53,7 +54,7 @@ const HELP: &str = "hyalo [option]
   --quit        end the running copy
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
-  --uninstall   remove that copy
+  --uninstall [--quiet [--purge]]  remove that copy; quiet asks nothing and keeps your settings, purge deletes them too
   --version";
 
 /// How long to wait for Explorer where there is nothing else to do.
@@ -115,8 +116,15 @@ fn main() {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
-        "--install" => end(install::install()),
-        "--uninstall" => end(install::uninstall()),
+        "--install" => {
+            install::sandbox();
+            end(install::install())
+        }
+        "--uninstall" => {
+            install::sandbox();
+            let has = |f: &str| args.iter().any(|a| a == f);
+            end(install::uninstall(has("--quiet"), has("--purge")))
+        }
         "--claude-statusline" => install::claude_line(),
         // For checks on copies only: refuses unless HYALO_TOOLS_HOME points somewhere else than the real files.
         "--hooks" => tiles::check(arg(1), arg(2)),

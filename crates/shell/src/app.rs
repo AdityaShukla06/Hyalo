@@ -108,11 +108,11 @@ pub enum Tick {
     LiveStill,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
-    /// Look at the keyboard language again (T17).
+    /// Look at the keyboard language again.
     Lang,
-    /// A tray icon that called for attention goes back behind the arrow (T21).
+    /// A tray icon that called for attention goes back behind the arrow.
     TrayCall,
-    /// The widgets on the bar look at their sources again: device batteries, followers and views (T19).
+    /// The widgets on the bar look at their sources again: device batteries, followers and views.
     BarData,
     /// The Recycle Bin changed a moment ago.
     Bin,
@@ -182,11 +182,11 @@ pub struct Services {
     pub light_events: Option<Sender<()>>,
     /// The Downloads folder, watched while the island tells of downloads.
     pub downloads: Option<os::downloads::Watch>,
-    /// The folders of screenshots and recordings, while they go onto the shelf (P7).
+    /// The folders of screenshots and recordings, while they go onto the shelf.
     pub captures: Option<os::downloads::Watch>,
     /// Paired Bluetooth devices, watched while the island tells of them.
     pub bluetooth: Option<net::BluetoothWatch>,
-    /// The Recycle Bin, watched while its widget is on the bar (T19).
+    /// The Recycle Bin, watched while its widget is on the bar.
     pub bin: Option<os::bin::Watch>,
     pub stats: Option<Sender<Option<bool>>>,
     /// Looks at our own processes while the resource page is open.
@@ -221,7 +221,6 @@ pub struct App {
     /// The backdrops the glass was last made with.
     pub styled: [smooth_core::surface::Backdrop; 3],
     pub run: Run,
-    /// The drill that runs, if any.
     pub drill: Option<crate::drill::Drill>,
     /// The measurement that runs, if any.
     pub cost: Option<crate::cost::Cost>,
@@ -326,7 +325,7 @@ pub struct App {
     pub stash_loaded: bool,
     /// The shelf has been read (or started empty) since it was switched on.
     pub shelf_loaded: bool,
-    /// The server for the phone, while its panel is open (P8).
+    /// The server for the phone, while its panel is open.
     pub phone: Option<crate::phone::Server>,
     /// The pipe of the live tiles, while it is wanted.
     pub tiles_pipe: Option<crate::tiles::Server>,
@@ -1116,7 +1115,7 @@ impl App {
                 if let Some(c) = &self.to.clips {
                     let _ = c.send(jobs::Watch { ignore: self.st.cfg.clip.clone() });
                 }
-                // Only that something was copied, never what (P11). What Hyalo copies itself it says itself.
+                // Only that something was copied, never what. What Hyalo copies itself it says itself.
                 if self.st.cfg.notices.copied && os::clipboard::owner() != self.host {
                     self.st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Copied, "", tr("Copied"), None, Said::Plain));
                     self.dirty |= topic::PILL;
@@ -1243,7 +1242,7 @@ impl App {
         }
         self.after(Tick::Windows, 40);
     }
-    /// Look at the keyboard languages and the one of the window in front, while the bar shows them (T17). Called on
+    /// Look at the keyboard languages and the one of the window in front, while the bar shows them. Called on
     /// events only: a new window in front, the shell's word, the usual shortcuts, our own switch.
     pub fn langs(&mut self) {
         let want = self.st.cfg.bar.order.contains(&Island::Lang) && !self.st.cfg.bar.minimal;
@@ -1381,7 +1380,7 @@ impl App {
                 self.dirty |= topic::MEDIA;
             }
             Msg::Mic(m) => {
-                // Muted or unmuted here, in Windows' settings or by a headset: the island says so (I25).
+                // Muted or unmuted here, in Windows' settings or by a headset: the island says so.
                 let said = st.mic.present && m.present && st.mic.muted != m.muted;
                 st.mic = m;
                 if said && st.cfg.mic.key {
@@ -1396,7 +1395,7 @@ impl App {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
-                    // Another program, or the keys of a headset, changed it: show it as if it were done here (I9).
+                    // Another program, or the keys of a headset, changed it: show it as if it were done here.
                     let was = &st.sound;
                     let changed = self.heard && (was.volume != s.volume || was.muted != s.muted || was.device != s.device);
                     self.heard = true;
@@ -1429,7 +1428,7 @@ impl App {
             }
             Msg::ShelfGone(v) => self.shelf_gone(v),
             Msg::Bluetooth(b) => {
-                // A device that comes or goes; the "+" in the key lights its picture (I13).
+                // A device that comes or goes; the "+" in the key lights its picture.
                 let text = format!("{} {}", b.name, if b.connected { tr("connected") } else { tr("disconnected") });
                 let key = format!("{}{}", b.name, if b.connected { "+" } else { "-" });
                 let value = b.battery.map(|v| v as f32 / 100.0);
@@ -1439,7 +1438,7 @@ impl App {
                 self.dirty |= topic::PILL;
             }
             Msg::Light(v) => {
-                // The slider of the island knows already; anything else is news (I11).
+                // The slider of the island knows already; anything else is news.
                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
                     let _ = self.to.light.send(power::Cmd::Refresh);
                     st.tell(smooth_core::notices::Notice::with(smooth_core::notices::Kind::Brightness, "panel", "", Some(v), Said::Plain));
@@ -1831,7 +1830,7 @@ impl App {
         jobs::wallpaper(&self.link, main, v);
     }
 
-    /// The screens with an overlay: those with the bar, and those with only the island on its own (I4).
+    /// The screens with an overlay: those with the bar, and those with only the island on its own.
     fn monitors(&self) -> Vec<util::Monitor> {
         let all = util::monitors();
         let bar = self.bar_monitors(&all);
@@ -1843,7 +1842,7 @@ impl App {
         };
         all.into_iter().filter(|m| bar.contains(&m.id) || isle.contains(&m.id)).collect()
     }
-    /// The screens with the bar. None while only the Windows taskbar is hidden (T22).
+    /// The screens with the bar. None while only the Windows taskbar is hidden.
     fn bar_monitors(&self, all: &[util::Monitor]) -> Vec<isize> {
         if self.windows_only() {
             return vec![];
@@ -1958,7 +1957,7 @@ impl App {
         // Lock keys are only looked at, so they are told about in a trial too.
         let locks = self.st.cfg.notices.locks;
         keys::LOCKS.store(locks, Relaxed);
-        // The keyboard language on the bar looks after the usual shortcuts, also in a trial (T17).
+        // The keyboard language on the bar looks after the usual shortcuts, also in a trial.
         let language = self.st.cfg.bar.order.contains(&Island::Lang) && !self.st.cfg.bar.minimal && !self.windows_only();
         keys::LANGUAGE.store(language, Relaxed);
         if !self.game && (on && (g.win_key || g.alt_tab || g.media_keys || clips) || locks || language) {
@@ -2092,16 +2091,16 @@ impl App {
         }
     }
 
-    /// Only the Windows taskbar is hidden and none of ours is shown (T22). Needs the island on its own.
+    /// Only the Windows taskbar is hidden and none of ours is shown. Needs the island on its own.
     pub fn windows_only(&self) -> bool {
         smooth_core::features::effective(&self.st.cfg, "bar.windows_only")
     }
-    /// The bar hides by itself while the island stands upright on a side (T23).
+    /// The bar hides by itself while the island stands upright on a side.
     fn side_hides(&self) -> bool {
         use smooth_core::config::Spot;
         smooth_core::features::effective(&self.st.cfg, "bar.side_hides") && matches!(self.st.cfg.island.position, Spot::SideLeft | Spot::SideRight)
     }
-    /// Movements of the bar coming and going, at the speed chosen for it (T8).
+    /// Movements of the bar coming and going, at the speed chosen for it.
     fn bar_motion(&self) -> Motion {
         use smooth_core::config::BarSpeed;
         let mut m = self.motion;
@@ -2372,7 +2371,7 @@ impl App {
         self.live_update();
         self.restyle_if_needed();
     }
-    /// Files coming into the Downloads folder: their name and size as they grow, then "finished" (I15).
+    /// Files coming into the Downloads folder: their name and size as they grow, then "finished".
     fn downloads(&mut self, v: Vec<smooth_core::notices::Change>) {
         use smooth_core::notices::{downloads_line, Downloaded, Kind, Notice};
         for c in v {
@@ -2406,7 +2405,7 @@ impl App {
         }
         self.dirty |= topic::PILL;
     }
-    /// Say what happened to the battery (I12), with the time left when Windows knows it (I22).
+    /// Say what happened to the battery, with the time left when Windows knows it.
     fn power_notice(&mut self, news: smooth_core::notices::Power, b: power::Battery) {
         use smooth_core::notices::{Kind, Notice, Power as P};
         let left = smooth_core::notices::time_left(b.minutes).filter(|_| self.st.cfg.notices.battery_time && !b.plugged);
@@ -2435,8 +2434,6 @@ impl App {
             self.dirty |= topic::SCREEN;
         }
     }
-
-    // Panels.
 
     pub fn panel(&self) -> Option<&What> {
         self.shown.panel.as_ref().map(|p| &p.what)
@@ -2553,7 +2550,7 @@ impl App {
         self.soft = true;
         self.dirty |= topic::VIEW;
     }
-    /// The open island starts on the tab used last, or on music (G5).
+    /// The open island starts on the tab used last, or on music.
     fn first_tab(&mut self) {
         if !self.st.alone() {
             return;
@@ -2892,7 +2889,7 @@ impl App {
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(v) => {
-                // A picture that changes again and again is blinking for attention (T21).
+                // A picture that changes again and again is blinking for attention.
                 let now = util::now_ms() as u64;
                 for t in &v {
                     let was = self.st.tray.iter().find(|o| o.pin_key == t.pin_key);
@@ -2932,7 +2929,7 @@ impl App {
             }
         }
     }
-    /// The widgets the bar shows now on some screen (T19). None while the bar is away, minimal, or without them.
+    /// The widgets the bar shows now on some screen. None while the bar is away, minimal, or without them.
     pub fn bar_widgets(&self) -> Vec<smooth_core::config::BarWidget> {
         let bar = self.visible && !self.game && self.screens.iter().any(|s| s.bar_here && s.side == Side::Here);
         if bar && crate::layout::on_bar(&self.st, Island::Widgets) {
@@ -3023,7 +3020,7 @@ impl App {
             }
         }
     }
-    /// T3 Code's threads were read again: they go through the board like every agent (D1).
+    /// T3 Code's threads were read again: they go through the board like every agent.
     fn agents(&mut self, now: Option<Vec<Agent>>) {
         self.st.agents = now;
         self.dirty |= topic::APPS | topic::PILL;
@@ -3051,7 +3048,7 @@ impl App {
         }
         // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
         if UPDATES {
-            self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
+            self.after(Tick::Update, if news == Some(News::Updated) || crate::update::TEST { 1000 } else { 40_000 });
         }
         // By then the old copy has seen that this one is well. Only if an update left something behind.
         if crate::update::leftovers() {
@@ -3108,6 +3105,11 @@ impl App {
         self.dirty |= topic::UPDATE;
         // Told once for each version, and not while somebody wants quiet. A later look tells it then.
         let Some(v) = self.st.update.newer().map(|r| r.version) else { return };
+        if crate::update::TEST && self.memory.tell(v) {
+            let _ = store::save(&crate::update::memory_file(), &self.memory);
+            let at = self.keyboard();
+            return self.act(Act::Update, at);
+        }
         let looking = asked || matches!(self.panel(), Some(What::Update));
         if (looking || !self.quiet() && !self.game) && self.memory.tell(v) {
             let _ = store::save(&crate::update::memory_file(), &self.memory);
@@ -3142,7 +3144,7 @@ impl App {
         let mut own = self.st.mine().clone();
         f(&mut own);
         own.repair();
-        // A YouTube key typed in is kept only encrypted (T19).
+        // A YouTube key typed in is kept only encrypted.
         if !own.bar.youtube_key_new.is_empty() {
             own.bar.youtube_key = os::secret::seal(&std::mem::take(&mut own.bar.youtube_key_new));
         }
@@ -3359,7 +3361,7 @@ impl App {
         }
     }
 
-    /// The soft picture behind the music card, once per song and theme (A13).
+    /// The soft picture behind the music card, once per song and theme.
     pub fn soften(&mut self) {
         let st = &mut self.st;
         let want = st.cover.as_ref().filter(|_| st.cfg.music.back == smooth_core::config::MusicBack::Cover || st.cfg.music.lyrics_back == smooth_core::config::MusicBack::Cover);

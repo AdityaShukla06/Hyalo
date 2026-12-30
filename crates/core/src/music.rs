@@ -1,5 +1,5 @@
-//! The music card without Windows: which apps it follows (I21), colours that stay readable, the soft picture
-//! behind the card (A13) and the decorative shape of a song (A14).
+//! The music card without Windows: which apps it follows, colours that stay readable, the soft picture
+//! behind the card and the decorative shape of a song.
 use crate::color::Color;
 use crate::config::MusicFrom;
 

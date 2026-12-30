@@ -51,7 +51,7 @@ pub fn watch(post: Post<Vec<Change>>) -> Option<Watch> {
     watch_dirs("downloads", vec![folder()?], Box::new(move |_, v| post(v)), true)
 }
 
-/// Watch the folders where Windows saves screenshots and screen recordings (P7): the full paths of
+/// Watch the folders where Windows saves screenshots and screen recordings: the full paths of
 /// finished files that come or are renamed into place.
 pub fn watch_captures(post: Post<Vec<String>>) -> Option<Watch> {
     let mut dirs = vec![];
