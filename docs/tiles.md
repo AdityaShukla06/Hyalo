@@ -1,8 +1,8 @@
 # Live tiles and agents
 
 Any script, build or coding agent can show how it is doing in the island, with `hyaloctl`, a small console
-program next to `hyalo.exe`. Settings › Agents can put it in your PATH; until then use its full path,
-`%LOCALAPPDATA%\Programs\Hyalo\hyaloctl.exe`.
+program that comes inside `hyalo.exe`. Settings › Agents can put it in your PATH. Until then use its full path:
+`%LOCALAPPDATA%\Programs\Hyalo\hyaloctl.exe` when Hyalo is installed, else `%LOCALAPPDATA%\Hyalo\bin\hyaloctl.exe`.
 
 ```text
 hyaloctl run -- cargo test
@@ -34,7 +34,7 @@ after 30 seconds.
 
 ## Examples
 
-Each of these was run against Hyalo while this page was written (`target/examples_gate.py`).
+Each of these was run against Hyalo while this page was written (`scripts/tiles/examples_gate.py`).
 
 ### PowerShell: a tile for commands that take longer than 20 seconds
 
@@ -103,7 +103,7 @@ that cannot be read safely is never changed.
 
 All four tools can run a command as a hook, so none needs a web request, and Hyalo opens no port for them.
 The hooks run `hyaloctl hook <tool>`. It reads what the tool tells it, passes it on, prints nothing and always
-ends with success within 100 ms (20–35 ms measured), also when Hyalo is not running. It never answers,
+ends with success within 100 ms (20 to 35 ms measured), also when Hyalo is not running. It never answers,
 approves or sends anything to an agent.
 
 | Tool | File | Events | Notes |

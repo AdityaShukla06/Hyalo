@@ -1,6 +1,6 @@
 # What came from Smooth after the fork
 
-Hyalo was forked from Smooth at `54532c464760`. Up to `a4284bf9e347` (28 December 2026) Smooth has 592 later commits. This is what was looked at for prompt 14: fixes for crashes, hangs, the taskbar, windows and memory.
+Hyalo was forked from Smooth at `54532c464760`. Up to `a4284bf9e347` (28 December 2026) Smooth has 592 later commits. This is what was looked at: fixes for crashes, hangs, the taskbar, windows and memory.
 
 Every fix has a commit of its own here, with the name of its author, the upstream commit and the pull request in the message. Two were joined because they change the same lines. Where our code had moved on, the fix was written again for it; the author of the idea is still named.
 
@@ -148,7 +148,7 @@ Every fix has a commit of its own here, with the name of its author, the upstrea
 - 47e7883 Light up the edge only when the pointer is there (#324)
 - ef7fd8d Keep islands in place at a full load (#1404)
 
-**Concerns the updater, which is switched off here.**
+**Concerns the updater, which was switched off here at that time.**
 
 - 6181dcf Fetch updates only from the address of the release (#1634)
 
@@ -158,6 +158,6 @@ Every fix has a commit of its own here, with the name of its author, the upstrea
 
 ## Not looked at one by one
 
-The other 471 commits are features, translations, looks, texts and work on the tests and the website of Smooth. The prompt leaves those out.
+The other 471 commits are features, translations, looks, texts and work on the tests and the website of Smooth. They were left out on purpose.
 
 To look again later: `git log --oneline 54532c464760..upstream/main -- crates`.

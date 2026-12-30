@@ -5,6 +5,36 @@ those who use Hyalo: what they will notice, in plain words.
 
 Hyalo starts from Smooth 0.5.0. The sections from 0.5.0 down are the history of [Smooth](https://github.com/fursonek/smooth), kept as it was.
 
+## 0.6.0
+
+The first version under the name Hyalo.
+
+### New
+
+- An island of its own at the top of the screen. It shows the song, timers, notifications, volume, battery and downloads, and opens into
+  tabs for music, widgets, alerts, files, the clipboard, to-dos, controls and agents.
+- Desktop widgets: twenty-five kinds in up to three sizes, which also fit in the island and on the bar.
+- Live wallpaper from your own videos. It pauses when a window covers it and ends when it is not needed.
+- A window with timed lyrics, and the current line in the closed island.
+- A shelf for files, texts and links, and a code that sends them to a phone in the same network.
+- Live tiles: `hyaloctl run -- <command>` shows how a script or a build is doing. Claude Code, Codex, Antigravity and Hermes can be connected.
+- Three modes, Lite, Balanced and Full, and a page that shows what Hyalo uses and what would help.
+- 16 surfaces, three taskbar styles, any edge of the screen, and four looks for Alt+Tab.
+- Settings with a search, where every entry says what it does.
+- Everything is in one file. `hyalo.exe` brings `hyaloctl` along, and "Install Hyalo" on the About page puts both in their place.
+
+### Better
+
+- Less memory and less processor time at rest than the version it started from: about 19 MB instead of 22, and 0.4 percent of one core
+  instead of 1.6.
+- 79 fixes from Smooth made after 0.5.0.
+
+### Good to know
+
+- The files are not signed. Windows may say "Windows protected your PC" on the first start.
+- Hyalo asks GitHub a few times a day whether there is a new version. The switch is on the About page.
+- English is the only language.
+
 ## 0.5.0
 
 ### New

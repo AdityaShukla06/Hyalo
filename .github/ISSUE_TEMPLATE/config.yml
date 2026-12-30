@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Is it known already?
+    url: https://github.com/AdityaShukla06/Hyalo/blob/main/docs/known-issues.md
+    about: The list of known limits and faults

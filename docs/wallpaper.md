@@ -22,7 +22,7 @@ the proof is `crates/platform/examples/wallpaper_spike.rs`.
 Progman            ex=0x00200080 (NOREDIRECTIONBITMAP | TOOLWINDOW)   1920×1080
   SHELLDLL_DefView ex=0x00080000 (LAYERED)
     SysListView32  (the icons; hidden on this PC)
-  NotchPixel.Wallpaper   ex=0x082800A0   (another program's wallpaper window, present before we start)
+  (another program's wallpaper window, ex=0x082800A0, present before we start)
   WorkerW          ex=0              the wallpaper
 ```
 
@@ -40,7 +40,7 @@ The raised layout. Finding it takes under 10 ms.
 
 Seen on the way:
 
-- Another program's wallpaper window in `Progman` (here NotchPixel's) took itself away while ours played, and came back with a new
+- Another program's wallpaper window in `Progman` took itself away while ours played, and came back with a new
   handle after ours had gone. We neither touch nor depend on such windows.
 - `PrintWindow` of `Progman` shows only what is drawn with GDI or DirectComposition there, not redirected child windows.
 - Per Lively's notes, `SystemParametersInfo(SPI_SETDESKWALLPAPER)` re-creates `WorkerW` in the raised layout. Setting the still
@@ -91,7 +91,7 @@ Presenting, host process, median over 30 s:
 Both cost about the same in total (about 11 % of one core with dwm). DirectComposition is kept because it is visible to the
 compositor's own pictures of the desktop and shows nothing until the first frame is drawn, so it never flashes.
 
-Video memory while playing: 162–169 MB. Private memory of the host: about 150–160 MB.
+Video memory while playing: 162 to 169 MB. Private memory of the host: about 150 to 160 MB.
 
 Colours (one Direct2D colour-matrix step, skipped when all four are as made): +13 MB working set, +2.2 % CPU, +3 % GPU,
 +11 MB video memory.

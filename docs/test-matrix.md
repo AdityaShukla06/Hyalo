@@ -1,6 +1,6 @@
 # Test matrix
 
-What was tried to break Hyalo for prompt 14, on 2026-12-29. Windows 11 build 26300, one screen of 1920×1080 at 100 %, see
+What was tried to break Hyalo on 2026-12-29. Windows 11 build 26300, one screen of 1920×1080 at 100 %, see
 [machine.md](perf/machine.md). Everything ran as a trial copy (`--try`, own data folder) and mostly unseen, except where it says "real desktop": there Hyalo
 replaced the Windows taskbar, with the owner's yes.
 

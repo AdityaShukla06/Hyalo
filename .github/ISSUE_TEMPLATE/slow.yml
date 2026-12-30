@@ -1,0 +1,33 @@
+name: It uses too much
+description: Memory, processor or battery
+labels: [performance]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What you see, and where
+      description: For example the value in Task Manager, and what was open at that time.
+    validations: { required: true }
+  - type: input
+    id: windows
+    attributes:
+      label: Windows build
+      description: Press Win+R, type winver, and copy the version and the build.
+    validations: { required: true }
+  - type: input
+    id: hyalo
+    attributes:
+      label: Version of Hyalo
+    validations: { required: true }
+  - type: input
+    id: pc
+    attributes:
+      label: Processor, memory and graphics
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes:
+      label: Resource report
+      description: Settings › Performance › What it uses has a button that copies the report.
+      render: text
+    validations: { required: true }

@@ -77,7 +77,7 @@ For the same reason a spring from a value to the same value is not started at al
 
 If Windows is set to show no animations, values jump and only short fades remain.
 
-### Rising like a drop (T10)
+### Rising like a drop
 
 Start, menus and other popovers that open from a part of the bar start as a round blob on that part and spring to
 their place, joined to the bar by a neck that thins as it stretches and lets go (`Glass::drop_in`); closing pulls
@@ -180,7 +180,7 @@ mouse from ours, or the bar would stand still for as long. Only copying is offer
 The picture on the pointer is ours: Windows draws one only over programs that ask for it, and none on the way there. It leans back from the way it
 goes, and a screenshot that nobody took flies back into the pill.
 
-## The file shelf (P6, P7)
+## The file shelf
 
 `core/shelf.rs` keeps what was put on the island: files and folders by their path, links, and texts. Never a copy, so a
 file that was moved or deleted shows as missing; whether a path still exists is asked on a worker thread, because a
@@ -193,11 +193,11 @@ written only while "Keep over a restart" is on.
 - **Out.** One thing, or every file at once, is dragged with the same object Explorer makes, offering copy, move and
   link; the program it is dropped on decides, as with any drag from Explorer. Texts and links go as text.
 - **Thumbnails** come from Windows at 88 pixels, the size of a tile at 2.5 times, and are let go when the card closes.
-- **Captures (P7).** One thread watches the Screenshots known folder and `Videos\Screen Recordings` and `Videos\Captures`
+- **Captures.** One thread watches the Screenshots known folder and `Videos\Screen Recordings` and `Videos\Captures`
   with `ReadDirectoryChangesW`, names only. A finished name that appears or is renamed into place goes onto the shelf;
   passing names (`.tmp`, `~…`, `.part`) do not. Off, or with the shelf off, there is no thread.
 
-## Sending to the phone (P8, P9)
+## Sending to the phone
 
 The phone needs no app and no account: it opens a page from this PC. That opens a door into the PC, so the server
 (`shell/phone.rs`, rules in `core/phone.rs`) is small and strict, and written for this alone with `std::net`; no web
@@ -224,9 +224,9 @@ framework and no new crate.
   direction marks, never over an existing file), first as `name.hyalo-part`, renamed only once all of it arrived; a cut
   transfer removes the part. Size limit (changeable) and free space are checked first. Each file is marked as coming from
   the internet zone, as browsers do, and is never opened by itself. It lands on the shelf. Texts land on the shelf too.
-- **Texts (P9).** With their own switch, the page lists the last copied texts with a copy button; private copies were
+- **Texts.** With their own switch, the page lists the last copied texts with a copy button; private copies were
   never kept, codes from messages are left out, and only while the code is shown.
-- **The QR code** is made in `core/qr.rs` (versions 1–6, level M), dark on white with four modules of margin; the
+- **The QR code** is made in `core/qr.rs` (versions 1 to 6, level M), dark on white with four modules of margin; the
   address is all capitals so it fits the compact alphanumeric mode. OpenCV decodes it in a check, also from the
   rendered panel.
 - Measured over loopback: 2 GB to the phone in 6.8 s and back in 7.7 s with at most 0.4 MB more memory; a transfer cut
@@ -249,16 +249,16 @@ The bar reserves its strip as an ordinary app bar, so maximised windows end abov
 A second copy of the program (`--strip`, gone at once) says where the strip is: Windows hands the rectangle over in shared memory, but only
 between two processes, and the first `Shell_TrayWnd` it finds is our own.
 
-### Parts of the bar (prompt 09)
+### Parts of the bar
 
 The bar is a row of parts, each a value of `Island` in `bar.order`: the bell, the clock, quick settings, the keyboard
-language, tray icons, widgets, Start with the apps, and the islands of earlier prompts. `core/taskbar.rs` decides
+language, tray icons, widgets, Start with the apps, and the islands. `core/taskbar.rs` decides
 without Windows: where a part goes when it is switched on (`put`), which parts a screen shows (`parts`: minimal keeps
 Start and the apps; the song and the timer take the island's place only while it is on its own), and who gives way
 on a narrow bar (`fit`: widgets first, the clock last, the apps never; at least four apps keep their place). A part
 with nothing to show, such as one keyboard language, keeps its place in the order and takes no room.
 
-- **Edges (prompt 10).** The bar sits on any of the four edges. On the left or right every part is a column
+- **Edges.** The bar sits on any of the four edges. On the left or right every part is a column
   (`Flow` in `views/bar.rs`): what does not fit beside the last thing starts a new line, a first pass measures the
   lines so that the second can centre them, text too wide gets smaller and is never turned, and the clock stacks
   its hours over its minutes. `taskbar::lay` turns a place along the bar into a place on the screen, so the row
@@ -269,7 +269,7 @@ with nothing to show, such as one keyboard language, keeps its place in the orde
 - **Styles.** Islands apart, one bar, or attached. The last two put one glass behind all parts (`taskbar::backing`,
   `Overlay::back`) and make the parts bare while they rest; a part that grows into a panel takes its own glass again.
 - **Hiding.** "Hide when not in use" and one choice for a window that reaches the bar: turn solid, stay or hide.
-  The speed changes only the bar's own movements. Only hiding the Windows taskbar (T22) builds no bar at all and
+  The speed changes only the bar's own movements. Only hiding the Windows taskbar builds no bar at all and
   keeps the same guard: killed, the taskbar was back after 0.6 s.
 - **Apps on each screen** can follow Windows' own setting, `MMTaskbarMode`. An app started from a bar is asked to
   open on that screen (`ShellExecuteEx` with `SEE_MASK_HMONITOR`); the app may still decide otherwise.
@@ -349,7 +349,7 @@ is shown instead.
 The same text can say where a click leads. An address that anybody can open is opened; what only the sender understands is not guessed at, and the app
 comes forward instead. A message never puts a window away, as a click on the icon does.
 
-## Live tiles and agents (prompt 12)
+## Live tiles and agents
 
 Scripts, builds and coding agents tell the island how they are doing through a named pipe; `hyaloctl`
 (`crates/ctl`) is the small console program that talks to it. It is a program of its own because `hyalo.exe` is a
@@ -389,7 +389,7 @@ window program: a terminal would not wait for it, and its output would be lost. 
   parse is left alone. `hyalo --hooks` drives the same functions for checks, only with `HYALO_TOOLS_HOME`
   pointing at copies.
 
-## Lite, Balanced, Full (prompt 13)
+## Lite, Balanced, Full
 
 A mode is nothing but the defaults of the registry: every entry of `core/features.rs` says what it is in Lite, Balanced and
 Full, and `core/modes.rs` does the rest, with tests and without Windows.
@@ -429,9 +429,8 @@ process means nothing. An app counts as gone when its entry is, and only then do
 
 ## Updating
 
-**Off in this build.** `release::UPDATES` is a compile-time switch, and while it is `false` nothing asks GitHub, no check is scheduled
-and the settings for updates are hidden. `release::REPO` points at this repository; a test fails if it ever points at the original project, which
-would offer to replace Hyalo with Smooth. What follows describes the updater once it is switched on.
+`release::REPO` names the repository that is asked. A test fails if it ever points at the original project, which would offer to replace Hyalo
+with Smooth.
 
 `shell/update.rs` does it, `core/release.rs` reads what GitHub says. Hyalo looks 40 seconds after it starts and every six hours, and tells about each
 version once. It never installs anything by itself.
@@ -451,8 +450,13 @@ A running program cannot be overwritten, but it can be renamed. So:
 
 So two things have to stay as they are, because older versions rely on them: the name of the file in a release, and the answer to `--version`.
 
-GitHub answers “not found” for a repository that is not public. In that case Hyalo asks `gh`, GitHub's own command line tool, if it is installed;
-it signs in by itself, and Hyalo never sees a token.
+`hyalo.exe` carries `hyaloctl.exe` inside it (`shell/build.rs` packs it, `shell/ctl.rs` puts it in its place), so one file in a release updates
+both. If there is a `hyaloctl.exe` beside the program, it is replaced by the packed one after an update; if not, it is unpacked to `bin` in the data folder
+the first time something needs it. The one font Hyalo brings along is part of the program too, so there is no fonts folder to keep in step.
+
+`scripts/update_gate.py` builds two versions that ask a server on this PC instead of GitHub, and tries: no release, a download that breaks off, a wrong
+sum, a version that does not start, and a good one. The address of the server is built in (`HYALO_TEST_SERVER` at compile time); a normal build cannot be
+pointed elsewhere.
 
 ## Widgets
 
@@ -544,7 +548,7 @@ What was tried is in [test-matrix.md](test-matrix.md), what is open in [known-is
 - **No lock is held while Windows is asked.** Explorer is asked on a thread of its own (`taskbar::ask`).
 - **Names of outside things can be missing.** A window without a title is called by its app (`State::window_name`).
 
-Text size (C1) is read once, in `core::config::growth`: bar, island and panels grow as a whole, up to 160 percent and as far
+Text size is read once, in `core::config::growth`: bar, island and panels grow as a whole, up to 160 percent and as far
 as the screen has room; in the settings window the rows grow with the text. No font files come with Hyalo besides the one
 for its name; every installed font can be chosen.
 
@@ -564,7 +568,7 @@ for its name; every installed font can be chosen.
   `python scripts/widget-sheets.py [light] [wall=…]` puts every widget in every size on one sheet.
 - `HYALO_DESK_SEEN=1` paints desktop widgets even while a window covers them, for measuring; `scripts/widget-homes.py` makes test homes.
 - `hyalo --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
-  Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
+  Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures are put together from these.
 - `HYALO_HOME` is the data folder. Two copies with different folders can run at once.
 - `HYALO_SCREEN=1` uses that monitor only, counted from 0; `1,2` uses both. `HYALO_TEST=1` is for automatic checks: the program takes neither the focus nor the clipboard.
 - `cargo run -p smooth-platform --example probe -- <part>` prints what the platform layer sees.

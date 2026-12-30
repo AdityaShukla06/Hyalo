@@ -1,0 +1,49 @@
+name: Something does not work
+description: A fault, a crash, or something that looks wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got. A picture helps; please hide anything private in it.
+    validations: { required: true }
+  - type: input
+    id: windows
+    attributes:
+      label: Windows build
+      description: Press Win+R, type winver, and copy the version and the build.
+      placeholder: 26H2, build 26300.10251
+    validations: { required: true }
+  - type: input
+    id: hyalo
+    attributes:
+      label: Version of Hyalo
+      description: Settings › About, or hyalo.exe --version
+      placeholder: 0.6.0
+    validations: { required: true }
+  - type: input
+    id: screens
+    attributes:
+      label: Screens and scaling
+      placeholder: two screens, 1920×1080 at 100 % and 2560×1440 at 125 %
+    validations: { required: true }
+  - type: dropdown
+    id: trial
+    attributes:
+      label: Does it also happen with hyalo.exe --try?
+      options: [Not tried, "Yes", "No"]
+    validations: { required: true }
+  - type: textarea
+    id: report
+    attributes:
+      label: Resource report
+      description: Settings › Performance › What it uses has a button that copies the report. It holds numbers and which features are on, nothing personal.
+      render: text
+    validations: { required: true }
+  - type: textarea
+    id: crash
+    attributes:
+      label: crash.txt
+      description: Only if Hyalo ended by itself. Paste what is in %LOCALAPPDATA%\Hyalo\crash.txt
+      render: text

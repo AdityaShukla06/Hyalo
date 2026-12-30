@@ -1,0 +1,18 @@
+name: An idea
+description: Something Hyalo should do
+labels: [idea]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The need comes first; there may be more than one way to meet it.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Hyalo help?
+    validations: { required: true }
+  - type: markdown
+    attributes:
+      value: Out of scope are overlays for games, a phone as a trackpad, web pages as wallpaper and tiling window management.

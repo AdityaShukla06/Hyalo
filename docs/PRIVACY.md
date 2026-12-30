@@ -1,13 +1,16 @@
 # Privacy
 
 Hyalo has no account, no server of its own, no statistics and no crash reports that leave the PC. A fresh start asks
-nobody: every line below is off until you switch it on or fill it in, and stops when you switch it off or clear it.
+one address, GitHub, whether there is a new version. Every other line below is off until you switch it on or fill it in, and stops when you switch it
+off or clear it.
 The same list, with what is on right now, is in Settings › Privacy.
 
 ## Every request to the network
 
 | What | Who is asked | When, and what is sent | Ends with |
 |---|---|---|---|
+| New versions | `api.github.com` | 40 seconds after the start and every six hours. Sends nothing about you. On at first. | Settings › About › Look for new versions |
+| Fetching a new version | `github.com` and the server it sends files from | Only when you click Update. | Not clicking |
 | Weather | `api.open-meteo.com` | Every half hour while a town is chosen. Sends the position of the town. | Settings › Widgets › Town |
 | Finding your town | `geocoding-api.open-meteo.com` | While you look for a town. Sends the name you type. | Settings › Widgets › Town |
 | The name of the place you are in | `nominatim.openstreetmap.org` | At most every three hours while the weather follows this PC. Sends the position Windows gives. | Settings › Widgets › Follow this PC's location |
@@ -30,8 +33,7 @@ Also worth knowing:
   page, because these services ask for it. Nothing in them says who you are.
 - "Use my location" asks Windows. Windows itself may ask Microsoft where you are; that is a setting of Windows.
 - A web search, a link or a calendar meeting you click opens in your browser. From there on it is the browser's request.
-- Hyalo can look for new versions at `api.github.com`, but this is switched off in the code (`release::UPDATES`), so
-  no build asks.
+- A new version is never installed without a click. Before it runs, the file is compared with the SHA-256 sum GitHub gives for it.
 - Pictures and names of songs come from Windows' own media session, not from the internet.
 - Coding tools, scripts and `hyaloctl` talk to Hyalo through a named pipe that only your own Windows user can open,
   and that cannot be reached from another PC.
@@ -57,6 +59,8 @@ Everything is in `%LOCALAPPDATA%\Hyalo` (Settings › Privacy › Your data open
 | `history.json` | past notices, without login codes; only while "keep the history" is on (it is off at first). **Not** encrypted |
 | `screen.json` | how long each app was used, by day |
 | `lyrics`, `calendars`, `icons`, `live` | what was fetched or made before, so that it is not fetched again |
+| `bin` | `hyaloctl.exe`, unpacked from `hyalo.exe` when it is needed and not already beside it |
+| `update.json` | which version ran last, and which new one you were told about |
 | `hooks.json` | what was written into the settings of your coding tools, to take it out again |
 | `crash.txt` | after a crash: the version, the place in the code and the way there |
 
